@@ -519,9 +519,12 @@
         const b = state.briefings.find((x) => String(x.id) === btn.dataset.openBriefing);
         if (!b) return;
         openReportModal({
+          agentKey: "coo",
+          agentName: "ARIA (COO)",
           eyebrow: `EXECUTIVE BRIEFING · ${String(b.briefing_type || "").toUpperCase()}`,
           title: stripMarkdown(b.headline),
           subtitle: `${b.period_label || ""} · ${fmtTime(b.created_at)}`,
+          rawText: b.summary_markdown || "",
           html: `${renderKpiSnapshotStrip(b.kpi_snapshot)}<div class="vo-md-doc">${renderRichReport(b.summary_markdown || "")}</div>`,
         });
       });
@@ -542,19 +545,52 @@
     });
   }
 
-  function openReportModal({ eyebrow, title, subtitle, html }) {
+  let reportModalContext = { agentKey: "coo", agentName: "ARIA", title: "", excerpt: "" };
+
+  function openReportModal({ agentKey, agentName, eyebrow, title, subtitle, html, rawText }) {
     const modal = $("voReportModal");
     if (!modal) return;
+    const resolvedKey = agentKey || "coo";
+    const ag = state.agents.find((a) => a.agent_key === resolvedKey);
+    const shortName = agentName || (ag?.display_name ? ag.display_name.split("—")[0].trim() : resolvedKey.toUpperCase());
+    reportModalContext = {
+      agentKey: resolvedKey,
+      agentName: shortName,
+      title: title || "Laporan Hasil Kerja AI",
+      excerpt: stripMarkdown(rawText || "").slice(0, 420),
+    };
     if ($("voReportModalEyebrow")) $("voReportModalEyebrow").textContent = eyebrow || "EXECUTIVE REPORT";
     if ($("voReportModalTitle")) $("voReportModalTitle").textContent = title || "Laporan Hasil Kerja AI";
     if ($("voReportModalSubtitle")) $("voReportModalSubtitle").textContent = subtitle || "";
     if ($("voReportModalBody")) $("voReportModalBody").innerHTML = html || "";
+    if ($("voReportReplyTarget")) $("voReportReplyTarget").textContent = `💬 Balas / Tanggapi ${shortName} langsung`;
+    if ($("voReportReplyInput")) {
+      $("voReportReplyInput").value = "";
+      $("voReportReplyInput").placeholder = `Balas laporan ${shortName} atau beri instruksi lanjutan…`;
+    }
     modal.hidden = false;
   }
 
   function closeReportModal() {
     const modal = $("voReportModal");
     if (modal) modal.hidden = true;
+  }
+
+  async function dispatchReportReply(replyText) {
+    const cleanReply = String(replyText || "").trim();
+    if (!cleanReply) return;
+    const { agentKey, title, excerpt } = reportModalContext;
+    closeReportModal();
+    state.selectedAgent = agentKey || "coo";
+    showTab("command");
+    renderCommandRail();
+    await loadThreadMessages();
+    const input = $("voCommandInput");
+    if (input) {
+      const ctxLine = excerpt ? `\n\n[Konteks laporan "${title}": ${excerpt}]` : `\n\n[Menanggapi laporan: "${title}"]`;
+      input.value = `${cleanReply}${ctxLine}`;
+      $("voCommandForm")?.requestSubmit();
+    }
   }
 
   function renderTasksBoard() {
@@ -656,9 +692,12 @@
               .join("")}</div>`
           : "";
         openReportModal({
+          agentKey: t.agent_key || "coo",
+          agentName: (ag?.display_name || t.agent_key || "AI").split("—")[0].trim(),
           eyebrow: `${(ag?.display_name || t.agent_key || "AI").toUpperCase()} · ${String(t.status || "").toUpperCase()}`,
           title: stripMarkdown(t.title),
           subtitle: `${triggerLabels[t.trigger_source] || t.trigger_source} · ${fmtTime(t.completed_at || t.created_at)}`,
+          rawText: t.result_summary || t.error_message || "",
           html: `${toolsHtml}<div class="vo-md-doc">${renderRichReport(t.result_summary || t.error_message || "Belum ada hasil laporan.")}</div>`,
         });
       });
@@ -1409,6 +1448,30 @@
     });
     $("voReportModalClose")?.addEventListener("click", closeReportModal);
     document.querySelectorAll("[data-vo-report-close]").forEach((el) => el.addEventListener("click", closeReportModal));
+    $("voReportReplyForm")?.addEventListener("submit", (e) => {
+      e.preventDefault();
+      const input = $("voReportReplyInput");
+      const val = input?.value.trim() || "";
+      if (!val) {
+        input?.focus();
+        return;
+      }
+      dispatchReportReply(val);
+    });
+    document.querySelectorAll("[data-vo-report-quick]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        dispatchReportReply(btn.dataset.voReportQuick || "");
+      });
+    });
+    $("voReportOpenChatBtn")?.addEventListener("click", async () => {
+      const { agentKey } = reportModalContext;
+      closeReportModal();
+      state.selectedAgent = agentKey || "coo";
+      showTab("command");
+      renderCommandRail();
+      await loadThreadMessages();
+      $("voCommandInput")?.focus();
+    });
 
     document.querySelectorAll("[data-vo3d-preset]").forEach((btn) => {
       btn.addEventListener("click", () => {

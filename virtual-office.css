@@ -355,9 +355,19 @@
 .vo-delegate-btn{flex:0 0 auto;border:1px solid #bae6fd;background:#f0f9ff;color:#0369a1;border-radius:9px;padding:6px 10px;font-size:.72rem;font-weight:800;cursor:pointer;white-space:nowrap}
 .vo-delegate-btn:hover{background:#0284c7;color:#fff;border-color:#0284c7}
 
-/* Full Report Modal */
+/* Full Report Modal & Inline Director Reply Bar */
 .vo-report-modal-card{width:min(760px,95vw);max-height:88vh;display:flex;flex-direction:column}
-.vo-report-modal-body{overflow:auto;padding:20px 24px 26px}
+.vo-report-modal-body{overflow:auto;padding:20px 24px 22px;flex:1 1 auto}
+.vo-report-reply-bar{flex:0 0 auto;border-top:1px solid #dceaf2;background:linear-gradient(180deg,#f5fbfe,#ffffff);padding:13px 20px 16px;display:grid;gap:9px;border-radius:0 0 22px 22px}
+.vo-report-reply-head{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap}
+.vo-report-reply-head b{font-size:.76rem;font-weight:800;color:#0b2535;letter-spacing:.01em}
+.vo-report-quick-replies{display:flex;gap:6px;flex-wrap:wrap}
+.vo-quick-reply-chip{border:1px solid #c7e2f1;background:#fff;color:#0369a1;border-radius:999px;padding:5px 10px;font-size:.71rem;font-weight:700;cursor:pointer;white-space:nowrap;transition:all .14s ease}
+.vo-quick-reply-chip:hover{background:#0284c7;color:#fff;border-color:#0284c7}
+.vo-report-reply-row{display:flex;gap:8px;align-items:center}
+.vo-report-reply-row input{flex:1;min-width:0;border:1px solid #c9dfe9;background:#fff;border-radius:12px;padding:10px 13px;font:inherit;font-size:.86rem;color:#071017;min-height:42px}
+.vo-report-reply-row input:focus{outline:none;border-color:#08a6e8;box-shadow:0 0 0 3px rgba(8,166,232,.14)}
+.vo-report-reply-row .vo-btn-glow{flex:0 0 auto;min-height:42px;padding:10px 16px;white-space:nowrap}
 
 /* Tablet & Mobile Native Card Layout (< 960px): ZERO horizontal scroll, ZERO overlap! */
 @media(max-width:960px){
@@ -378,6 +388,10 @@
   .vo-kv-val{text-align:left;min-width:0}
   .vo-action-row{flex-wrap:wrap}
   .vo-delegate-btn{width:100%;text-align:center;min-height:38px;margin-top:4px}
+  .vo-report-reply-bar{padding:11px 14px 14px}
+  .vo-report-reply-row{flex-direction:column;align-items:stretch}
+  .vo-report-reply-row input{font-size:16px}
+  .vo-report-reply-row .vo-btn-glow{width:100%}
 }
 
 /* Social Media Studio inside AI Virtual Office */
