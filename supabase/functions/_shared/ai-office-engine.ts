@@ -1,0 +1,665 @@
+// ============================================================================
+// PILARK Virtual Office — Multi-Agent Gemini ReAct & Hybrid Guardrail Engine
+// ============================================================================
+
+import { createClient, type SupabaseClient } from "npm:@supabase/supabase-js@2";
+import { PILARK_TOOLS, type ToolContext } from "./ai-office-tools.ts";
+
+export interface AgentRow {
+  agent_key: string;
+  display_name: string;
+  role_title: string;
+  department: string;
+  status: string;
+  autonomy_mode: "hybrid" | "auto" | "copilot" | "paused";
+  is_enabled: boolean;
+  system_prompt: string;
+  allowed_tools: string[];
+  approval_threshold_idr: number;
+}
+
+export interface PolicyRow {
+  tool_name: string;
+  agent_key: string;
+  label: string;
+  cms_module: string;
+  risk_level: "low" | "medium" | "high" | "critical";
+  execution_policy: "auto" | "require_approval" | "disabled";
+  max_auto_amount_idr: number | null;
+}
+
+export interface RunAgentOptions {
+  agentKey: string;
+  instruction: string;
+  triggerSource?: string;
+  priority?: string;
+  taskTitle?: string;
+  existingTaskId?: string | null;
+  parentTaskId?: string | null;
+  threadHistory?: Array<{ role: "user" | "model"; text: string }>;
+  inputContext?: Record<string, unknown>;
+  userJwt?: string;
+  userId?: string | null;
+  depth?: number;
+}
+
+export interface RunAgentResult {
+  ok: boolean;
+  taskId: string | null;
+  agentKey: string;
+  agentName: string;
+  answer: string;
+  toolTrace: Array<{
+    tool: string;
+    status: "executed" | "queued_for_approval" | "blocked" | "error";
+    approval_id?: string;
+    summary?: string;
+  }>;
+  approvalsCreated: Array<{ id: string; tool_name: string; action_title: string; risk_level: string }>;
+  error?: string;
+}
+
+export function getEnvConfig() {
+  const supabaseUrl = Deno.env.get("SUPABASE_URL") || "";
+  const serviceRoleKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") || "";
+  const anonKey = Deno.env.get("SUPABASE_ANON_KEY") || "";
+  const geminiApiKey = Deno.env.get("GEMINI_API_KEY") || "";
+  const geminiModel = Deno.env.get("GEMINI_MODEL") || "gemini-3-flash-preview";
+  return { supabaseUrl, serviceRoleKey, anonKey, geminiApiKey, geminiModel };
+}
+
+export function createAdminClient(): SupabaseClient {
+  const { supabaseUrl, serviceRoleKey } = getEnvConfig();
+  return createClient(supabaseUrl, serviceRoleKey, {
+    auth: { persistSession: false, autoRefreshToken: false },
+  });
+}
+
+export async function notifyDirectorTelegram(text: string): Promise<void> {
+  const token = Deno.env.get("TELEGRAM_BOT_TOKEN");
+  const chatId = Deno.env.get("TELEGRAM_DIRECTOR_CHAT_ID");
+  if (!token || !chatId) return;
+  try {
+    await fetch(`https://api.telegram.org/bot${encodeURIComponent(token)}/sendMessage`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        chat_id: chatId,
+        text: text.slice(0, 3900),
+        parse_mode: "HTML",
+        disable_web_page_preview: true,
+      }),
+    });
+  } catch (err) {
+    console.warn("Telegram notification skipped:", err);
+  }
+}
+
+async function logActivity(
+  adminDb: SupabaseClient,
+  entry: {
+    agent_key: string;
+    task_id?: string | null;
+    event_type: string;
+    cms_module?: string;
+    severity?: string;
+    title: string;
+    detail?: string;
+    payload?: Record<string, unknown>;
+  },
+) {
+  await adminDb.from("ai_office_activity_logs").insert({
+    agent_key: entry.agent_key,
+    task_id: entry.task_id || null,
+    event_type: entry.event_type,
+    cms_module: entry.cms_module || "office",
+    severity: entry.severity || "info",
+    title: entry.title.slice(0, 220),
+    detail: entry.detail ? entry.detail.slice(0, 1200) : null,
+    payload: entry.payload || {},
+  });
+}
+
+function shouldRequireApproval(
+  agent: AgentRow,
+  policy: PolicyRow | undefined,
+  estimatedAmountIdr: number,
+): { decision: "auto" | "require_approval" | "disabled"; reason: string } {
+  const isReadOnlyTool = policy?.risk_level === "low" && policy?.execution_policy === "auto" &&
+    /(_get_|_list_|_search|_overview|_snapshot|_status|_finder|_action_plan)/.test(policy.tool_name);
+
+  if (policy?.execution_policy === "disabled") {
+    return { decision: "disabled", reason: "Tool disabled by administrator policy." };
+  }
+  if (isReadOnlyTool) {
+    return { decision: "auto", reason: "Read-only CMS inspection tool." };
+  }
+  if (agent.autonomy_mode === "paused" || !agent.is_enabled) {
+    return { decision: "disabled", reason: "Agent is currently paused." };
+  }
+  if (agent.autonomy_mode === "copilot") {
+    return { decision: "require_approval", reason: "Agent is running in Co-Pilot (Draft/Approval First) mode." };
+  }
+  if (policy?.execution_policy === "require_approval") {
+    return { decision: "require_approval", reason: `Hybrid policy requires approval for ${policy.label}.` };
+  }
+  const toolCap = policy?.max_auto_amount_idr != null ? Number(policy.max_auto_amount_idr) : null;
+  const agentCap = Number(agent.approval_threshold_idr || 0);
+  if (estimatedAmountIdr > 0) {
+    if (toolCap !== null && estimatedAmountIdr > toolCap) {
+      return {
+        decision: "require_approval",
+        reason: `Estimated value Rp${estimatedAmountIdr.toLocaleString("id-ID")} exceeds tool auto-limit Rp${toolCap.toLocaleString("id-ID")}.`,
+      };
+    }
+    if (agent.autonomy_mode === "hybrid" && agentCap > 0 && estimatedAmountIdr > agentCap) {
+      return {
+        decision: "require_approval",
+        reason: `Estimated value Rp${estimatedAmountIdr.toLocaleString("id-ID")} exceeds agent Hybrid threshold Rp${agentCap.toLocaleString("id-ID")}.`,
+      };
+    }
+  }
+  return { decision: "auto", reason: "Authorized under Hybrid 24/7 policy." };
+}
+
+export async function runAgentTask(opts: RunAgentOptions): Promise<RunAgentResult> {
+  const { supabaseUrl, serviceRoleKey, anonKey, geminiApiKey, geminiModel } = getEnvConfig();
+  const adminDb = createAdminClient();
+  const depth = opts.depth ?? 0;
+
+  if (!geminiApiKey) {
+    return {
+      ok: false,
+      taskId: opts.existingTaskId || null,
+      agentKey: opts.agentKey,
+      agentName: opts.agentKey,
+      answer: "GEMINI_API_KEY belum dikonfigurasi pada Supabase Edge Function Secrets.",
+      toolTrace: [],
+      approvalsCreated: [],
+      error: "GEMINI_API_KEY missing",
+    };
+  }
+
+  const { data: agentData, error: agentErr } = await adminDb
+    .from("ai_office_agents")
+    .select("*")
+    .eq("agent_key", opts.agentKey)
+    .single();
+
+  if (agentErr || !agentData) {
+    return {
+      ok: false,
+      taskId: opts.existingTaskId || null,
+      agentKey: opts.agentKey,
+      agentName: opts.agentKey,
+      answer: `Agent "${opts.agentKey}" tidak ditemukan.`,
+      toolTrace: [],
+      approvalsCreated: [],
+      error: agentErr?.message || "Agent not found",
+    };
+  }
+  const agent = agentData as AgentRow;
+
+  if (!agent.is_enabled || agent.autonomy_mode === "paused") {
+    return {
+      ok: false,
+      taskId: opts.existingTaskId || null,
+      agentKey: agent.agent_key,
+      agentName: agent.display_name,
+      answer: `${agent.display_name} sedang dalam status Paused. Aktifkan kembali di Virtual Office Floor untuk menjalankan tugas.`,
+      toolTrace: [],
+      approvalsCreated: [],
+      error: "Agent paused",
+    };
+  }
+
+  // Create or update task record
+  let taskId = opts.existingTaskId || null;
+  if (!taskId) {
+    const { data: newTask } = await adminDb
+      .from("ai_office_tasks")
+      .insert({
+        agent_key: agent.agent_key,
+        parent_task_id: opts.parentTaskId || null,
+        trigger_source: opts.triggerSource || "command",
+        priority: opts.priority || "normal",
+        title: (opts.taskTitle || opts.instruction).slice(0, 160),
+        instruction: opts.instruction.slice(0, 6000),
+        status: "running",
+        input_context: opts.inputContext || {},
+        created_by: opts.userId || null,
+        started_at: new Date().toISOString(),
+      })
+      .select("id")
+      .single();
+    taskId = newTask?.id || null;
+  } else {
+    await adminDb
+      .from("ai_office_tasks")
+      .update({ status: "running", started_at: new Date().toISOString(), updated_at: new Date().toISOString() })
+      .eq("id", taskId);
+  }
+
+  await adminDb
+    .from("ai_office_agents")
+    .update({ status: "working", updated_at: new Date().toISOString() })
+    .eq("agent_key", agent.agent_key);
+
+  const { data: policyRows } = await adminDb.from("ai_office_policies").select("*");
+  const policyMap = new Map<string, PolicyRow>();
+  for (const p of (policyRows || []) as PolicyRow[]) policyMap.set(p.tool_name, p);
+
+  const allowedToolNames = Array.isArray(agent.allowed_tools) ? agent.allowed_tools : [];
+  const activeDeclarations = allowedToolNames
+    .filter((name) => Boolean(PILARK_TOOLS[name]) && policyMap.get(name)?.execution_policy !== "disabled")
+    .map((name) => {
+      const t = PILARK_TOOLS[name];
+      return {
+        name: t.name,
+        description: t.description,
+        parameters: t.parameters,
+      };
+    });
+
+  const nowJakarta = new Date().toLocaleString("id-ID", { timeZone: "Asia/Jakarta", dateStyle: "full", timeStyle: "short" });
+  const systemPrompt = `${agent.system_prompt}
+
+OPERATIONAL RULES (PILARK DIGITAL / VIRTUAL OFFICE 24/7):
+- Current Jakarta time (WIB): ${nowJakarta}.
+- Company: PT Panca Integra Laguna Reksa (PILARK Composites — FRP/GRP/GFRP solutions).
+- Always reply in the same language as the user/customer (default Bahasa Indonesia, professional corporate tone).
+- Use your tools to inspect REAL live CMS/ERP data before answering. Never invent numbers, document numbers, customer emails, stock levels, or Odoo balances.
+- You operate under Hybrid Autonomy mode (${agent.autonomy_mode.toUpperCase()}). When a tool returns status "queued_for_approval", clearly tell the Director what has been prepared and that it is waiting for 1-click Approval in the Virtual Office Approval Queue.
+- Keep executive responses structured, scannable, and action-oriented.`;
+
+  const contents: Array<Record<string, unknown>> = [];
+  if (opts.threadHistory?.length) {
+    for (const msg of opts.threadHistory.slice(-10)) {
+      contents.push({ role: msg.role, parts: [{ text: msg.text }] });
+    }
+  }
+  const userMessage = opts.inputContext && Object.keys(opts.inputContext).length
+    ? `${opts.instruction}\n\n[Live Trigger Context JSON]:\n${JSON.stringify(opts.inputContext).slice(0, 4000)}`
+    : opts.instruction;
+  contents.push({ role: "user", parts: [{ text: userMessage }] });
+
+  const toolTrace: RunAgentResult["toolTrace"] = [];
+  const approvalsCreated: RunAgentResult["approvalsCreated"] = [];
+  let finalAnswer = "";
+
+  const toolCtx: ToolContext = {
+    adminDb,
+    supabaseUrl,
+    serviceRoleKey,
+    anonKey,
+    userJwt: opts.userJwt,
+    userId: opts.userId,
+    agentKey: agent.agent_key,
+    taskId,
+    delegateFn: async (targetAgentKey, title, instruction, priority = "normal") => {
+      if (depth >= 1) {
+        const { data } = await adminDb
+          .from("ai_office_tasks")
+          .insert({
+            agent_key: targetAgentKey,
+            parent_task_id: taskId,
+            trigger_source: "delegation",
+            priority,
+            title,
+            instruction,
+            status: "queued",
+            created_by: opts.userId || null,
+          })
+          .select("id, agent_key, status")
+          .single();
+        return { ok: true, mode: "queued", task: data };
+      }
+      await logActivity(adminDb, {
+        agent_key: agent.agent_key,
+        task_id: taskId,
+        event_type: "delegation",
+        cms_module: "office",
+        severity: "info",
+        title: `Delegated to ${targetAgentKey.toUpperCase()}: ${title}`,
+        detail: instruction.slice(0, 300),
+      });
+      const sub = await runAgentTask({
+        agentKey: targetAgentKey,
+        instruction,
+        taskTitle: title,
+        triggerSource: "delegation",
+        priority,
+        parentTaskId: taskId,
+        userJwt: opts.userJwt,
+        userId: opts.userId,
+        depth: depth + 1,
+      });
+      for (const ap of sub.approvalsCreated) approvalsCreated.push(ap);
+      return {
+        ok: sub.ok,
+        delegated_to: sub.agentName,
+        task_id: sub.taskId,
+        summary: sub.answer,
+        approvals_created: sub.approvalsCreated,
+      };
+    },
+  };
+
+  try {
+    const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(geminiModel)}:generateContent?key=${encodeURIComponent(geminiApiKey)}`;
+
+    for (let step = 0; step < 6; step++) {
+      const payload: Record<string, unknown> = {
+        system_instruction: { parts: [{ text: systemPrompt }] },
+        contents,
+        generationConfig: { temperature: 0.25, maxOutputTokens: 2048 },
+      };
+      if (activeDeclarations.length > 0) {
+        payload.tools = [{ functionDeclarations: activeDeclarations }];
+      }
+
+      const res = await fetch(endpoint, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        throw new Error(data?.error?.message || `Gemini API failed (HTTP ${res.status})`);
+      }
+
+      const candidate = data?.candidates?.[0];
+      const parts: Array<Record<string, unknown>> = candidate?.content?.parts || [];
+      const fnCalls = parts.filter((p) => p.functionCall);
+
+      if (fnCalls.length === 0) {
+        finalAnswer = parts.map((p) => String(p.text || "")).join("").trim();
+        break;
+      }
+
+      contents.push({ role: "model", parts });
+      const responseParts: Array<Record<string, unknown>> = [];
+
+      for (const part of fnCalls) {
+        const fc = part.functionCall as { name: string; args?: Record<string, unknown> };
+        const toolName = fc.name;
+        const toolArgs = (fc.args && typeof fc.args === "object") ? fc.args : {};
+        const tool = PILARK_TOOLS[toolName];
+
+        if (!tool || !allowedToolNames.includes(toolName)) {
+          toolTrace.push({ tool: toolName, status: "blocked", summary: "Tool not permitted for this agent." });
+          responseParts.push({
+            functionResponse: { name: toolName, response: { ok: false, error: "Tool not permitted for this agent." } },
+          });
+          continue;
+        }
+
+        const policy = policyMap.get(toolName);
+        const estimatedAmount = tool.estimateAmountIdr ? tool.estimateAmountIdr(toolArgs) : 0;
+        const gate = shouldRequireApproval(agent, policy, estimatedAmount);
+
+        if (gate.decision === "disabled") {
+          toolTrace.push({ tool: toolName, status: "blocked", summary: gate.reason });
+          responseParts.push({
+            functionResponse: { name: toolName, response: { ok: false, blocked: true, reason: gate.reason } },
+          });
+          continue;
+        }
+
+        if (gate.decision === "require_approval") {
+          const preview = tool.buildPreview ? tool.buildPreview(toolArgs) : toolArgs;
+          const actionTitle = policy?.label || toolName;
+          const { data: approvalRow, error: apErr } = await adminDb
+            .from("ai_office_approvals")
+            .insert({
+              task_id: taskId,
+              agent_key: agent.agent_key,
+              tool_name: toolName,
+              action_title: actionTitle,
+              action_summary: gate.reason,
+              risk_level: policy?.risk_level || "high",
+              estimated_amount_idr: estimatedAmount,
+              tool_args: toolArgs,
+              preview_payload: preview,
+              status: "pending",
+            })
+            .select("id, tool_name, action_title, risk_level")
+            .single();
+
+          if (apErr || !approvalRow) {
+            toolTrace.push({ tool: toolName, status: "error", summary: apErr?.message || "Could not queue approval." });
+            responseParts.push({
+              functionResponse: { name: toolName, response: { ok: false, error: apErr?.message || "Approval insert failed." } },
+            });
+            continue;
+          }
+
+          approvalsCreated.push(approvalRow);
+          toolTrace.push({
+            tool: toolName,
+            status: "queued_for_approval",
+            approval_id: approvalRow.id,
+            summary: gate.reason,
+          });
+          await logActivity(adminDb, {
+            agent_key: agent.agent_key,
+            task_id: taskId,
+            event_type: "approval_requested",
+            cms_module: tool.cms_module,
+            severity: "warning",
+            title: `Approval requested: ${actionTitle}`,
+            detail: gate.reason,
+            payload: { approval_id: approvalRow.id, preview },
+          });
+          await notifyDirectorTelegram(
+            `<b>🛡 PILARK AI Approval Needed</b>\nAgent: <b>${agent.display_name}</b>\nAction: ${actionTitle}\nRisk: ${approvalRow.risk_level.toUpperCase()}\nNote: ${gate.reason}\nID: <code>${approvalRow.id}</code>`,
+          );
+
+          responseParts.push({
+            functionResponse: {
+              name: toolName,
+              response: {
+                ok: true,
+                status: "queued_for_approval",
+                approval_id: approvalRow.id,
+                message: `Action "${actionTitle}" has been queued in the Virtual Office Approval Queue (${gate.reason}).`,
+              },
+            },
+          });
+          continue;
+        }
+
+        // Execute tool immediately (Auto under Hybrid policy)
+        try {
+          const result = await tool.execute(toolArgs, toolCtx);
+          const ok = result.ok !== false;
+          toolTrace.push({
+            tool: toolName,
+            status: ok ? "executed" : "error",
+            summary: ok ? "Executed successfully" : String(result.error || "Tool returned error"),
+          });
+          await logActivity(adminDb, {
+            agent_key: agent.agent_key,
+            task_id: taskId,
+            event_type: "tool_executed",
+            cms_module: tool.cms_module,
+            severity: ok ? "success" : "warning",
+            title: `${policy?.label || toolName}`,
+            detail: ok ? "Executed autonomously by agent." : String(result.error || "Failed"),
+            payload: { tool: toolName, ok },
+          });
+          responseParts.push({ functionResponse: { name: toolName, response: result } });
+        } catch (execErr) {
+          const msg = execErr instanceof Error ? execErr.message : String(execErr);
+          toolTrace.push({ tool: toolName, status: "error", summary: msg });
+          responseParts.push({ functionResponse: { name: toolName, response: { ok: false, error: msg } } });
+        }
+      }
+
+      contents.push({ role: "user", parts: responseParts });
+    }
+
+    if (!finalAnswer) {
+      finalAnswer = approvalsCreated.length
+        ? `Tugas selesai diproses. ${approvalsCreated.length} aksi penting telah dimasukkan ke Approval Queue untuk persetujuan Anda.`
+        : "Tugas selesai dijalankan.";
+    }
+
+    const finalTaskStatus = approvalsCreated.length > 0 ? "awaiting_approval" : "completed";
+    if (taskId) {
+      await adminDb
+        .from("ai_office_tasks")
+        .update({
+          status: finalTaskStatus,
+          tool_calls: toolTrace,
+          result_summary: finalAnswer.slice(0, 4000),
+          result_data: { approvals_created: approvalsCreated },
+          completed_at: new Date().toISOString(),
+          updated_at: new Date().toISOString(),
+        })
+        .eq("id", taskId);
+    }
+
+    await adminDb
+      .from("ai_office_agents")
+      .update({
+        status: "active",
+        last_heartbeat_at: new Date().toISOString(),
+        last_activity_summary: finalAnswer.replace(/\s+/g, " ").slice(0, 200),
+        updated_at: new Date().toISOString(),
+      })
+      .eq("agent_key", agent.agent_key);
+
+    return {
+      ok: true,
+      taskId,
+      agentKey: agent.agent_key,
+      agentName: agent.display_name,
+      answer: finalAnswer,
+      toolTrace,
+      approvalsCreated,
+    };
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err);
+    if (taskId) {
+      await adminDb
+        .from("ai_office_tasks")
+        .update({
+          status: "failed",
+          tool_calls: toolTrace,
+          error_message: message,
+          completed_at: new Date().toISOString(),
+          updated_at: new Date().toISOString(),
+        })
+        .eq("id", taskId);
+    }
+    await adminDb
+      .from("ai_office_agents")
+      .update({ status: "error", last_activity_summary: `Error: ${message.slice(0, 160)}`, updated_at: new Date().toISOString() })
+      .eq("agent_key", agent.agent_key);
+    await logActivity(adminDb, {
+      agent_key: agent.agent_key,
+      task_id: taskId,
+      event_type: "error",
+      severity: "critical",
+      title: `${agent.display_name} encountered an execution error`,
+      detail: message,
+    });
+    return {
+      ok: false,
+      taskId,
+      agentKey: agent.agent_key,
+      agentName: agent.display_name,
+      answer: `Maaf, terjadi kendala saat ${agent.display_name} menjalankan tugas: ${message}`,
+      toolTrace,
+      approvalsCreated,
+      error: message,
+    };
+  }
+}
+
+export async function executeApprovedAction(
+  approvalId: string,
+  deciderUserId: string | null,
+  decisionNote: string | null,
+  userJwt?: string,
+): Promise<Record<string, unknown>> {
+  const { supabaseUrl, serviceRoleKey, anonKey } = getEnvConfig();
+  const adminDb = createAdminClient();
+
+  const { data: approval, error } = await adminDb
+    .from("ai_office_approvals")
+    .select("*")
+    .eq("id", approvalId)
+    .single();
+
+  if (error || !approval) return { ok: false, error: error?.message || "Approval item not found." };
+  if (approval.status !== "pending") {
+    return { ok: false, error: `Approval is already ${approval.status}.` };
+  }
+
+  const tool = PILARK_TOOLS[approval.tool_name];
+  if (!tool) return { ok: false, error: `Unknown tool: ${approval.tool_name}` };
+
+  await adminDb
+    .from("ai_office_approvals")
+    .update({
+      status: "approved",
+      decision_note: decisionNote || null,
+      decided_by: deciderUserId,
+      decided_at: new Date().toISOString(),
+      updated_at: new Date().toISOString(),
+    })
+    .eq("id", approvalId);
+
+  const ctx: ToolContext = {
+    adminDb,
+    supabaseUrl,
+    serviceRoleKey,
+    anonKey,
+    userJwt,
+    userId: deciderUserId,
+    agentKey: approval.agent_key,
+    taskId: approval.task_id,
+  };
+
+  try {
+    const result = await tool.execute((approval.tool_args || {}) as Record<string, unknown>, ctx);
+    const ok = result.ok !== false;
+    await adminDb
+      .from("ai_office_approvals")
+      .update({
+        status: ok ? "executed" : "failed",
+        execution_result: result,
+        updated_at: new Date().toISOString(),
+      })
+      .eq("id", approvalId);
+
+    if (approval.task_id && ok) {
+      await adminDb
+        .from("ai_office_tasks")
+        .update({ status: "completed", updated_at: new Date().toISOString() })
+        .eq("id", approval.task_id);
+    }
+
+    await logActivity(adminDb, {
+      agent_key: approval.agent_key,
+      task_id: approval.task_id,
+      event_type: "approval_decided",
+      cms_module: tool.cms_module,
+      severity: ok ? "success" : "critical",
+      title: ok ? `Approved & executed: ${approval.action_title}` : `Approved but execution failed: ${approval.action_title}`,
+      detail: decisionNote || (ok ? "Executed cleanly after approval." : String(result.error || "Unknown error")),
+      payload: { approval_id: approvalId, result },
+    });
+
+    return { ok, approval_id: approvalId, status: ok ? "executed" : "failed", result };
+  } catch (err) {
+    const message = err instanceof Error ? err.message : String(err);
+    await adminDb
+      .from("ai_office_approvals")
+      .update({ status: "failed", execution_result: { ok: false, error: message }, updated_at: new Date().toISOString() })
+      .eq("id", approvalId);
+    return { ok: false, approval_id: approvalId, error: message };
+  }
+}

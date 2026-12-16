@@ -4,11 +4,146 @@
 <title>PILARK Admin Dashboard</title>
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="admin.css?v=20261029-product-editor-modal-v1"><link rel="stylesheet" href="whatsapp-inbox.css?v=20261012-whatsapp-proportional-v2"><link rel="stylesheet" href="accounting.css?v=20261008-quotation-v1"><link rel="stylesheet" href="bank-reconciliation.css?v=20261006-stable-pre-floating"><link rel="stylesheet" href="sales.css?v=20261104-document-modal-v1"><link rel="stylesheet" href="purchase.css?v=20261116-payment-terms-v1"><link rel="stylesheet" href="inventory.css?v=20261010-product-prices-v1"><link rel="stylesheet" href="odoo-director.css?v=20261008-v3">
+<link rel="stylesheet" href="admin.css?v=20261029-product-editor-modal-v1"><link rel="stylesheet" href="whatsapp-inbox.css?v=20261012-whatsapp-proportional-v2"><link rel="stylesheet" href="accounting.css?v=20261008-quotation-v1"><link rel="stylesheet" href="bank-reconciliation.css?v=20261006-stable-pre-floating"><link rel="stylesheet" href="sales.css?v=20261104-document-modal-v1"><link rel="stylesheet" href="purchase.css?v=20261116-payment-terms-v1"><link rel="stylesheet" href="inventory.css?v=20261010-product-prices-v1"><link rel="stylesheet" href="odoo-director.css?v=20261008-v3"><link rel="stylesheet" href="virtual-office.css?v=20261216-v1">
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script><script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js"></script><script src="supabase-config.js"></script><script src="cms.js"></script><script src="odoo-director.js?v=20261008-v4"></script><link rel="stylesheet" href="transaction-input.css?v=20261009-status-colors-v1"></head><body>
 <div id="loginView" class="login-view"><div class="login-card"><a class="admin-logo" href="index.html"><img src="assets/pilark-logo-footer.svg" alt="PILARK Composites"></a><div class="eyebrow">Admin access</div><h1>Welcome back.</h1><p>Manage website images, product thumbnails and selected content from one place.</p><form id="loginForm" novalidate><label>Email<input id="adminEmail" type="email" placeholder="admin@pilarkomposit.com" required autocomplete="email"></label><label>Password<input id="adminPassword" type="password" placeholder="Enter password" required autocomplete="current-password"></label><button id="loginBtn" class="primary-btn" type="submit">Login to dashboard →</button><div id="loginStatus" class="content-status"></div></form><div class="prototype-note"><b>Secure admin access</b><span>Sign in with your authorized Supabase account to manage website media, products and content stored in the cloud.</span></div><a class="back-link" href="index.html">← Back to website</a></div></div>
-<div id="adminApp" class="admin-app" hidden><aside class="sidebar"><button id="mobileNavToggle" class="mobile-nav-toggle" type="button" aria-label="Open admin navigation" aria-expanded="false"><span></span><span></span><span></span></button><a class="admin-logo" href="index.html"><img src="assets/pilark-logo-footer.svg" alt="PILARK Composites"></a><div class="sidebar-menu-group" data-menu-group="content"><button class="sidebar-parent" type="button" data-menu-toggle="content" aria-expanded="false"><span>Content Management</span><span class="sidebar-chevron">⌄</span></button><div class="sidebar-children" data-menu-children="content"><button class="side-link" data-view="dashboard">Overview</button><button class="side-link" data-view="media">Media Library</button><button class="side-link" data-view="products">Products</button><button class="side-link" data-view="sections">Website Content</button></div></div><div class="sidebar-menu-group" data-menu-group="communication"><button class="sidebar-parent" type="button" data-menu-toggle="communication" aria-expanded="false"><span>Customer Communication</span><span class="sidebar-chevron">⌄</span></button><div class="sidebar-children" data-menu-children="communication"><button class="side-link" data-view="chat">Live Chat <span id="chatUnreadBadge" class="chat-unread-badge" hidden>0</span></button><button class="side-link" data-view="whatsapp">WhatsApp Center <span id="whatsappUnreadBadge" class="chat-unread-badge" hidden>0</span></button></div></div><div class="sidebar-menu-group" data-menu-group="correspondence"><button class="sidebar-parent" type="button" data-menu-toggle="correspondence" aria-expanded="false"><span>Administration &amp; HR/GA</span><span class="sidebar-chevron">⌄</span></button><div class="sidebar-children" data-menu-children="correspondence"><button class="side-link" data-view="document-register">Document Register</button><button class="side-link" data-view="company-letters">Company Letters</button></div></div><div class="sidebar-menu-group" data-menu-group="finance"><button class="sidebar-parent" type="button" data-menu-toggle="finance" aria-expanded="false"><span>Finance</span><span class="sidebar-chevron">⌄</span></button><div class="sidebar-children" data-menu-children="finance"><button class="side-link" data-view="odoo-director-dashboard">Director Dashboard</button><button class="side-link" data-view="general-ledger">General Ledger</button><button class="side-link" data-view="transaction-input">Expense Center</button><button class="side-link" data-view="sales">Sales</button><button class="side-link" data-view="purchase">Purchase</button><button class="side-link" data-view="inventory">Inventory</button></div></div><div class="sidebar-menu-group" data-menu-group="research"><button class="sidebar-parent" type="button" data-menu-toggle="research" aria-expanded="false"><span>Research</span><span class="sidebar-chevron">⌄</span></button><div class="sidebar-children" data-menu-children="research"><button class="side-link" data-view="research-schedule">Schedule</button></div></div><div class="sidebar-menu-group" data-menu-group="settings"><button class="sidebar-parent" type="button" data-menu-toggle="settings" aria-expanded="false"><span>Settings</span><span class="sidebar-chevron">⌄</span></button><div class="sidebar-children" data-menu-children="settings"><button class="side-link" data-view="settings">User Access</button></div></div><div class="sidebar-bottom"><a href="index.html" target="_blank">View website ↗</a><button id="logoutBtn">Logout</button></div></aside>
+<div id="adminApp" class="admin-app" hidden><aside class="sidebar"><button id="mobileNavToggle" class="mobile-nav-toggle" type="button" aria-label="Open admin navigation" aria-expanded="false"><span></span><span></span><span></span></button><a class="admin-logo" href="index.html"><img src="assets/pilark-logo-footer.svg" alt="PILARK Composites"></a><div class="sidebar-menu-group" data-menu-group="virtual-office"><button class="sidebar-parent" type="button" data-menu-toggle="virtual-office" aria-expanded="true"><span>✦ AI Virtual Office</span><span class="sidebar-chevron">⌄</span></button><div class="sidebar-children" data-menu-children="virtual-office"><button class="side-link" data-view="virtual-office">24/7 Command HQ <span id="voApprovalNavBadge" class="chat-unread-badge" hidden>0</span></button></div></div><div class="sidebar-menu-group" data-menu-group="content"><button class="sidebar-parent" type="button" data-menu-toggle="content" aria-expanded="false"><span>Content Management</span><span class="sidebar-chevron">⌄</span></button><div class="sidebar-children" data-menu-children="content"><button class="side-link" data-view="dashboard">Overview</button><button class="side-link" data-view="media">Media Library</button><button class="side-link" data-view="products">Products</button><button class="side-link" data-view="sections">Website Content</button></div></div><div class="sidebar-menu-group" data-menu-group="communication"><button class="sidebar-parent" type="button" data-menu-toggle="communication" aria-expanded="false"><span>Customer Communication</span><span class="sidebar-chevron">⌄</span></button><div class="sidebar-children" data-menu-children="communication"><button class="side-link" data-view="chat">Live Chat <span id="chatUnreadBadge" class="chat-unread-badge" hidden>0</span></button><button class="side-link" data-view="whatsapp">WhatsApp Center <span id="whatsappUnreadBadge" class="chat-unread-badge" hidden>0</span></button></div></div><div class="sidebar-menu-group" data-menu-group="correspondence"><button class="sidebar-parent" type="button" data-menu-toggle="correspondence" aria-expanded="false"><span>Administration &amp; HR/GA</span><span class="sidebar-chevron">⌄</span></button><div class="sidebar-children" data-menu-children="correspondence"><button class="side-link" data-view="document-register">Document Register</button><button class="side-link" data-view="company-letters">Company Letters</button></div></div><div class="sidebar-menu-group" data-menu-group="finance"><button class="sidebar-parent" type="button" data-menu-toggle="finance" aria-expanded="false"><span>Finance</span><span class="sidebar-chevron">⌄</span></button><div class="sidebar-children" data-menu-children="finance"><button class="side-link" data-view="odoo-director-dashboard">Director Dashboard</button><button class="side-link" data-view="general-ledger">General Ledger</button><button class="side-link" data-view="transaction-input">Expense Center</button><button class="side-link" data-view="sales">Sales</button><button class="side-link" data-view="purchase">Purchase</button><button class="side-link" data-view="inventory">Inventory</button></div></div><div class="sidebar-menu-group" data-menu-group="research"><button class="sidebar-parent" type="button" data-menu-toggle="research" aria-expanded="false"><span>Research</span><span class="sidebar-chevron">⌄</span></button><div class="sidebar-children" data-menu-children="research"><button class="side-link" data-view="research-schedule">Schedule</button></div></div><div class="sidebar-menu-group" data-menu-group="settings"><button class="sidebar-parent" type="button" data-menu-toggle="settings" aria-expanded="false"><span>Settings</span><span class="sidebar-chevron">⌄</span></button><div class="sidebar-children" data-menu-children="settings"><button class="side-link" data-view="settings">User Access</button></div></div><div class="sidebar-bottom"><a href="index.html" target="_blank">View website ↗</a><button id="logoutBtn">Logout</button></div></aside>
 <main class="admin-main"><div class="topbar"><div><div class="eyebrow">PILARK Admin</div><h1 id="pageTitle">Website overview</h1></div><button id="topbarAction" class="preview-btn" type="button">Preview website ↗</button></div>
+<section class="view" id="view-virtual-office">
+  <div class="vo-workspace">
+    <div class="vo-banner">
+      <div class="vo-banner-left">
+        <span class="vo-live-pill"><span class="vo-live-dot"></span>24/7 Agentic Digital Office · <span id="voJakartaClock">--:--:-- WIB</span></span>
+        <h2>PILARK Virtual Office HQ</h2>
+        <p>7 departemen AI aktif &amp; reaktif 24/7 yang mengoperasikan seluruh fitur PILARK CMS — dengan Hybrid Smart Guardrails untuk keamanan eksternal &amp; finansial.</p>
+      </div>
+      <div class="vo-banner-actions">
+        <button id="voRunBriefingBtn" class="vo-btn-glow" type="button">⚡ Run Executive Briefing</button>
+        <button id="voRunCsSweepBtn" class="vo-btn-dark" type="button">💬 Sweep Live Chat 24/7</button>
+        <button id="voRefreshBtn" class="vo-btn-dark" type="button">↻ Refresh</button>
+      </div>
+    </div>
+
+    <div id="voSetupNotice" class="vo-setup-notice" hidden>
+      <div>
+        <b>Mode Pratinjau — Aktivasi Backend 24/7 Diperlukan di Supabase</b>
+        <span>Skema database dan 3 Edge Function Virtual Office sudah tersedia di repositori ini. Jalankan <code>supabase db push</code>, deploy <code>ai-office-agent</code>, <code>ai-office-heartbeat</code>, <code>ai-office-webhook</code>, lalu jalankan <code>supabase/virtual-office-cron.sql</code> di Supabase SQL Editor (lihat <code>supabase/VIRTUAL_OFFICE_SETUP.md</code>).</span>
+      </div>
+    </div>
+
+    <div class="vo-kpis">
+      <div class="vo-kpi"><span>AI Department Agents</span><b id="voKpiAgents">7 / 7</b><small>COO · Sales · CS · Finance · Ops · Admin · R&amp;D</small></div>
+      <div class="vo-kpi" id="voKpiApprovalsCard"><span>Pending Approvals</span><b id="voKpiApprovals">0</b><small>Hybrid Guardrail Queue</small></div>
+      <div class="vo-kpi"><span>Tasks (24h Done / Active)</span><b id="voKpiTasks">0 / 0</b><small>Reactive &amp; Proactive Execution</small></div>
+      <div class="vo-kpi"><span>Open Customer Chats</span><b id="voKpiChats">0</b><small>Live Chat &amp; Omnichannel SLA</small></div>
+    </div>
+
+    <div id="voStatusToast" class="vo-status-toast" role="status" aria-live="polite"></div>
+
+    <div class="vo-tabs" role="tablist">
+      <button type="button" class="vo-tab active" data-vo-tab="floor">🏢 Office Floor</button>
+      <button type="button" class="vo-tab" data-vo-tab="command">✦ Command Center</button>
+      <button type="button" class="vo-tab" data-vo-tab="approvals">🛡 Approval Queue <span id="voTabApprovalBadge" class="vo-tab-badge" hidden>0</span></button>
+      <button type="button" class="vo-tab" data-vo-tab="policies">⚙ 24/7 Automations &amp; Policies</button>
+      <button type="button" class="vo-tab" data-vo-tab="briefings">📊 Briefings &amp; Live Log</button>
+    </div>
+
+    <div class="vo-panel-tab" data-vo-panel="floor">
+      <div id="voFloorGrid" class="vo-floor-grid"></div>
+      <div class="vo-floor-bottom">
+        <div class="panel">
+          <div class="panel-head"><div><h2>Latest Executive Briefing</h2><p>Ringkasan lintas departemen otomatis dari ARIA (COO AI).</p></div></div>
+          <div id="voFloorLatestBriefing"></div>
+        </div>
+        <div class="panel">
+          <div class="panel-head"><div><h2>Live 24/7 Activity Stream</h2><p>Audit real-time seluruh eksekusi agen di PILARK CMS.</p></div></div>
+          <div id="voFloorLiveFeed" class="vo-feed"></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="vo-panel-tab" data-vo-panel="command" hidden>
+      <div class="vo-command-layout">
+        <aside class="vo-command-rail">
+          <div class="vo-rail-head">
+            <b>Select AI Executive / Desk</b>
+            <small>Perintahkan ARIA (COO) untuk delegasi lintas divisi, atau langsung ke spesialis.</small>
+          </div>
+          <div id="voAgentRailList" class="vo-agent-list"></div>
+        </aside>
+        <div class="vo-command-main">
+          <div class="vo-command-head">
+            <div><b id="voActiveAgentName">ARIA — Chief of Staff</b><small id="voActiveAgentMeta">Executive COO Orchestrator · Mode: HYBRID</small></div>
+            <span class="vo-status-chip active"><i></i>Ready</span>
+          </div>
+          <div id="voQuickPrompts" class="vo-quick-prompts"></div>
+          <div id="voCommandMessages" class="vo-messages"></div>
+          <form id="voCommandForm" class="vo-composer">
+            <textarea id="voCommandInput" rows="2" placeholder="Berikan instruksi operasional ke PILARK Virtual Office AI… (Enter untuk kirim, Shift+Enter baris baru)"></textarea>
+            <button id="voCommandSendBtn" type="submit">Send Command →</button>
+          </form>
+        </div>
+      </div>
+    </div>
+
+    <div class="vo-panel-tab" data-vo-panel="approvals" hidden>
+      <div class="vo-filter-row">
+        <div><h2 style="margin:0">Hybrid Guardrail Approval Queue</h2><p style="margin:4px 0 0;color:var(--muted);font-size:.84rem">Aksi eksternal &amp; finansial berisiko tinggi (Zoho Mail, WhatsApp outbound, PO/Odoo sync, live website publish) menunggu persetujuan 1-klik.</p></div>
+        <div class="vo-filter-pills">
+          <button type="button" class="vo-filter-pill active" data-vo-approval-filter="pending">Pending</button>
+          <button type="button" class="vo-filter-pill" data-vo-approval-filter="executed">Executed</button>
+          <button type="button" class="vo-filter-pill" data-vo-approval-filter="rejected">Rejected</button>
+          <button type="button" class="vo-filter-pill" data-vo-approval-filter="all">All</button>
+        </div>
+      </div>
+      <div id="voApprovalsList" class="vo-approval-list"></div>
+    </div>
+
+    <div class="vo-panel-tab" data-vo-panel="policies" hidden>
+      <div class="panel">
+        <div class="panel-head"><div><h2>24/7 Proactive Automated Routines</h2><p>Dijalankan otomatis oleh Supabase pg_cron setiap 5 menit atau klik Run Now kapan saja.</p></div></div>
+        <div id="voSchedulesGrid" class="vo-schedule-grid"></div>
+      </div>
+      <div class="panel">
+        <div class="panel-head">
+          <div><h2>Hybrid Autonomy Policy Matrix (31 CMS Tools)</h2><p>Atur kebijakan otonomi tiap fitur CMS antara Auto 24/7, Require Approval, atau Disabled.</p></div>
+          <select id="voPolicyModuleFilter" class="vo-mode-select" aria-label="Filter policies by CMS module">
+            <option value="all">All CMS Modules</option>
+            <option value="office">Executive Office</option>
+            <option value="chat">Live Chat</option>
+            <option value="whatsapp">WhatsApp</option>
+            <option value="sales">Sales &amp; CRM</option>
+            <option value="finance">Finance &amp; Odoo</option>
+            <option value="purchase">Purchase</option>
+            <option value="inventory">Inventory</option>
+            <option value="correspondence">Correspondence &amp; Register</option>
+            <option value="content">Website Content</option>
+            <option value="research">Research &amp; R&amp;D</option>
+          </select>
+        </div>
+        <div class="accounting-table-wrap">
+          <table class="accounting-table">
+            <thead><tr><th>CMS Action / Tool</th><th>Module</th><th>Agent</th><th>Risk</th><th>Autonomy Policy</th></tr></thead>
+            <tbody id="voPoliciesBody"></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+
+    <div class="vo-panel-tab" data-vo-panel="briefings" hidden>
+      <div class="vo-floor-bottom" style="margin-top:0">
+        <div style="display:grid;gap:14px;align-content:start">
+          <h2 style="margin:0">Executive Briefings Archive</h2>
+          <div id="voBriefingsList" style="display:grid;gap:14px"></div>
+        </div>
+        <div class="panel" style="align-self:start">
+          <div class="panel-head"><div><h2>Full 24/7 Audit Trail</h2><p>Seluruh log eksekusi tool, approval, delegasi, dan trigger reaktif.</p></div></div>
+          <div id="voFullActivityFeed" class="vo-feed" style="max-height:700px"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
 <section class="view active" id="view-dashboard"><div class="stats-grid"><div class="metric"><span>Products</span><b id="productCount">18</b><small>Thumbnail management ready</small></div><div class="metric"><span>Media assets</span><b id="mediaCount">4</b><small>Upload and replace in one place</small></div><div class="metric"><span>Content blocks</span><b id="contentCount">0</b><small>Website copy ready to edit</small></div></div><div class="panel"><div class="panel-head"><div><h2>Quick media editing</h2><p>Replace the most visible website images without touching the code.</p></div><button class="text-btn" data-goto="media">Open media library →</button></div><div id="quickMedia" class="quick-media"></div></div><div class="panel"><div class="panel-head"><div><h2>How this dashboard works</h2><p>Use the editor to update visual assets and selected website content.</p></div></div><div class="check-grid"><div>✓ Upload replacement images</div><div>✓ Replace product thumbnails</div><div>✓ Edit selected website copy</div><div>✓ Preview changes immediately</div></div></div></section>
 <section class="view" id="view-media"><div class="section-intro"><h2>Media Library</h2><p>Replace the main images used across the website. Supported files are uploaded directly to your Supabase Storage and used by the live website.</p></div><div id="mediaGrid" class="media-grid"></div></section>
 <section class="view" id="view-products"><div class="section-intro"><h2>Product Management</h2><p>Add products and manage everything shown in the website product cards and specification popups. Changes are saved to Supabase and displayed on the live website.</p><button class="save-btn" type="button" id="addProductToggle">＋ Add Product</button></div>
@@ -573,4 +708,4 @@
 <div class="crm-modal" id="purchaseDocumentModal" hidden><div class="crm-modal-backdrop" data-purchase-close></div><div class="crm-modal-card purchase-document-modal-card" role="dialog" aria-modal="true" aria-labelledby="purchaseDocumentTitle"><div class="crm-modal-head"><div><div class="eyebrow">Purchase Document</div><h2 id="purchaseDocumentTitle">RFQ</h2><p id="purchaseDocumentMessage">Review purchase document.</p></div><button id="purchaseDocumentClose" class="crm-modal-close" type="button" aria-label="Close">×</button></div><div id="purchaseDocumentPreview" class="purchase-document-preview"></div><div class="crm-modal-form-actions purchase-document-actions"><button id="purchaseDocumentPrint" class="accounting-small-btn" type="button" hidden>Print / Save PDF</button><button id="purchaseDocumentCloseBtn" class="accounting-small-btn" type="button">Close</button></div></div></div>
 <div class="crm-modal purchase-rfq-modal" id="purchaseRfqModal" hidden><div class="crm-modal-backdrop" data-rfq-close></div><div class="crm-modal-card purchase-rfq-modal-card"><div class="crm-modal-head"><div><div class="eyebrow">Purchase</div><h2 id="purchaseRfqTitle">New Request for Quotation</h2><p id="purchaseRfqDescription">Create a supplier RFQ without leaving the Purchase screen.</p></div><button id="purchaseRfqClose" class="crm-modal-close" type="button" aria-label="Close">×</button></div><form id="purchaseForm" class="accounting-form purchase-rfq-form"><div class="quotation-header-grid"><label>Vendor<select id="purchasePartner" required></select></label><label>RFQ Date<input id="purchaseDate" type="date" required></label><label>Valid Until<input id="purchaseValidity" type="date"></label><label>Payment Terms / Termin Pembayaran<select id="purchasePaymentTerms"><option value="DP 35% dan Pelunasan 65% Sebelum Dikirim" selected>DP 35% dan Pelunasan 65% Sebelum Dikirim</option><option value="Cash Before Delivery">Cash Before Delivery</option><option value="30 Hari">30 Hari</option><option value="45 Hari">45 Hari</option><option value="60 Hari">60 Hari</option><option value="custom">Custom…</option></select><input id="purchasePaymentTermsCustom" type="text" placeholder="Custom payment terms" hidden></label><label class="quotation-reference">Reference<input id="purchaseReference" placeholder="Supplier RFQ / reference"></label></div><div class="quotation-items-section"><div class="quotation-section-title"><div><strong>Purchase Items</strong><span>Enter products, quantities, pricing and expense account. Product source: <b>Inventory → Stock</b> (active inventory master).</span></div><button id="addPurchaseLine" type="button" class="accounting-small-btn">+ Add line</button></div><div class="purchase-line-head"><span>Product (Inventory Master)</span><span>Description</span><span>Qty</span><span>Unit price</span><span>Discount %</span><span>Tax %</span><span>Expense account</span><span></span></div><div id="purchaseLines" class="purchase-lines"></div></div><div class="purchase-totals"><span>Subtotal <b id="purchaseSubtotal">Rp0</b></span><span>Input VAT <b id="purchaseTax">Rp0</b></span><strong>Total <b id="purchaseTotal">Rp0</b></strong></div><div class="quotation-terms-grid"><label class="quotation-wide">Notes<textarea id="purchaseNotes" rows="4" placeholder="Procurement notes / terms"></textarea></label></div><div class="quotation-save-row"><button id="purchaseFormCancel" class="accounting-small-btn" type="button">Cancel</button><button class="primary-btn" type="submit">Create RFQ →</button></div></form></div></div>
 </div>
-</main></div><script src="admin.js?v=20261104-document-register-v1"></script><script src="whatsapp-inbox.js?v=20261110-send-error-v2"></script><script src="sales.js?v=20261111-global-numbering-v8"></script><script src="purchase.js?v=20261116-payment-terms-v1"></script><script src="inventory.js?v=20261010-product-prices-v2"></script><script src="bank-reconciliation.js?v=20261006-stable-pre-floating"></script><script src="general-ledger.js?v=20261009-odoo-gl-v10"></script><script src="transaction-input.js?v=20261009-live-odoo-status-v3"></script><script src="document-register.js?v=20261104-v1"></script></body></html>
+</main></div><script src="admin.js?v=20261216-virtual-office-v1"></script><script src="whatsapp-inbox.js?v=20261110-send-error-v2"></script><script src="sales.js?v=20261111-global-numbering-v8"></script><script src="purchase.js?v=20261116-payment-terms-v1"></script><script src="inventory.js?v=20261010-product-prices-v2"></script><script src="bank-reconciliation.js?v=20261006-stable-pre-floating"></script><script src="general-ledger.js?v=20261009-odoo-gl-v10"></script><script src="transaction-input.js?v=20261009-live-odoo-status-v3"></script><script src="document-register.js?v=20261104-v1"></script><script src="virtual-office.js?v=20261216-v1"></script></body></html>

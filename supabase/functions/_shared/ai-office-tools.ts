@@ -1,0 +1,1370 @@
+// ============================================================================
+// PILARK Virtual Office — Complete CMS & ERP Tool Registry (31 Tools)
+// ============================================================================
+// Covers every module in PILARK Composites CMS:
+//   - Content Management (Website Overview, Copy, Products, Media)
+//   - Customer Communication (Live Chat, WhatsApp Business)
+//   - Sales & CRM (Pipeline, Prospects, Activities, AI Finder, Quotations, Zoho Mail)
+//   - Finance & Accounting (Odoo Director Snapshot, Expense Center, Bank Feed)
+//   - Procurement & Inventory (Stock Balance, RFQ/PO, Odoo Sync, Adjustments)
+//   - Administration & HR/GA (Official Company Letters, Document Register)
+//   - Research & Development (76-Week Gantt Schedule)
+//   - Executive Orchestration (Cross-Agent Delegation & Briefings)
+// ============================================================================
+
+import type { SupabaseClient } from "npm:@supabase/supabase-js@2";
+
+export interface ToolContext {
+  adminDb: SupabaseClient;
+  supabaseUrl: string;
+  serviceRoleKey: string;
+  anonKey: string;
+  userJwt?: string;
+  userId?: string | null;
+  agentKey: string;
+  taskId?: string | null;
+  delegateFn?: (targetAgentKey: string, title: string, instruction: string, priority?: string) => Promise<Record<string, unknown>>;
+}
+
+export interface ToolDeclaration {
+  name: string;
+  description: string;
+  cms_module: string;
+  parameters: Record<string, unknown>;
+  estimateAmountIdr?: (args: Record<string, unknown>) => number;
+  buildPreview?: (args: Record<string, unknown>) => Record<string, unknown>;
+  execute: (args: Record<string, unknown>, ctx: ToolContext) => Promise<Record<string, unknown>>;
+}
+
+function todayIso(): string {
+  return new Date().toISOString().slice(0, 10);
+}
+
+function addDaysIso(days: number): string {
+  const d = new Date();
+  d.setDate(d.getDate() + days);
+  return d.toISOString().slice(0, 10);
+}
+
+async function invokeEdgeFunction(
+  ctx: ToolContext,
+  slug: string,
+  options: { method?: "GET" | "POST"; query?: string; body?: unknown; isFormData?: boolean } = {},
+): Promise<Record<string, unknown>> {
+  const method = options.method || "POST";
+  const url = `${ctx.supabaseUrl}/functions/v1/${slug}${options.query ? `?${options.query}` : ""}`;
+  const authHeader = `Bearer ${ctx.userJwt || ctx.serviceRoleKey}`;
+  const headers: Record<string, string> = {
+    Authorization: authHeader,
+    apikey: ctx.anonKey || ctx.serviceRoleKey,
+  };
+  let body: BodyInit | undefined;
+  if (method !== "GET" && options.body !== undefined) {
+    if (options.isFormData && options.body instanceof FormData) {
+      body = options.body;
+    } else {
+      headers["Content-Type"] = "application/json";
+      body = JSON.stringify(options.body);
+    }
+  }
+  const res = await fetch(url, { method, headers, body });
+  const data = await res.json().catch(() => ({ raw_status: res.status }));
+  if (!res.ok || data?.error || data?.ok === false) {
+    return {
+      ok: false,
+      status: res.status,
+      error: data?.error || data?.message || `Edge function ${slug} failed (HTTP ${res.status})`,
+      data,
+    };
+  }
+  return { ok: true, data };
+}
+
+export const PILARK_TOOLS: Record<string, ToolDeclaration> = {
+  // --------------------------------------------------------------------------
+  // 1. EXECUTIVE ORCHESTRATION
+  // --------------------------------------------------------------------------
+  office_delegate_task: {
+    name: "office_delegate_task",
+    description:
+      "Delegate a focused operational task to a specialist PILARK AI department agent (sales, cs, finance, ops, admin_ga, or content_rd) and receive their execution summary.",
+    cms_module: "office",
+    parameters: {
+      type: "OBJECT",
+      properties: {
+        target_agent_key: {
+          type: "STRING",
+          enum: ["sales", "cs", "finance", "ops", "admin_ga", "content_rd"],
+          description: "Specialist department agent key to handle the task.",
+        },
+        title: { type: "STRING", description: "Short clear task title." },
+        instruction: { type: "STRING", description: "Detailed actionable instruction for the specialist agent." },
+        priority: { type: "STRING", enum: ["low", "normal", "high", "urgent"] },
+      },
+      required: ["target_agent_key", "title", "instruction"],
+    },
+    execute: async (args, ctx) => {
+      const target = String(args.target_agent_key || "");
+      const title = String(args.title || "Delegated Task").slice(0, 180);
+      const instruction = String(args.instruction || "").slice(0, 4000);
+      const priority = String(args.priority || "normal");
+      if (ctx.delegateFn) {
+        return await ctx.delegateFn(target, title, instruction, priority);
+      }
+      const { data, error } = await ctx.adminDb
+        .from("ai_office_tasks")
+        .insert({
+          agent_key: target,
+          parent_task_id: ctx.taskId || null,
+          trigger_source: "delegation",
+          priority,
+          title,
+          instruction,
+          status: "queued",
+          created_by: ctx.userId || null,
+        })
+        .select("id, agent_key, status, title")
+        .single();
+      if (error) return { ok: false, error: error.message };
+      return { ok: true, queued_task: data };
+    },
+  },
+
+  office_publish_briefing: {
+    name: "office_publish_briefing",
+    description:
+      "Publish a structured Executive Briefing into the Virtual Office Briefings log with headline, markdown summary, KPI snapshot, and prioritized action items.",
+    cms_module: "office",
+    parameters: {
+      type: "OBJECT",
+      properties: {
+        briefing_type: { type: "STRING", enum: ["morning", "evening", "on_demand", "alert"] },
+        period_label: { type: "STRING", description: "Period label e.g. '16 Dec 2026 — Morning Shift'" },
+        headline: { type: "STRING", description: "Concise executive headline." },
+        summary_markdown: { type: "STRING", description: "Structured markdown summary covering Sales, CS, Finance, Ops, Admin, R&D." },
+        kpi_snapshot: { type: "OBJECT", description: "Key numeric KPIs collected from live CMS/ERP." },
+        action_items: {
+          type: "ARRAY",
+          items: { type: "STRING" },
+          description: "Top actionable recommendations for the Director.",
+        },
+      },
+      required: ["headline", "summary_markdown"],
+    },
+    execute: async (args, ctx) => {
+      const { data, error } = await ctx.adminDb
+        .from("ai_office_briefings")
+        .insert({
+          briefing_type: String(args.briefing_type || "on_demand"),
+          period_label: String(args.period_label || todayIso()),
+          headline: String(args.headline || "PILARK Executive Briefing").slice(0, 240),
+          summary_markdown: String(args.summary_markdown || ""),
+          kpi_snapshot: (args.kpi_snapshot && typeof args.kpi_snapshot === "object") ? args.kpi_snapshot : {},
+          action_items: Array.isArray(args.action_items) ? args.action_items : [],
+        })
+        .select("id, headline, briefing_type, created_at")
+        .single();
+      if (error) return { ok: false, error: error.message };
+      return { ok: true, briefing: data };
+    },
+  },
+
+  // --------------------------------------------------------------------------
+  // 2. CONTENT MANAGEMENT (WEBSITE, PRODUCTS, MEDIA)
+  // --------------------------------------------------------------------------
+  cms_get_website_overview: {
+    name: "cms_get_website_overview",
+    description:
+      "Read live PILARK website products catalog (site_products), website copy sections (site_content), and media assets (site_media).",
+    cms_module: "content",
+    parameters: {
+      type: "OBJECT",
+      properties: {
+        search: { type: "STRING", description: "Optional search keyword to filter products." },
+      },
+    },
+    execute: async (args, ctx) => {
+      const search = String(args.search || "").trim().toLowerCase();
+      const [products, content, media] = await Promise.all([
+        ctx.adminDb.from("site_products").select("*").order("updated_at", { ascending: false }).limit(60),
+        ctx.adminDb.from("site_content").select("*").limit(40),
+        ctx.adminDb.from("site_media").select("*").limit(40),
+      ]);
+      let productList = products.data || [];
+      if (search) {
+        productList = productList.filter((p: Record<string, unknown>) =>
+          JSON.stringify(p).toLowerCase().includes(search)
+        );
+      }
+      return {
+        ok: true,
+        counts: {
+          products: (products.data || []).length,
+          content_sections: (content.data || []).length,
+          media_assets: (media.data || []).length,
+        },
+        products: productList.slice(0, 25),
+        content_sections: content.data || [],
+        media_assets: media.data || [],
+      };
+    },
+  },
+
+  cms_update_site_content: {
+    name: "cms_update_site_content",
+    description:
+      "Update live public website copy for a specific section (hero, company, applications, services) in site_content.",
+    cms_module: "content",
+    parameters: {
+      type: "OBJECT",
+      properties: {
+        section: { type: "STRING", enum: ["hero", "company", "applications", "services"] },
+        data: {
+          type: "OBJECT",
+          description: "Key-value fields for the section (e.g. eyebrow, title, copy, copy1, copy2).",
+        },
+      },
+      required: ["section", "data"],
+    },
+    buildPreview: (args) => ({
+      target_table: "site_content",
+      section: args.section,
+      proposed_copy: args.data,
+    }),
+    execute: async (args, ctx) => {
+      const section = String(args.section || "").trim();
+      const payloadData = (args.data && typeof args.data === "object") ? args.data : {};
+      const { data: existing } = await ctx.adminDb.from("site_content").select("data").eq("section", section).maybeSingle();
+      const merged = { ...(existing?.data || {}), ...payloadData };
+      const { data, error } = await ctx.adminDb
+        .from("site_content")
+        .upsert({ section, data: merged, updated_at: new Date().toISOString() }, { onConflict: "section" })
+        .select("*")
+        .single();
+      if (error) return { ok: false, error: error.message };
+      return { ok: true, updated_section: data };
+    },
+  },
+
+  cms_upsert_product: {
+    name: "cms_upsert_product",
+    description:
+      "Create or update a public website product in site_products (title, category, description, features, specifications).",
+    cms_module: "content",
+    parameters: {
+      type: "OBJECT",
+      properties: {
+        id: { type: "STRING", description: "URL slug id e.g. 'grp-jacking-pipe'" },
+        title: { type: "STRING" },
+        category: { type: "STRING" },
+        description: { type: "STRING" },
+        image_url: { type: "STRING" },
+        features: { type: "ARRAY", items: { type: "STRING" } },
+        specifications: { type: "ARRAY", items: { type: "OBJECT" } },
+      },
+      required: ["id", "title"],
+    },
+    buildPreview: (args) => ({
+      target_table: "site_products",
+      product_id: args.id,
+      title: args.title,
+      category: args.category,
+      description: args.description,
+    }),
+    execute: async (args, ctx) => {
+      const id = String(args.id || "").trim().toLowerCase().replace(/[^a-z0-9-]+/g, "-");
+      const { data: existing } = await ctx.adminDb.from("site_products").select("*").eq("id", id).maybeSingle();
+      const row: Record<string, unknown> = {
+        ...(existing || {}),
+        id,
+        image_url: String(args.image_url || existing?.image_url || "assets/hero-thumbnail.jpg"),
+        updated_at: new Date().toISOString(),
+      };
+      if (args.title) row.title = String(args.title);
+      if (args.category) row.category = String(args.category);
+      if (args.description) row.description = String(args.description);
+      if (Array.isArray(args.features)) row.features = args.features;
+      if (Array.isArray(args.specifications)) row.specifications = args.specifications;
+      const { data, error } = await ctx.adminDb.from("site_products").upsert(row, { onConflict: "id" }).select("*").single();
+      if (error) return { ok: false, error: error.message };
+      return { ok: true, product: data };
+    },
+  },
+
+  // --------------------------------------------------------------------------
+  // 3. CUSTOMER COMMUNICATION (LIVE CHAT & WHATSAPP BUSINESS)
+  // --------------------------------------------------------------------------
+  chat_list_open_conversations: {
+    name: "chat_list_open_conversations",
+    description:
+      "List website Live Chat conversations and their latest messages, highlighting conversations where the last message was sent by a visitor awaiting a reply.",
+    cms_module: "chat",
+    parameters: {
+      type: "OBJECT",
+      properties: {
+        status: { type: "STRING", enum: ["all", "open", "pending", "resolved"] },
+        limit: { type: "INTEGER" },
+      },
+    },
+    execute: async (args, ctx) => {
+      const status = String(args.status || "open");
+      const limit = Math.min(Number(args.limit || 20), 40);
+      let q = ctx.adminDb.from("chat_conversations").select("*").order("updated_at", { ascending: false }).limit(limit);
+      if (status !== "all") q = q.eq("status", status);
+      const { data: convos, error } = await q;
+      if (error) return { ok: false, error: error.message };
+      const ids = (convos || []).map((c: Record<string, unknown>) => c.id);
+      let messages: Record<string, unknown>[] = [];
+      if (ids.length) {
+        const msgRes = await ctx.adminDb
+          .from("chat_messages")
+          .select("*")
+          .in("conversation_id", ids)
+          .order("created_at", { ascending: true })
+          .limit(300);
+        messages = msgRes.data || [];
+      }
+      const enriched = (convos || []).map((c: Record<string, unknown>) => {
+        const thread = messages.filter((m) => m.conversation_id === c.id);
+        const last = thread[thread.length - 1] || null;
+        return {
+          ...c,
+          message_count: thread.length,
+          awaiting_reply: last ? last.sender_type === "visitor" : false,
+          last_message: last,
+          recent_messages: thread.slice(-8),
+        };
+      });
+      return {
+        ok: true,
+        total: enriched.length,
+        awaiting_reply_count: enriched.filter((x) => x.awaiting_reply).length,
+        conversations: enriched,
+      };
+    },
+  },
+
+  chat_reply_visitor: {
+    name: "chat_reply_visitor",
+    description:
+      "Send a professional, helpful reply directly to a website visitor inside Live Chat (chat_messages).",
+    cms_module: "chat",
+    parameters: {
+      type: "OBJECT",
+      properties: {
+        conversation_id: { type: "STRING", description: "UUID of the chat_conversations row." },
+        message: { type: "STRING", description: "Reply text (1-4000 chars) in the visitor's language." },
+      },
+      required: ["conversation_id", "message"],
+    },
+    buildPreview: (args) => ({
+      channel: "Website Live Chat",
+      conversation_id: args.conversation_id,
+      message: args.message,
+    }),
+    execute: async (args, ctx) => {
+      const conversation_id = String(args.conversation_id || "").trim();
+      const message = String(args.message || "").trim().slice(0, 4000);
+      if (!conversation_id || !message) return { ok: false, error: "conversation_id and message are required." };
+      const { data, error } = await ctx.adminDb
+        .from("chat_messages")
+        .insert({ conversation_id, sender_type: "admin", message })
+        .select("id, conversation_id, created_at")
+        .single();
+      if (error) return { ok: false, error: error.message };
+      await ctx.adminDb
+        .from("chat_conversations")
+        .update({ updated_at: new Date().toISOString() })
+        .eq("id", conversation_id);
+      return { ok: true, sent_message: data };
+    },
+  },
+
+  chat_update_status: {
+    name: "chat_update_status",
+    description: "Update the status of a website Live Chat conversation (open, pending, resolved).",
+    cms_module: "chat",
+    parameters: {
+      type: "OBJECT",
+      properties: {
+        conversation_id: { type: "STRING" },
+        status: { type: "STRING", enum: ["open", "pending", "resolved"] },
+      },
+      required: ["conversation_id", "status"],
+    },
+    execute: async (args, ctx) => {
+      const { data, error } = await ctx.adminDb
+        .from("chat_conversations")
+        .update({ status: String(args.status), updated_at: new Date().toISOString() })
+        .eq("id", String(args.conversation_id))
+        .select("id, status, updated_at")
+        .single();
+      if (error) return { ok: false, error: error.message };
+      return { ok: true, conversation: data };
+    },
+  },
+
+  whatsapp_list_conversations: {
+    name: "whatsapp_list_conversations",
+    description: "Fetch official PILARK WhatsApp Business conversations and optionally messages for one conversation.",
+    cms_module: "whatsapp",
+    parameters: {
+      type: "OBJECT",
+      properties: {
+        conversation_id: { type: "STRING", description: "Optional conversation_id to fetch full thread messages." },
+      },
+    },
+    execute: async (args, ctx) => {
+      if (args.conversation_id) {
+        return await invokeEdgeFunction(ctx, "whatsapp-inbox", {
+          body: { action: "messages", conversation_id: String(args.conversation_id) },
+        });
+      }
+      return await invokeEdgeFunction(ctx, "whatsapp-inbox", { body: { action: "list" } });
+    },
+  },
+
+  whatsapp_send_reply: {
+    name: "whatsapp_send_reply",
+    description: "Send an official WhatsApp Business message to a customer conversation via Meta Cloud API.",
+    cms_module: "whatsapp",
+    parameters: {
+      type: "OBJECT",
+      properties: {
+        conversation_id: { type: "STRING", description: "WhatsApp conversation ID." },
+        customer_name: { type: "STRING", description: "Customer display name for approval preview." },
+        message: { type: "STRING", description: "WhatsApp message body." },
+      },
+      required: ["conversation_id", "message"],
+    },
+    buildPreview: (args) => ({
+      channel: "WhatsApp Business (Meta Cloud API)",
+      conversation_id: args.conversation_id,
+      customer_name: args.customer_name || "WhatsApp Customer",
+      message: args.message,
+    }),
+    execute: async (args, ctx) => {
+      return await invokeEdgeFunction(ctx, "whatsapp-send-message", {
+        body: {
+          conversation_id: String(args.conversation_id),
+          message: String(args.message).slice(0, 4096),
+        },
+      });
+    },
+  },
+
+  // --------------------------------------------------------------------------
+  // 4. SALES & CRM
+  // --------------------------------------------------------------------------
+  crm_get_pipeline_summary: {
+    name: "crm_get_pipeline_summary",
+    description:
+      "Read live Sales CRM accounts, opportunities, overdue/planned activities, quotations, sales orders, and partners.",
+    cms_module: "sales",
+    parameters: {
+      type: "OBJECT",
+      properties: {
+        stage_filter: { type: "STRING", description: "Optional stage filter e.g. PROSPECT, CONTACTED, QUOTATION" },
+      },
+    },
+    execute: async (args, ctx) => {
+      const today = todayIso();
+      const [accounts, opps, activities, quotations, orders, partners] = await Promise.all([
+        ctx.adminDb.from("sales_accounts").select("id, company_name, industry, city, priority, email, phone, whatsapp").order("created_at", { ascending: false }).limit(40),
+        ctx.adminDb.from("sales_opportunities").select("id, opportunity_name, product, stage, lead_status, probability, estimated_pilark_value, estimated_project_value, next_action, next_follow_up, account_id, project_id").order("updated_at", { ascending: false }).limit(50),
+        ctx.adminDb.from("sales_activities").select("id, opportunity_id, activity_type, subject, due_date, status, notes").order("due_date", { ascending: true }).limit(50),
+        ctx.adminDb.from("sales_quotations").select("id, quotation_no, quotation_date, project_name, total_amount, status, partner_id, accounting_partners(name)").order("quotation_date", { ascending: false }).limit(30),
+        ctx.adminDb.from("sales_orders").select("id, order_no, order_date, total_amount, status, accounting_partners(name)").order("order_date", { ascending: false }).limit(30),
+        ctx.adminDb.from("accounting_partners").select("id, name, partner_type, email, phone").eq("is_active", true).order("name").limit(60),
+      ]);
+      let oppList = opps.data || [];
+      if (args.stage_filter) {
+        const f = String(args.stage_filter).toUpperCase();
+        oppList = oppList.filter((o: Record<string, unknown>) => String(o.stage || "").toUpperCase() === f);
+      }
+      const overdueActivities = (activities.data || []).filter(
+        (a: Record<string, unknown>) => a.status === "PLANNED" && String(a.due_date || "") <= today
+      );
+      const totalPipelineIdr = oppList.reduce(
+        (sum: number, o: Record<string, unknown>) => sum + Number(o.estimated_pilark_value || o.estimated_project_value || 0),
+        0
+      );
+      return {
+        ok: true,
+        today,
+        kpis: {
+          accounts_count: (accounts.data || []).length,
+          opportunities_count: oppList.length,
+          hot_opportunities: oppList.filter((o: Record<string, unknown>) => o.lead_status === "HOT").length,
+          overdue_activities_count: overdueActivities.length,
+          quotations_count: (quotations.data || []).length,
+          orders_count: (orders.data || []).length,
+          total_pipeline_idr: totalPipelineIdr,
+        },
+        overdue_activities: overdueActivities.slice(0, 15),
+        opportunities: oppList.slice(0, 20),
+        quotations: (quotations.data || []).slice(0, 15),
+        sales_orders: (orders.data || []).slice(0, 15),
+        partners: (partners.data || []).slice(0, 30),
+      };
+    },
+  },
+
+  crm_create_prospect: {
+    name: "crm_create_prospect",
+    description:
+      "Register a new B2B company account, sales opportunity, and automatic D+0/D+3 follow-up activity in PILARK Sales CRM.",
+    cms_module: "sales",
+    parameters: {
+      type: "OBJECT",
+      properties: {
+        company_name: { type: "STRING" },
+        industry: { type: "STRING" },
+        city: { type: "STRING" },
+        priority: { type: "STRING", enum: ["HOT", "WARM", "COLD"] },
+        contact_name: { type: "STRING" },
+        contact_email: { type: "STRING" },
+        contact_whatsapp: { type: "STRING" },
+        opportunity_name: { type: "STRING" },
+        product: { type: "STRING", description: "e.g. GRP Jacking Pipe, GRP Pipe, FRP Sheet Pile, GFRP Rebar" },
+        application: { type: "STRING" },
+        estimated_pilark_value: { type: "NUMBER" },
+        technical_requirement: { type: "STRING" },
+        notes: { type: "STRING" },
+      },
+      required: ["company_name", "opportunity_name"],
+    },
+    execute: async (args, ctx) => {
+      const companyName = String(args.company_name || "").trim();
+      const oppName = String(args.opportunity_name || "").trim();
+      const priority = String(args.priority || "WARM");
+      const { data: acc, error: accErr } = await ctx.adminDb
+        .from("sales_accounts")
+        .insert({
+          company_name: companyName,
+          industry: args.industry ? String(args.industry) : "Infrastructure",
+          city: args.city ? String(args.city) : "Indonesia",
+          priority,
+          email: args.contact_email ? String(args.contact_email) : null,
+          whatsapp: args.contact_whatsapp ? String(args.contact_whatsapp) : null,
+        })
+        .select("id, company_name")
+        .single();
+      if (accErr) return { ok: false, error: accErr.message };
+
+      const followDate = addDaysIso(3);
+      const { data: opp, error: oppErr } = await ctx.adminDb
+        .from("sales_opportunities")
+        .insert({
+          account_id: acc.id,
+          opportunity_name: oppName,
+          product: String(args.product || "Other GFRP / FRP / GRP Solution"),
+          application: args.application ? String(args.application) : null,
+          stage: "PROSPECT",
+          lead_status: priority,
+          estimated_pilark_value: Number(args.estimated_pilark_value || 0),
+          technical_requirement: args.technical_requirement ? String(args.technical_requirement) : null,
+          notes: args.notes ? String(args.notes) : "Created by PILARK Virtual Office AI.",
+          next_action: "Initial outreach & technical qualification",
+          next_follow_up: followDate,
+        })
+        .select("id, opportunity_name, stage, lead_status")
+        .single();
+      if (oppErr) return { ok: false, error: oppErr.message };
+
+      await ctx.adminDb.from("sales_activities").insert({
+        opportunity_id: opp.id,
+        activity_type: "FIRST CONTACT",
+        subject: `Initial technical contact — ${companyName}`,
+        activity_date: todayIso(),
+        due_date: todayIso(),
+        status: "PLANNED",
+        notes: args.notes ? String(args.notes) : "Queued by PILARK AI Sales Agent.",
+      });
+      return { ok: true, account: acc, opportunity: opp, next_follow_up: followDate };
+    },
+  },
+
+  crm_schedule_activity: {
+    name: "crm_schedule_activity",
+    description: "Create a sales activity (FOLLOW-UP, CALL, EMAIL, WHATSAPP, MEETING, TECHNICAL PRESENTATION, RFQ, NOTE) for an opportunity.",
+    cms_module: "sales",
+    parameters: {
+      type: "OBJECT",
+      properties: {
+        opportunity_id: { type: "STRING" },
+        activity_type: {
+          type: "STRING",
+          enum: ["FIRST CONTACT", "FOLLOW-UP", "CALL", "WHATSAPP", "EMAIL", "MEETING", "TECHNICAL PRESENTATION", "RFQ", "QUOTATION", "NOTE"],
+        },
+        subject: { type: "STRING" },
+        due_date: { type: "STRING", description: "YYYY-MM-DD" },
+        notes: { type: "STRING" },
+      },
+      required: ["opportunity_id", "activity_type", "subject"],
+    },
+    execute: async (args, ctx) => {
+      const due = String(args.due_date || addDaysIso(3));
+      const { data, error } = await ctx.adminDb
+        .from("sales_activities")
+        .insert({
+          opportunity_id: String(args.opportunity_id),
+          activity_type: String(args.activity_type || "FOLLOW-UP"),
+          subject: String(args.subject),
+          activity_date: todayIso(),
+          due_date: due,
+          status: "PLANNED",
+          notes: String(args.notes || ""),
+        })
+        .select("id, opportunity_id, activity_type, subject, due_date, status")
+        .single();
+      if (error) return { ok: false, error: error.message };
+      return { ok: true, activity: data };
+    },
+  },
+
+  crm_run_ai_prospect_finder: {
+    name: "crm_run_ai_prospect_finder",
+    description: "Invoke PILARK's existing sales-ai-prospect-finder to discover real public infrastructure/industrial project leads.",
+    cms_module: "sales",
+    parameters: {
+      type: "OBJECT",
+      properties: {
+        product_focus: { type: "STRING", description: "e.g. GRP Jacking Pipe, FRP Sheet Pile, GFRP Rebar, Mixed GFRP / FRP / GRP" },
+        market: { type: "STRING", description: "e.g. Indonesia, Jakarta, Kalimantan, Bali" },
+        limit: { type: "INTEGER" },
+      },
+    },
+    execute: async (args, ctx) => {
+      const { data: accounts } = await ctx.adminDb.from("sales_accounts").select("company_name").limit(100);
+      return await invokeEdgeFunction(ctx, "sales-ai-prospect-finder", {
+        body: {
+          product_focus: String(args.product_focus || "Mixed GFRP / FRP / GRP"),
+          market: String(args.market || "Indonesia"),
+          limit: Math.min(Number(args.limit || 6), 12),
+          existing_accounts: (accounts || []).map((a: Record<string, unknown>) => a.company_name).filter(Boolean),
+        },
+      });
+    },
+  },
+
+  crm_run_ai_action_plan: {
+    name: "crm_run_ai_action_plan",
+    description: "Invoke PILARK's sales-ai-action-plan for a specific opportunity ID and store the tactical engineering plan.",
+    cms_module: "sales",
+    parameters: {
+      type: "OBJECT",
+      properties: {
+        opportunity_id: { type: "STRING" },
+      },
+      required: ["opportunity_id"],
+    },
+    execute: async (args, ctx) => {
+      const oppId = String(args.opportunity_id || "");
+      const { data: opp, error } = await ctx.adminDb.from("sales_opportunities").select("*").eq("id", oppId).single();
+      if (error || !opp) return { ok: false, error: error?.message || "Opportunity not found." };
+      return await invokeEdgeFunction(ctx, "sales-ai-action-plan", {
+        body: { opportunity: opp, project: {}, stakeholders: [], contacts: [] },
+      });
+    },
+  },
+
+  crm_send_sales_email: {
+    name: "crm_send_sales_email",
+    description: "Send an external B2B sales email through PILARK's connected Zoho Mail account and log it to the CRM.",
+    cms_module: "sales",
+    parameters: {
+      type: "OBJECT",
+      properties: {
+        opportunity_id: { type: "STRING" },
+        to: { type: "STRING", description: "Recipient email address." },
+        subject: { type: "STRING" },
+        body_text: { type: "STRING", description: "Professional email body (plain text, paragraphs separated by blank lines)." },
+      },
+      required: ["opportunity_id", "to", "subject", "body_text"],
+    },
+    buildPreview: (args) => ({
+      channel: "Zoho Mail (External Commercial Email)",
+      to: args.to,
+      subject: args.subject,
+      body_preview: String(args.body_text || "").slice(0, 1200),
+      opportunity_id: args.opportunity_id,
+    }),
+    execute: async (args, ctx) => {
+      const text = String(args.body_text || "").trim();
+      const html = text
+        .split(/\n{2,}/)
+        .map((p) => `<p>${p.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/\n/g, "<br>")}</p>`)
+        .join("");
+      const form = new FormData();
+      form.append("opportunity_id", String(args.opportunity_id));
+      form.append("to", String(args.to));
+      form.append("subject", String(args.subject));
+      form.append("html", html);
+      form.append("notes", text);
+      return await invokeEdgeFunction(ctx, "send-sales-email", { body: form, isFormData: true });
+    },
+  },
+
+  sales_create_quotation_draft: {
+    name: "sales_create_quotation_draft",
+    description:
+      "Generate an officially numbered Draft Sales Quotation in PILARK CMS (sales_quotations + sales_quotation_lines) with 11% VAT calculation.",
+    cms_module: "sales",
+    parameters: {
+      type: "OBJECT",
+      properties: {
+        partner_id: { type: "STRING", description: "UUID from accounting_partners (customer)." },
+        project_name: { type: "STRING" },
+        reference: { type: "STRING" },
+        delivery_time: { type: "STRING" },
+        delivery_term: { type: "STRING" },
+        warranty: { type: "STRING" },
+        notes: { type: "STRING" },
+        salesperson_name: { type: "STRING" },
+        lines: {
+          type: "ARRAY",
+          items: {
+            type: "OBJECT",
+            properties: {
+              item_code: { type: "STRING" },
+              item_name: { type: "STRING" },
+              description: { type: "STRING" },
+              quantity: { type: "NUMBER" },
+              uom: { type: "STRING" },
+              unit_price: { type: "NUMBER" },
+            },
+            required: ["item_name", "quantity", "unit_price"],
+          },
+        },
+      },
+      required: ["partner_id", "lines"],
+    },
+    estimateAmountIdr: (args) => {
+      const lines = Array.isArray(args.lines) ? args.lines : [];
+      const sub = lines.reduce((s: number, l: Record<string, unknown>) => s + Number(l.quantity || 0) * Number(l.unit_price || 0), 0);
+      return Math.round(sub * 1.11);
+    },
+    buildPreview: (args) => ({
+      document_type: "Sales Quotation (Draft)",
+      partner_id: args.partner_id,
+      project_name: args.project_name || null,
+      lines: args.lines,
+    }),
+    execute: async (args, ctx) => {
+      const date = todayIso();
+      const rawLines = Array.isArray(args.lines) ? args.lines : [];
+      if (!rawLines.length) return { ok: false, error: "At least one quotation item line is required." };
+      const lines = rawLines.map((l: Record<string, unknown>, idx: number) => {
+        const qty = Number(l.quantity || 1);
+        const price = Number(l.unit_price || 0);
+        return {
+          line_no: idx + 1,
+          item_code: String(l.item_code || ""),
+          item_name: String(l.item_name || "Composite Item"),
+          description: String(l.description || ""),
+          quantity: qty,
+          uom: String(l.uom || "PCS"),
+          unit_price: price,
+          line_total: Math.round(qty * price * 100) / 100,
+        };
+      });
+      const subtotal = lines.reduce((s, l) => s + l.line_total, 0);
+      const taxAmount = Math.round(subtotal * 11) / 100;
+      const totalAmount = subtotal + taxAmount;
+
+      const { data: qn, error: numErr } = await ctx.adminDb.rpc("next_sales_quotation_no", { p_date: date });
+      if (numErr) return { ok: false, error: numErr.message };
+
+      const { data: q, error: qErr } = await ctx.adminDb
+        .from("sales_quotations")
+        .insert({
+          quotation_no: qn,
+          quotation_date: date,
+          project_name: args.project_name ? String(args.project_name) : null,
+          partner_id: String(args.partner_id),
+          reference: args.reference ? String(args.reference) : null,
+          currency_code: "IDR",
+          subtotal,
+          tax_rate: 11,
+          tax_amount: taxAmount,
+          total_amount: totalAmount,
+          delivery_time: String(args.delivery_time || "TBA"),
+          delivery_term: args.delivery_term ? String(args.delivery_term) : null,
+          warranty: String(args.warranty || "1 Year"),
+          notes: args.notes ? String(args.notes) : "Drafted by PILARK AI Sales Agent.",
+          salesperson_name: String(args.salesperson_name || "Sales Engineer"),
+          status: "draft",
+          created_by: ctx.userId || null,
+        })
+        .select("id, quotation_no, total_amount, status")
+        .single();
+      if (qErr) return { ok: false, error: qErr.message };
+
+      const { error: lErr } = await ctx.adminDb
+        .from("sales_quotation_lines")
+        .insert(lines.map((l) => ({ ...l, quotation_id: q.id })));
+      if (lErr) {
+        await ctx.adminDb.from("sales_quotations").delete().eq("id", q.id);
+        return { ok: false, error: lErr.message };
+      }
+      return { ok: true, quotation: q, line_count: lines.length };
+    },
+  },
+
+  sales_update_quotation_status: {
+    name: "sales_update_quotation_status",
+    description: "Update status of an existing Sales Quotation (sent, accepted, rejected).",
+    cms_module: "sales",
+    parameters: {
+      type: "OBJECT",
+      properties: {
+        quotation_id: { type: "STRING" },
+        status: { type: "STRING", enum: ["draft", "sent", "accepted", "rejected"] },
+      },
+      required: ["quotation_id", "status"],
+    },
+    buildPreview: (args) => ({ quotation_id: args.quotation_id, new_status: args.status }),
+    execute: async (args, ctx) => {
+      const { data, error } = await ctx.adminDb
+        .from("sales_quotations")
+        .update({ status: String(args.status), updated_at: new Date().toISOString(), updated_by: ctx.userId || null })
+        .eq("id", String(args.quotation_id))
+        .select("id, quotation_no, status")
+        .single();
+      if (error) return { ok: false, error: error.message };
+      return { ok: true, quotation: data };
+    },
+  },
+
+  // --------------------------------------------------------------------------
+  // 5. FINANCE & ACCOUNTING (ODOO + EXPENSE CENTER)
+  // --------------------------------------------------------------------------
+  finance_get_odoo_director_snapshot: {
+    name: "finance_get_odoo_director_snapshot",
+    description:
+      "Fetch live Odoo Director Dashboard financial KPIs (Cash & Bank, AR, AP, Revenue, Expenses, Net Profit, recent Customer Invoices, Vendor Bills, Draft Entries).",
+    cms_module: "finance",
+    parameters: {
+      type: "OBJECT",
+      properties: {
+        start_date: { type: "STRING", description: "YYYY-MM-DD (defaults to start of current month)" },
+        end_date: { type: "STRING", description: "YYYY-MM-DD (defaults to today)" },
+      },
+    },
+    execute: async (args, ctx) => {
+      const now = new Date();
+      const firstOfMonth = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-01`;
+      const start = String(args.start_date || firstOfMonth);
+      const end = String(args.end_date || todayIso());
+      return await invokeEdgeFunction(ctx, "odoo-director-dashboard", {
+        method: "GET",
+        query: `start=${encodeURIComponent(start)}&end=${encodeURIComponent(end)}`,
+      });
+    },
+  },
+
+  finance_get_expense_inputs: {
+    name: "finance_get_expense_inputs",
+    description: "Inspect recent Expense Center transactions (odoo_transaction_inputs) and unreconciled bank transactions.",
+    cms_module: "finance",
+    parameters: {
+      type: "OBJECT",
+      properties: {
+        limit: { type: "INTEGER" },
+      },
+    },
+    execute: async (args, ctx) => {
+      const limit = Math.min(Number(args.limit || 25), 50);
+      const [expenses, bankTx] = await Promise.all([
+        ctx.adminDb.from("odoo_transaction_inputs").select("*").order("created_at", { ascending: false }).limit(limit),
+        ctx.adminDb.from("bank_transactions").select("id, transaction_date, description, amount, status").order("transaction_date", { ascending: false }).limit(limit),
+      ]);
+      const expList = expenses.data || [];
+      const bankList = bankTx.data || [];
+      return {
+        ok: true,
+        expense_inputs_count: expList.length,
+        draft_or_error_expenses: expList.filter((e: Record<string, unknown>) => ["draft", "error"].includes(String(e.status || ""))),
+        recent_expenses: expList.slice(0, 15),
+        unreconciled_bank_count: bankList.filter((b: Record<string, unknown>) => b.status !== "reconciled").length,
+        recent_bank_transactions: bankList.slice(0, 15),
+      };
+    },
+  },
+
+  finance_create_expense_draft: {
+    name: "finance_create_expense_draft",
+    description: "Create a draft employee reimbursement / expense entry in Expense Center (odoo_transaction_inputs).",
+    cms_module: "finance",
+    parameters: {
+      type: "OBJECT",
+      properties: {
+        transaction_date: { type: "STRING" },
+        amount: { type: "NUMBER" },
+        reference: { type: "STRING" },
+        description: { type: "STRING" },
+        submitter_role: { type: "STRING", enum: ["employee", "finance", "manager", "director"] },
+      },
+      required: ["amount", "description"],
+    },
+    estimateAmountIdr: (args) => Number(args.amount || 0),
+    buildPreview: (args) => ({
+      module: "Expense Center",
+      amount_idr: Number(args.amount || 0),
+      description: args.description,
+      reference: args.reference || null,
+    }),
+    execute: async (args, ctx) => {
+      const { data, error } = await ctx.adminDb
+        .from("odoo_transaction_inputs")
+        .insert({
+          input_type: "reimbursement",
+          transaction_date: String(args.transaction_date || todayIso()),
+          amount: Number(args.amount || 0),
+          reference: args.reference ? String(args.reference) : null,
+          description: String(args.description || ""),
+          submitter_role: String(args.submitter_role || "employee"),
+          status: "draft",
+          created_by: ctx.userId || null,
+        })
+        .select("id, transaction_date, amount, status, description")
+        .single();
+      if (error) return { ok: false, error: error.message };
+      return { ok: true, expense_draft: data };
+    },
+  },
+
+  finance_sync_expense_to_odoo: {
+    name: "finance_sync_expense_to_odoo",
+    description: "Send an existing Expense Center transaction to Odoo Expenses workflow.",
+    cms_module: "finance",
+    parameters: {
+      type: "OBJECT",
+      properties: {
+        transaction_id: { type: "STRING" },
+        amount: { type: "NUMBER" },
+      },
+      required: ["transaction_id"],
+    },
+    estimateAmountIdr: (args) => Number(args.amount || 0),
+    buildPreview: (args) => ({ action: "Send to Odoo Expenses", transaction_id: args.transaction_id }),
+    execute: async (args, ctx) => {
+      return await invokeEdgeFunction(ctx, "odoo-expense-sync", {
+        body: { transaction_id: String(args.transaction_id) },
+      });
+    },
+  },
+
+  // --------------------------------------------------------------------------
+  // 6. PROCUREMENT & INVENTORY
+  // --------------------------------------------------------------------------
+  inventory_get_stock_status: {
+    name: "inventory_get_stock_status",
+    description:
+      "Read ERP inventory products, current Main Warehouse stock balances, zero-stock items, confirmed POs awaiting receipt, and confirmed SOs awaiting delivery.",
+    cms_module: "inventory",
+    parameters: { type: "OBJECT", properties: {} },
+    execute: async (_args, ctx) => {
+      const [products, balances, locations, pos, sos, rfqs] = await Promise.all([
+        ctx.adminDb.from("inventory_products").select("id, product_code, name, unit, selling_price, standard_cost, is_active").eq("is_active", true).order("product_code"),
+        ctx.adminDb.from("inventory_balances").select("product_id, location_id, quantity, stock_value"),
+        ctx.adminDb.from("inventory_locations").select("id, code, name").eq("is_active", true),
+        ctx.adminDb.from("purchase_orders").select("id, order_no, order_date, total_amount, status, accounting_partners(name)").eq("status", "purchase_order").order("order_date", { ascending: false }).limit(25),
+        ctx.adminDb.from("sales_orders").select("id, order_no, order_date, total_amount, status, accounting_partners(name)").eq("status", "sales_order").order("order_date", { ascending: false }).limit(25),
+        ctx.adminDb.from("purchase_orders").select("id, order_no, quotation_date, total_amount, status, accounting_partners(name)").in("status", ["quotation", "sent"]).order("quotation_date", { ascending: false }).limit(25),
+      ]);
+      const balMap = new Map<string, { qty: number; value: number }>();
+      for (const b of balances.data || []) {
+        const cur = balMap.get(b.product_id) || { qty: 0, value: 0 };
+        cur.qty += Number(b.quantity || 0);
+        cur.value += Number(b.stock_value || 0);
+        balMap.set(b.product_id, cur);
+      }
+      const catalog = (products.data || []).map((p: Record<string, unknown>) => {
+        const st = balMap.get(String(p.id)) || { qty: 0, value: 0 };
+        return { ...p, quantity_on_hand: st.qty, stock_value: st.value };
+      });
+      const zeroStock = catalog.filter((p) => p.quantity_on_hand <= 0);
+      return {
+        ok: true,
+        kpis: {
+          active_products: catalog.length,
+          total_units: catalog.reduce((s, p) => s + p.quantity_on_hand, 0),
+          total_stock_value_idr: catalog.reduce((s, p) => s + p.stock_value, 0),
+          zero_stock_count: zeroStock.length,
+          open_rfqs_count: (rfqs.data || []).length,
+          confirmed_pos_awaiting_receipt: (pos.data || []).length,
+          confirmed_sos_awaiting_delivery: (sos.data || []).length,
+        },
+        locations: locations.data || [],
+        zero_stock_items: zeroStock.slice(0, 20),
+        stock_summary: catalog.slice(0, 30),
+        open_rfqs: rfqs.data || [],
+        pos_awaiting_receipt: pos.data || [],
+        sos_awaiting_delivery: sos.data || [],
+      };
+    },
+  },
+
+  purchase_create_rfq_draft: {
+    name: "purchase_create_rfq_draft",
+    description:
+      "Create an officially numbered supplier RFQ draft (purchase_orders + purchase_order_lines) with PILARK standard payment terms.",
+    cms_module: "purchase",
+    parameters: {
+      type: "OBJECT",
+      properties: {
+        partner_id: { type: "STRING", description: "Vendor UUID from accounting_partners." },
+        reference: { type: "STRING" },
+        validity_date: { type: "STRING" },
+        payment_terms: { type: "STRING" },
+        notes: { type: "STRING" },
+        lines: {
+          type: "ARRAY",
+          items: {
+            type: "OBJECT",
+            properties: {
+              product_id: { type: "STRING" },
+              description: { type: "STRING" },
+              quantity: { type: "NUMBER" },
+              unit_price: { type: "NUMBER" },
+              tax_rate: { type: "NUMBER" },
+            },
+            required: ["description", "quantity", "unit_price"],
+          },
+        },
+      },
+      required: ["partner_id", "lines"],
+    },
+    estimateAmountIdr: (args) => {
+      const lines = Array.isArray(args.lines) ? args.lines : [];
+      return lines.reduce((s: number, l: Record<string, unknown>) => s + Number(l.quantity || 0) * Number(l.unit_price || 0), 0);
+    },
+    buildPreview: (args) => ({
+      document_type: "Supplier RFQ (Draft)",
+      partner_id: args.partner_id,
+      payment_terms: args.payment_terms || "DP 35% dan Pelunasan 65% Sebelum Dikirim",
+      lines: args.lines,
+    }),
+    execute: async (args, ctx) => {
+      const date = todayIso();
+      const rawLines = Array.isArray(args.lines) ? args.lines : [];
+      if (!rawLines.length) return { ok: false, error: "At least one purchase line is required." };
+      const paymentTerms = String(args.payment_terms || "DP 35% dan Pelunasan 65% Sebelum Dikirim");
+      const { data: orderNo, error: noErr } = await ctx.adminDb.rpc("next_purchase_order_no", { p_date: date });
+      if (noErr) return { ok: false, error: noErr.message };
+
+      const { data: order, error: oErr } = await ctx.adminDb
+        .from("purchase_orders")
+        .insert({
+          order_no: orderNo,
+          status: "quotation",
+          partner_id: String(args.partner_id),
+          quotation_date: date,
+          validity_date: args.validity_date ? String(args.validity_date) : addDaysIso(14),
+          reference: args.reference ? String(args.reference) : null,
+          payment_terms: paymentTerms,
+          notes: args.notes ? String(args.notes) : "Drafted by PILARK Supply Chain AI.",
+          created_by: ctx.userId || null,
+        })
+        .select("id, order_no, status")
+        .single();
+      if (oErr) return { ok: false, error: oErr.message };
+
+      const formattedLines = rawLines.map((l: Record<string, unknown>, idx: number) => ({
+        purchase_order_id: order.id,
+        line_no: idx + 1,
+        product_id: l.product_id ? String(l.product_id) : null,
+        description: String(l.description || "Procurement Item"),
+        quantity: Number(l.quantity || 1),
+        unit_price: Number(l.unit_price || 0),
+        discount_percent: 0,
+        tax_rate: Number(l.tax_rate ?? 11),
+      }));
+      const { error: lErr } = await ctx.adminDb.from("purchase_order_lines").insert(formattedLines);
+      if (lErr) return { ok: false, error: lErr.message };
+      await ctx.adminDb.rpc("recalc_purchase_order", { p_purchase_order_id: order.id });
+      return { ok: true, rfq: order, line_count: formattedLines.length };
+    },
+  },
+
+  purchase_confirm_and_sync_po: {
+    name: "purchase_confirm_and_sync_po",
+    description: "Confirm an open RFQ into a Purchase Order and synchronize it with Odoo.",
+    cms_module: "purchase",
+    parameters: {
+      type: "OBJECT",
+      properties: {
+        purchase_order_id: { type: "STRING" },
+        estimated_amount_idr: { type: "NUMBER" },
+      },
+      required: ["purchase_order_id"],
+    },
+    estimateAmountIdr: (args) => Number(args.estimated_amount_idr || 0),
+    buildPreview: (args) => ({
+      action: "Confirm Purchase Order & Sync to Odoo",
+      purchase_order_id: args.purchase_order_id,
+      estimated_amount_idr: Number(args.estimated_amount_idr || 0),
+    }),
+    execute: async (args, ctx) => {
+      const id = String(args.purchase_order_id);
+      const { error } = await ctx.adminDb.rpc("confirm_purchase_order", { p_purchase_order_id: id });
+      if (error) return { ok: false, error: error.message };
+      const sync = await invokeEdgeFunction(ctx, "odoo-purchase-sync", {
+        body: { action: "sync_purchase_order", purchase_order_id: id },
+      });
+      return { ok: true, confirmed: true, odoo_sync: sync };
+    },
+  },
+
+  inventory_post_adjustment: {
+    name: "inventory_post_adjustment",
+    description: "Post a physical inventory stock adjustment (increase or decrease) with accounting journal entry.",
+    cms_module: "inventory",
+    parameters: {
+      type: "OBJECT",
+      properties: {
+        product_id: { type: "STRING" },
+        location_id: { type: "STRING" },
+        adjustment_type: { type: "STRING", enum: ["increase", "decrease"] },
+        quantity: { type: "NUMBER" },
+        unit_cost: { type: "NUMBER" },
+        reason: { type: "STRING" },
+      },
+      required: ["product_id", "location_id", "adjustment_type", "quantity", "reason"],
+    },
+    estimateAmountIdr: (args) => Number(args.quantity || 0) * Number(args.unit_cost || 0),
+    buildPreview: (args) => ({
+      action: "Inventory Stock Adjustment",
+      product_id: args.product_id,
+      location_id: args.location_id,
+      type: args.adjustment_type,
+      quantity: args.quantity,
+      unit_cost: args.unit_cost || 0,
+      reason: args.reason,
+    }),
+    execute: async (args, ctx) => {
+      const { data, error } = await ctx.adminDb.rpc("adjust_inventory_stock", {
+        p_product_id: String(args.product_id),
+        p_location_id: String(args.location_id),
+        p_adjustment_type: String(args.adjustment_type),
+        p_quantity: Number(args.quantity),
+        p_unit_cost: Number(args.unit_cost || 0),
+        p_reason: String(args.reason),
+      });
+      if (error) return { ok: false, error: error.message };
+      return { ok: true, adjustment: data };
+    },
+  },
+
+  // --------------------------------------------------------------------------
+  // 7. ADMINISTRATION, HR/GA & DOCUMENT REGISTER
+  // --------------------------------------------------------------------------
+  correspondence_create_company_letter: {
+    name: "correspondence_create_company_letter",
+    description:
+      "Draft an official PT Panca Integra Laguna Reksa (PILARK) Company Letter (REF or HR, External or Internal, Indonesian or English) with automatic official letter numbering.",
+    cms_module: "correspondence",
+    parameters: {
+      type: "OBJECT",
+      properties: {
+        category: { type: "STRING", enum: ["REF", "HR"] },
+        direction: { type: "STRING", enum: ["E", "I"], description: "E = External, I = Internal" },
+        language: { type: "STRING", enum: ["id", "en"] },
+        recipient_name: { type: "STRING" },
+        recipient_department: { type: "STRING" },
+        recipient_company: { type: "STRING" },
+        recipient_location: { type: "STRING" },
+        appendix: { type: "STRING" },
+        subject: { type: "STRING" },
+        body: { type: "STRING", description: "Formal letter body; separate paragraphs with blank lines." },
+        signatory_name: { type: "STRING" },
+        signatory_position: { type: "STRING" },
+      },
+      required: ["category", "direction", "subject", "body"],
+    },
+    buildPreview: (args) => ({
+      document_type: `Company Letter (${args.category}/${args.direction})`,
+      recipient: `${args.recipient_name || ""} — ${args.recipient_company || ""}`.trim(),
+      subject: args.subject,
+      body_preview: String(args.body || "").slice(0, 800),
+    }),
+    execute: async (args, ctx) => {
+      const category = String(args.category || "REF");
+      const direction = String(args.direction || "E");
+      const { data: no, error: nErr } = await ctx.adminDb.rpc("next_company_letter_no", {
+        p_category: category,
+        p_direction: direction,
+      });
+      if (nErr) return { ok: false, error: nErr.message };
+      const seq = Number(String(no).split("/")[0]) || 1;
+      const { data, error } = await ctx.adminDb
+        .from("company_letters")
+        .insert({
+          letter_date: todayIso(),
+          category,
+          direction,
+          language: String(args.language || "id"),
+          appendix: args.appendix ? String(args.appendix) : null,
+          recipient_name: args.recipient_name ? String(args.recipient_name) : null,
+          recipient_department: args.recipient_department ? String(args.recipient_department) : null,
+          recipient_company: args.recipient_company ? String(args.recipient_company) : null,
+          recipient_location: args.recipient_location ? String(args.recipient_location) : null,
+          subject: String(args.subject),
+          body: String(args.body),
+          signatory_name: String(args.signatory_name || "Authorized Signatory"),
+          signatory_position: String(args.signatory_position || "Director"),
+          sequence_no: seq,
+          letter_no: no,
+          status: "draft",
+          created_by: ctx.userId || null,
+        })
+        .select("id, letter_no, subject, status")
+        .single();
+      if (error) return { ok: false, error: error.message };
+      return { ok: true, letter: data };
+    },
+  },
+
+  correspondence_update_letter_status: {
+    name: "correspondence_update_letter_status",
+    description: "Update the status of an official Company Letter (draft, issued, cancelled).",
+    cms_module: "correspondence",
+    parameters: {
+      type: "OBJECT",
+      properties: {
+        letter_id: { type: "STRING" },
+        status: { type: "STRING", enum: ["draft", "issued", "cancelled"] },
+      },
+      required: ["letter_id", "status"],
+    },
+    buildPreview: (args) => ({ letter_id: args.letter_id, new_status: args.status }),
+    execute: async (args, ctx) => {
+      const { data, error } = await ctx.adminDb
+        .from("company_letters")
+        .update({ status: String(args.status), updated_at: new Date().toISOString(), updated_by: ctx.userId || null })
+        .eq("id", String(args.letter_id))
+        .select("id, letter_no, status")
+        .single();
+      if (error) return { ok: false, error: error.message };
+      return { ok: true, letter: data };
+    },
+  },
+
+  document_register_search: {
+    name: "document_register_search",
+    description: "Search across PILARK's central Document Register: Quotations, Purchase Orders, and Company Letters.",
+    cms_module: "correspondence",
+    parameters: {
+      type: "OBJECT",
+      properties: {
+        query: { type: "STRING", description: "Optional search string matching number, subject, project, or partner." },
+        doc_type: { type: "STRING", enum: ["all", "quotation", "purchase_order", "letter"] },
+      },
+    },
+    execute: async (args, ctx) => {
+      const q = String(args.query || "").trim().toLowerCase();
+      const docType = String(args.doc_type || "all");
+      const results: Record<string, unknown>[] = [];
+      if (docType === "all" || docType === "quotation") {
+        const r = await ctx.adminDb.from("sales_quotations").select("id, quotation_no, quotation_date, project_name, total_amount, status, accounting_partners(name)").order("quotation_date", { ascending: false }).limit(25);
+        for (const x of r.data || []) results.push({ type: "quotation", number: x.quotation_no, date: x.quotation_date, title: x.project_name, party: (x.accounting_partners as Record<string, unknown>)?.name, total: x.total_amount, status: x.status, id: x.id });
+      }
+      if (docType === "all" || docType === "purchase_order") {
+        const r = await ctx.adminDb.from("purchase_orders").select("id, order_no, quotation_date, reference, total_amount, status, accounting_partners(name)").order("quotation_date", { ascending: false }).limit(25);
+        for (const x of r.data || []) results.push({ type: "purchase_order", number: x.order_no, date: x.quotation_date, title: x.reference, party: (x.accounting_partners as Record<string, unknown>)?.name, total: x.total_amount, status: x.status, id: x.id });
+      }
+      if (docType === "all" || docType === "letter") {
+        const r = await ctx.adminDb.from("company_letters").select("id, letter_no, letter_date, category, direction, recipient_company, subject, status").order("letter_date", { ascending: false }).limit(25);
+        for (const x of r.data || []) results.push({ type: "letter", number: x.letter_no, date: x.letter_date, title: x.subject, party: x.recipient_company, status: x.status, id: x.id });
+      }
+      const filtered = q ? results.filter((r) => JSON.stringify(r).toLowerCase().includes(q)) : results;
+      return { ok: true, count: filtered.length, documents: filtered.slice(0, 35) };
+    },
+  },
+
+  // --------------------------------------------------------------------------
+  // 8. RESEARCH & DEVELOPMENT (76-WEEK SCHEDULE)
+  // --------------------------------------------------------------------------
+  research_get_schedule_overview: {
+    name: "research_get_schedule_overview",
+    description: "Inspect the 76-week PILARK Research Schedule (research_schedule_items): work packages, priorities, risks, deliverables, PICs, and budgets.",
+    cms_module: "research",
+    parameters: {
+      type: "OBJECT",
+      properties: {
+        priority_filter: { type: "STRING", enum: ["all", "low", "normal", "high", "critical"] },
+      },
+    },
+    execute: async (args, ctx) => {
+      const { data, error } = await ctx.adminDb
+        .from("research_schedule_items")
+        .select("id, code, name, level, item_type, start_week, end_week, status, priority, assignee, deliverable, risk, budget, result_summary, notes")
+        .order("code", { ascending: true })
+        .limit(120);
+      if (error) return { ok: false, error: error.message };
+      let items = data || [];
+      if (args.priority_filter && args.priority_filter !== "all") {
+        items = items.filter((i: Record<string, unknown>) => i.priority === args.priority_filter);
+      }
+      const totalBudget = items.reduce((s: number, i: Record<string, unknown>) => s + Number(i.budget || 0), 0);
+      return {
+        ok: true,
+        total_items: items.length,
+        critical_or_high: items.filter((i: Record<string, unknown>) => ["high", "critical"].includes(String(i.priority || ""))).length,
+        total_budget_idr: totalBudget,
+        items: items.slice(0, 40),
+      };
+    },
+  },
+
+  research_update_activity: {
+    name: "research_update_activity",
+    description: "Update an existing R&D schedule activity (assignee/PIC, priority, risk, deliverable, result_summary, notes) or insert a new task if id is omitted.",
+    cms_module: "research",
+    parameters: {
+      type: "OBJECT",
+      properties: {
+        id: { type: "STRING", description: "Existing row UUID to update (omit to create a new activity)." },
+        code: { type: "STRING" },
+        name: { type: "STRING" },
+        start_week: { type: "INTEGER" },
+        end_week: { type: "INTEGER" },
+        priority: { type: "STRING", enum: ["low", "normal", "high", "critical"] },
+        assignee: { type: "STRING" },
+        deliverable: { type: "STRING" },
+        risk: { type: "STRING" },
+        result_summary: { type: "STRING" },
+        notes: { type: "STRING" },
+      },
+    },
+    execute: async (args, ctx) => {
+      const patch: Record<string, unknown> = { updated_at: new Date().toISOString() };
+      for (const k of ["code", "name", "start_week", "end_week", "priority", "assignee", "deliverable", "risk", "result_summary", "notes"]) {
+        if (args[k] !== undefined && args[k] !== null && args[k] !== "") patch[k] = args[k];
+      }
+      if (args.id) {
+        const { data, error } = await ctx.adminDb
+          .from("research_schedule_items")
+          .update(patch)
+          .eq("id", String(args.id))
+          .select("id, code, name, priority, assignee, risk")
+          .single();
+        if (error) return { ok: false, error: error.message };
+        return { ok: true, updated_activity: data };
+      }
+      if (!patch.code || !patch.name) return { ok: false, error: "code and name are required to create a new research activity." };
+      patch.level = 3;
+      patch.item_type = "task";
+      patch.status = "planned";
+      const { data, error } = await ctx.adminDb
+        .from("research_schedule_items")
+        .insert(patch)
+        .select("id, code, name, start_week, end_week")
+        .single();
+      if (error) return { ok: false, error: error.message };
+      return { ok: true, created_activity: data };
+    },
+  },
+};

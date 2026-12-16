@@ -41,6 +41,7 @@ let adminChatState={conversations:[],selected:null,timer:null,lastUnread:0};
 let adminAccessState={roles:[],permissions:[],userId:null,loaded:false};
 
 const accessMap={
+  'virtual-office':'ai_office.view',
   dashboard:'cms.overview',
   media:'cms.media',
   products:'cms.products',
@@ -76,6 +77,7 @@ function hasViewAccess(view){
   // views must not be exposed.
   if(!adminAccessState.loaded)return false;
   if(!adminAccessState.roles.length)return view==='settings';
+  if(view==='virtual-office')return hasAdminPermission('ai_office.view')||adminAccessState.roles.length>0;
   const permission=accessMap[view];
   return !permission||hasAdminPermission(permission);
 }
@@ -523,7 +525,7 @@ function initSidebarMenus(){
   try{saved=JSON.parse(localStorage.getItem(SIDEBAR_MENU_KEY)||'{}')||{};}catch(_){}
   document.querySelectorAll('[data-menu-toggle]').forEach(btn=>{
     const group=btn.dataset.menuToggle;
-    setSidebarMenu(group,saved[group]===true);
+    setSidebarMenu(group,group==='virtual-office'?saved[group]!==false:saved[group]===true);
   });
 }
 function openSidebarForView(view){
@@ -961,11 +963,13 @@ function showView(name){
   main?.classList.toggle('whatsapp-mode',name==='whatsapp');
   if(name!=='chat')setMobileChatOpen(false);
   if(name==='general-ledger')window.initGeneralLedger?.(); if(name==='transaction-input')window.initTransactionInput?.();
-  document.getElementById('pageTitle').textContent={dashboard:'Website overview',media:'Media Library',products:'Product thumbnails',sections:'Website Content',chat:'Live Chat',whatsapp:'WhatsApp Center',sales:'Sales',purchase:'Purchase',inventory:'Inventory',accounting:'Accounting', 'erp-overview':'ERP Overview', settings:'User Access', 'research-schedule':'Schedule', 'company-letters':'Company Letters', 'document-register':'Document Register', 'odoo-director-dashboard':'Director Dashboard', 'general-ledger':'General Ledger', 'transaction-input':'Expense Center'}[name]||'PILARK Admin';
+  if(name==='virtual-office')window.initVirtualOffice?.();
+  document.getElementById('pageTitle').textContent={'virtual-office':'AI Virtual Office',dashboard:'Website overview',media:'Media Library',products:'Product thumbnails',sections:'Website Content',chat:'Live Chat',whatsapp:'WhatsApp Center',sales:'Sales',purchase:'Purchase',inventory:'Inventory',accounting:'Accounting', 'erp-overview':'ERP Overview', settings:'User Access', 'research-schedule':'Schedule', 'company-letters':'Company Letters', 'document-register':'Document Register', 'odoo-director-dashboard':'Director Dashboard', 'general-ledger':'General Ledger', 'transaction-input':'Expense Center'}[name]||'PILARK Admin';
   // Finance modules use the top-right action slot for data refresh instead of
   // the Preview Website button position. Non-finance pages keep Preview Website.
   const topbarAction=document.getElementById('topbarAction');
   const financeRefreshMap={
+    'virtual-office':'virtualOfficeRefresh',
     chat:'__liveChatRefresh',
     whatsapp:'__whatsappCenterRefresh',
     'company-letters':'salesRefresh',
@@ -1063,7 +1067,7 @@ function showFirstAllowedView(){
     showView(activeName);
     return;
   }
-  const preferred=['dashboard','research-schedule','odoo-director-dashboard','general-ledger','transaction-input','sales','purchase','inventory','media','products','sections','chat','settings'];
+  const preferred=['virtual-office','dashboard','research-schedule','odoo-director-dashboard','general-ledger','transaction-input','sales','purchase','inventory','media','products','sections','chat','settings'];
   const next=preferred.find(view=>hasViewAccess(view));
   if(next)showView(next);
 }
