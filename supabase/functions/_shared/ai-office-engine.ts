@@ -520,12 +520,19 @@ OPERATIONAL RULES (PILARK DIGITAL / VIRTUAL OFFICE 24/7):
         .eq("id", taskId);
     }
 
+    const cleanSummary = finalAnswer
+      .replace(/(?:^|\s)#{1,6}\s*/g, " ")
+      .replace(/\*{1,3}|_{2,}|`+/g, "")
+      .replace(/\s+/g, " ")
+      .trim()
+      .slice(0, 220);
+
     await adminDb
       .from("ai_office_agents")
       .update({
         status: "active",
         last_heartbeat_at: new Date().toISOString(),
-        last_activity_summary: finalAnswer.replace(/\s+/g, " ").slice(0, 200),
+        last_activity_summary: cleanSummary,
         updated_at: new Date().toISOString(),
       })
       .eq("agent_key", agent.agent_key);

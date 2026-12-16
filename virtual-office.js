@@ -16,16 +16,50 @@
     }
   };
 
+  const TOOL_LABELS = {
+    office_delegate_task: "Delegasi Lintas Divisi",
+    office_publish_briefing: "Executive Briefing",
+    cms_get_website_overview: "Website & Katalog",
+    cms_update_site_content: "Edit Konten Web",
+    cms_upsert_product: "Kelola Produk Web",
+    chat_list_open_conversations: "Live Chat 24/7",
+    chat_reply_visitor: "Balas Live Chat",
+    chat_update_status: "Status Live Chat",
+    whatsapp_list_conversations: "WhatsApp Center",
+    whatsapp_send_reply: "Kirim WhatsApp",
+    crm_get_pipeline_summary: "Sales Pipeline",
+    crm_create_prospect: "Tambah Prospek",
+    crm_schedule_activity: "Follow-up CRM",
+    crm_run_ai_prospect_finder: "AI Prospect Finder",
+    crm_run_ai_action_plan: "AI Sales Plan",
+    crm_send_sales_email: "Zoho Sales Email",
+    sales_create_quotation_draft: "Draft Quotation",
+    sales_update_quotation_status: "Status Quotation",
+    finance_get_odoo_director_snapshot: "Odoo Finance",
+    finance_get_expense_inputs: "Expense & Bank",
+    finance_create_expense_draft: "Draft Expense",
+    finance_sync_expense_to_odoo: "Sync Odoo Expense",
+    inventory_get_stock_status: "Stok Gudang",
+    purchase_create_rfq_draft: "Draft RFQ Supplier",
+    purchase_confirm_and_sync_po: "Konfirmasi PO Odoo",
+    inventory_post_adjustment: "Adjustment Stok",
+    correspondence_create_company_letter: "Draft Surat Resmi",
+    correspondence_update_letter_status: "Terbitkan Surat",
+    document_register_search: "Document Register",
+    research_get_schedule_overview: "Jadwal R&D 76W",
+    research_update_activity: "Update Riset R&D",
+  };
+  const prettyTool = (name) => TOOL_LABELS[name] || String(name || "").replace(/_/g, " ");
+
   function stripMarkdown(raw) {
     return String(raw ?? "")
       .replace(/```[\s\S]*?```/g, " ")
-      .replace(/^#{1,6}\s*/gm, "")
-      .replace(/^[-*_]{3,}\s*$/gm, " ")
+      .replace(/(?:^|\s)#{1,6}\s*/g, " ")
+      .replace(/(?:^|\s)[-*_]{3,}(?:\s|$)/g, " ")
       .replace(/^\s*[*+-]\s+/gm, "• ")
-      .replace(/\*\*(.*?)\*\*/g, "$1")
-      .replace(/__(.*?)__/g, "$1")
-      .replace(/\*([^*\n]+)\*/g, "$1")
-      .replace(/`([^`]+)`/g, "$1")
+      .replace(/\*{1,3}/g, "")
+      .replace(/_{2,}/g, "")
+      .replace(/`+/g, "")
       .replace(/\|/g, " · ")
       .replace(/\s+/g, " ")
       .trim();
@@ -37,6 +71,8 @@
     s = s.replace(/__(.+?)__/g, "<strong>$1</strong>");
     s = s.replace(/(^|[^*])\*([^*\n]+)\*/g, "$1<em>$2</em>");
     s = s.replace(/`([^`]+)`/g, '<code class="vo-md-code">$1</code>');
+    // Remove any stray unclosed markdown tokens
+    s = s.replace(/\*{2,}/g, "").replace(/(?:^|\s)#{1,6}\s+/g, " ");
     return s;
   }
 
@@ -367,7 +403,7 @@
             <span class="vo-status-chip ${esc(statusClass)}"><i></i>${esc(statusLabel)}</span>
           </div>
           <div class="vo-desk-summary">${esc(stripMarkdown(a.last_activity_summary) || "Standby 24/7 — siap menerima perintah & patroli otomatis.")}</div>
-          <div class="vo-desk-tools">${tools.map((t) => `<span class="vo-tool-pill">${esc(t)}</span>`).join("")}</div>
+          <div class="vo-desk-tools">${tools.map((t) => `<span class="vo-tool-pill">${esc(prettyTool(t))}</span>`).join("")}</div>
           <div class="vo-desk-footer">
             <select class="vo-mode-select" data-agent-mode="${esc(a.agent_key)}" ${!state.canManage || !state.backendReady ? "disabled" : ""} aria-label="Autonomy mode for ${esc(a.display_name)}">
               <option value="hybrid" ${a.autonomy_mode === "hybrid" ? "selected" : ""}>🛡 Hybrid Smart</option>
@@ -528,12 +564,12 @@
     }
 
     const statusMeta = {
-      completed:         { label: "Selesai",           cls: "done",    icon: "✓" },
-      running:           { label: "Sedang Bekerja",    cls: "running", icon: "●" },
-      queued:            { label: "Antrean",           cls: "queued",  icon: "◷" },
-      awaiting_approval: { label: "Butuh Approval",    cls: "approval",icon: "🛡" },
-      failed:            { label: "Gagal",             cls: "failed",  icon: "✕" },
-      cancelled:         { label: "Dibatalkan",        cls: "queued",  icon: "–" },
+      completed:         { label: "Selesai",        cls: "done",     icon: "✓" },
+      running:           { label: "Sedang Bekerja", cls: "running",  icon: "●" },
+      queued:            { label: "Antrean",        cls: "queued",   icon: "◷" },
+      awaiting_approval: { label: "Butuh Approval", cls: "approval", icon: "🛡" },
+      failed:            { label: "Gagal",          cls: "failed",   icon: "✕" },
+      cancelled:         { label: "Dibatalkan",     cls: "queued",   icon: "–" },
     };
     const triggerLabels = {
       heartbeat: "Patroli 24/7",
@@ -552,47 +588,52 @@
         const cleanOutcome = stripMarkdown(t.result_summary || t.error_message || "Sedang memproses data CMS…");
         const toolCount = Array.isArray(t.tool_calls) ? t.tool_calls.length : 0;
         return `
-        <tr class="vo-task-tr" data-task-open="${esc(t.id)}">
-          <td>
+        <article class="vo-wb-row" data-task-open="${esc(t.id)}">
+          <div class="vo-wb-col-agent">
             <div class="vo-task-agent">
               <span class="vo-task-dot" style="background:${esc(ag?.accent_color || "#08a6e8")}">${esc(ag?.avatar_code || String(t.agent_key || "AI").toUpperCase())}</span>
-              <div>
+              <div class="vo-task-agent-info">
                 <b>${esc((ag?.display_name || t.agent_key || "AI").split("—")[0].trim())}</b>
                 <small>${esc(ag?.department || t.agent_key)}</small>
               </div>
             </div>
-          </td>
-          <td>
+            <span class="vo-task-status vo-wb-mobile-status ${st.cls}"><i>${st.icon}</i> ${st.label}</span>
+          </div>
+
+          <div class="vo-wb-col-task">
             <b class="vo-task-title">${esc(stripMarkdown(t.title))}</b>
             <div class="vo-task-tags">
               <span class="vo-tool-pill">${esc(triggerLabels[t.trigger_source] || t.trigger_source || "Task")}</span>
               ${toolCount ? `<span class="vo-tool-pill">${toolCount} CMS Tools</span>` : ""}
             </div>
-          </td>
-          <td class="vo-task-outcome-cell"><p class="vo-task-outcome">${esc(cleanOutcome.slice(0, 175))}${cleanOutcome.length > 175 ? "…" : ""}</p></td>
-          <td><span class="vo-task-status ${st.cls}"><i>${st.icon}</i> ${st.label}</span></td>
-          <td class="vo-task-time-cell">
-            <small>${esc(fmtTime(t.completed_at || t.created_at))}</small>
-            <button type="button" class="vo-mini-btn" data-open-task-report="${esc(t.id)}">Laporan ↗</button>
-          </td>
-        </tr>`;
+          </div>
+
+          <div class="vo-wb-col-outcome">
+            <p class="vo-task-outcome">${esc(cleanOutcome.slice(0, 170))}${cleanOutcome.length > 170 ? "…" : ""}</p>
+          </div>
+
+          <div class="vo-wb-col-status">
+            <span class="vo-task-status ${st.cls}"><i>${st.icon}</i> ${st.label}</span>
+          </div>
+
+          <div class="vo-wb-col-action">
+            <small class="vo-wb-time">${esc(fmtTime(t.completed_at || t.created_at))}</small>
+            <button type="button" class="vo-mini-btn vo-wb-report-btn" data-open-task-report="${esc(t.id)}">Laporan ↗</button>
+          </div>
+        </article>`;
       })
       .join("");
 
     host.innerHTML = `
-      <div class="accounting-table-wrap vo-task-table-wrap">
-        <table class="accounting-table vo-task-table">
-          <thead>
-            <tr>
-              <th>Karyawan AI</th>
-              <th>Tugas &amp; Sumber</th>
-              <th>Ringkasan Hasil Kerja</th>
-              <th>Status</th>
-              <th>Waktu &amp; Detail</th>
-            </tr>
-          </thead>
-          <tbody>${rowsHtml}</tbody>
-        </table>
+      <div class="vo-wb-board">
+        <div class="vo-wb-head" aria-hidden="true">
+          <span>Karyawan AI</span>
+          <span>Tugas &amp; Sumber</span>
+          <span>Ringkasan Hasil Kerja</span>
+          <span>Status</span>
+          <span style="text-align:right">Waktu &amp; Detail</span>
+        </div>
+        <div class="vo-wb-body">${rowsHtml}</div>
       </div>`;
 
     host.querySelectorAll("[data-open-task-report]").forEach((btn) => {
@@ -607,7 +648,7 @@
               .map((tc) => {
                 const cls = tc.status === "queued_for_approval" ? "approval" : tc.status === "error" || tc.status === "blocked" ? "error" : "";
                 const icon = tc.status === "queued_for_approval" ? "🛡" : tc.status === "error" ? "✕" : "✓";
-                return `<span class="vo-trace-pill ${cls}">${icon} ${esc(tc.tool)}</span>`;
+                return `<span class="vo-trace-pill ${cls}">${icon} ${esc(prettyTool(tc.tool))}</span>`;
               })
               .join("")}</div>`
           : "";
