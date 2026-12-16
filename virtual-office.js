@@ -736,7 +736,7 @@
     $("vo3dLightToggle")?.addEventListener("click", (e) => {
       if (!office3d) return;
       const isNight = office3d.toggleLighting();
-      e.currentTarget.textContent = isNight ? "☀ Day Shift" : "☾ Night Shift";
+      e.currentTarget.textContent = isNight ? "☀ Day Shift" : "☾ Evening Shift";
     });
     $("vo3dInspClose")?.addEventListener("click", () => {
       if ($("vo3dInspector")) $("vo3dInspector").hidden = true;
