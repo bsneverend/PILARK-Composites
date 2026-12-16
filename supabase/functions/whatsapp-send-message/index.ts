@@ -1,0 +1,184 @@
+import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import {
+  WA_CORS_HEADERS,
+  diagnoseMetaError,
+  getWhatsAppConfig,
+  jsonResponse,
+} from "../_shared/whatsapp.ts";
+
+Deno.serve(async (req: Request) => {
+  if (req.method === "OPTIONS") return new Response("ok", { headers: WA_CORS_HEADERS });
+  if (req.method !== "POST") return jsonResponse({ error: "Method not allowed" }, 405);
+
+  const url = Deno.env.get("SUPABASE_URL")!;
+  const anon = Deno.env.get("SUPABASE_ANON_KEY")!;
+  const service = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY")!;
+  const { apiToken, phoneId, graphVersion } = getWhatsAppConfig();
+
+  const auth = req.headers.get("Authorization") ?? "";
+  const token = auth.replace(/^Bearer\s+/i, "").trim();
+  if (!token) return jsonResponse({ error: "Authentication required" }, 401);
+
+  const userClient = createClient(url, anon, {
+    global: { headers: { Authorization: `Bearer ${token}` } },
+    auth: { persistSession: false },
+  });
+  const { data: userData, error: authError } = await userClient.auth.getUser();
+  if (authError || !userData.user) return jsonResponse({ success: false, error: "Invalid session" }, 401);
+
+  if (!apiToken) {
+    return jsonResponse(
+      {
+        success: false,
+        error: "WhatsApp is not fully configured. Add WHATSAPP_ACCESS_TOKEN to Supabase Edge Function secrets.",
+        diagnosis: {
+          code: null,
+          subcode: null,
+          type: null,
+          fbtrace_id: null,
+          raw_message: "WHATSAPP_ACCESS_TOKEN missing",
+          user_message: "WHATSAPP_ACCESS_TOKEN belum diatur di Supabase Edge Function secrets.",
+          category: "config_missing",
+          action_steps: ["Tambahkan WHATSAPP_ACCESS_TOKEN di Supabase Edge Functions → Secrets."],
+        },
+      },
+      200,
+    );
+  }
+
+  let body: Record<string, unknown>;
+  try {
+    body = await req.json();
+  } catch {
+    return jsonResponse({ error: "Invalid JSON" }, 400);
+  }
+
+  const conversationId = String(body.conversation_id ?? "");
+  const templateName = String(body.template_name ?? "").trim();
+  const message = String(body.message ?? "").trim();
+
+  if (!conversationId) {
+    return jsonResponse({ error: "conversation_id is required" }, 400);
+  }
+
+  if (!templateName && (!message || message.length > 4096)) {
+    return jsonResponse({ error: "conversation_id and a message of 1–4096 characters are required" }, 400);
+  }
+
+  const db = createClient(url, service, { auth: { persistSession: false } });
+  const { data: conversation, error: conversationError } = await db
+    .from("whatsapp_conversations")
+    .select("id,wa_id")
+    .eq("id", conversationId)
+    .single();
+  if (conversationError || !conversation) return jsonResponse({ error: "Conversation not found" }, 404);
+
+  let payload: Record<string, unknown>;
+  let storedType = "text";
+  let storedText = message;
+
+  if (templateName) {
+    const language = String(body.template_language ?? "en_US").trim() || "en_US";
+    const rawVars = Array.isArray(body.template_variables)
+      ? body.template_variables.map((v) => String(v ?? "").trim()).filter((v) => v.length > 0)
+      : [];
+
+    const templateObj: Record<string, unknown> = {
+      name: templateName,
+      language: { code: language },
+    };
+    if (rawVars.length > 0) {
+      templateObj.components = [
+        {
+          type: "body",
+          parameters: rawVars.map((text) => ({ type: "text", text })),
+        },
+      ];
+    }
+
+    payload = {
+      messaging_product: "whatsapp",
+      recipient_type: "individual",
+      to: conversation.wa_id,
+      type: "template",
+      template: templateObj,
+    };
+    storedType = "template";
+    storedText =
+      message ||
+      `[Template: ${templateName} (${language})]` + (rawVars.length ? ` — ${rawVars.join(" · ")}` : "");
+  } else {
+    payload = {
+      messaging_product: "whatsapp",
+      recipient_type: "individual",
+      to: conversation.wa_id,
+      type: "text",
+      text: { preview_url: false, body: message },
+    };
+  }
+
+  let graph: Response;
+  let result: any = {};
+  try {
+    graph = await fetch(`https://graph.facebook.com/${graphVersion}/${phoneId}/messages`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${apiToken}`, "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+    result = await graph.json().catch(() => ({}));
+  } catch (networkError) {
+    console.error("WhatsApp Graph API request failed", networkError);
+    return jsonResponse(
+      {
+        success: false,
+        error: "Could not reach Meta WhatsApp Cloud API.",
+        details: networkError instanceof Error ? networkError.message : String(networkError),
+      },
+      200,
+    );
+  }
+
+  if (!graph.ok) {
+    console.error("WhatsApp send failed", graph.status, JSON.stringify(result));
+    const diagnosis = diagnoseMetaError(result, "Meta rejected the message");
+    return jsonResponse(
+      {
+        success: false,
+        error: diagnosis.user_message,
+        raw_error: diagnosis.raw_message,
+        meta_code: diagnosis.code,
+        meta_subcode: diagnosis.subcode,
+        details: result?.error?.error_data?.details ?? null,
+        fbtrace_id: diagnosis.fbtrace_id,
+        diagnosis,
+      },
+      200,
+    );
+  }
+
+  const wamid = result?.messages?.[0]?.id ?? null;
+  const now = new Date().toISOString();
+  const { error: saveError } = await db.from("whatsapp_messages").insert({
+    conversation_id: conversation.id,
+    wa_message_id: wamid,
+    direction: "outbound",
+    message_type: storedType,
+    message_text: storedText,
+    delivery_status: "sent",
+    raw_payload: templateName
+      ? { message: result, template_name: templateName, template_language: body.template_language ?? "en_US" }
+      : result,
+  });
+  if (saveError) console.error("Could not store outgoing WhatsApp message", saveError);
+  await db
+    .from("whatsapp_conversations")
+    .update({ last_message_at: now, updated_at: now })
+    .eq("id", conversation.id);
+
+  return jsonResponse({
+    success: true,
+    message_id: wamid,
+    message_type: storedType,
+    warning: saveError ? "Message sent but local history save failed" : null,
+  });
+});

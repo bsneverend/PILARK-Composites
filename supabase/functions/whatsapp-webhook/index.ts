@@ -1,0 +1,153 @@
+import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+
+const VERIFY_TOKEN =
+  Deno.env.get("WHATSAPP_VERIFY_TOKEN") || "pilark-wa-hook-verify-2026-10-12-9f4c7b2e";
+
+const corsHeaders = {
+  "Access-Control-Allow-Origin": "*",
+  "Access-Control-Allow-Headers": "content-type",
+  "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
+};
+
+Deno.serve(async (req: Request) => {
+  if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
+
+  const url = new URL(req.url);
+
+  if (req.method === "GET") {
+    const mode = url.searchParams.get("hub.mode");
+    const token = url.searchParams.get("hub.verify_token");
+    const challenge = url.searchParams.get("hub.challenge");
+    if (mode === "subscribe" && token === VERIFY_TOKEN && challenge) {
+      return new Response(challenge, {
+        status: 200,
+        headers: { ...corsHeaders, "Content-Type": "text/plain" },
+      });
+    }
+    return new Response("Forbidden", { status: 403, headers: corsHeaders });
+  }
+
+  if (req.method !== "POST") {
+    return new Response("Method not allowed", { status: 405, headers: corsHeaders });
+  }
+
+  let payload: any;
+  try {
+    payload = await req.json();
+  } catch {
+    return new Response("Invalid JSON", { status: 400, headers: corsHeaders });
+  }
+
+  if (payload?.object !== "whatsapp_business_account") {
+    return new Response("Ignored", { status: 200, headers: corsHeaders });
+  }
+
+  const supabaseUrl = Deno.env.get("SUPABASE_URL");
+  const serviceKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY");
+  if (!supabaseUrl || !serviceKey) {
+    console.error("Missing Supabase server environment configuration");
+    return new Response("Server configuration error", { status: 500, headers: corsHeaders });
+  }
+  const db = createClient(supabaseUrl, serviceKey, { auth: { persistSession: false } });
+
+  try {
+    for (const entry of payload.entry ?? []) {
+      for (const change of entry.changes ?? []) {
+        if (change.field !== "messages") continue;
+        const value = change.value ?? {};
+        const contacts = value.contacts ?? [];
+        const contactByWaId = new Map(contacts.map((c: any) => [String(c.wa_id), c]));
+
+        for (const message of value.messages ?? []) {
+          const waId = String(message.from ?? "");
+          if (!waId) continue;
+          const contact: any = contactByWaId.get(waId);
+          const customerName = contact?.profile?.name ?? null;
+          const messageTs = new Date(
+            Number(message.timestamp ?? Math.floor(Date.now() / 1000)) * 1000,
+          ).toISOString();
+
+          const convPayload: Record<string, unknown> = {
+            wa_id: waId,
+            last_message_at: messageTs,
+            updated_at: new Date().toISOString(),
+          };
+          if (customerName) convPayload.customer_name = customerName;
+
+          const { data: conversation, error: convError } = await db
+            .from("whatsapp_conversations")
+            .upsert(convPayload, { onConflict: "wa_id" })
+            .select("id")
+            .single();
+          if (convError) throw convError;
+
+          const msgType = String(message.type ?? "unknown");
+          const text =
+            message.text?.body ??
+            message.image?.caption ??
+            message.document?.caption ??
+            message.video?.caption ??
+            message.button?.text ??
+            message.interactive?.button_reply?.title ??
+            message.interactive?.list_reply?.title ??
+            (message.document?.filename ? `Document: ${message.document.filename}` : null);
+
+          const mediaObj = message[msgType];
+          const enrichedRaw = {
+            ...message,
+            filename: message.document?.filename ?? null,
+            mime_type: mediaObj?.mime_type ?? null,
+          };
+
+          const { error: msgError } = await db.from("whatsapp_messages").upsert(
+            {
+              conversation_id: conversation.id,
+              wa_message_id: message.id ?? null,
+              direction: "inbound",
+              message_type: msgType,
+              message_text: text,
+              media_id: mediaObj?.id ?? null,
+              delivery_status: "received",
+              raw_payload: enrichedRaw,
+            },
+            { onConflict: "wa_message_id", ignoreDuplicates: true },
+          );
+          if (msgError) throw msgError;
+        }
+
+        for (const status of value.statuses ?? []) {
+          const state = String(status.status ?? "");
+          if (!status.id) continue;
+
+          // Preserve existing raw_payload (e.g. filename, mime_type) instead of overwriting it
+          const { data: existingMsg } = await db
+            .from("whatsapp_messages")
+            .select("raw_payload")
+            .eq("wa_message_id", status.id)
+            .maybeSingle();
+
+          const prevRaw =
+            existingMsg?.raw_payload && typeof existingMsg.raw_payload === "object"
+              ? existingMsg.raw_payload
+              : {};
+
+          const mergedPayload = {
+            ...prevRaw,
+            status_update: status,
+            delivery_error: Array.isArray(status.errors) && status.errors.length ? status.errors[0] : prevRaw.delivery_error ?? null,
+          };
+
+          const { error: statusError } = await db
+            .from("whatsapp_messages")
+            .update({ delivery_status: state, raw_payload: mergedPayload })
+            .eq("wa_message_id", status.id);
+          if (statusError) throw statusError;
+        }
+      }
+    }
+    return new Response("EVENT_RECEIVED", { status: 200, headers: corsHeaders });
+  } catch (error) {
+    console.error("WhatsApp webhook processing failed:", error);
+    return new Response("Webhook processing failed", { status: 500, headers: corsHeaders });
+  }
+});
