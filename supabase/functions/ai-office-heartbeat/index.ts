@@ -46,13 +46,26 @@ Deno.serve(async (req: Request) => {
   const executedJobs: Array<Record<string, unknown>> = [];
 
   try {
-    // 1. Drain urgent/queued reactive tasks (up to 4 per 5-minute heartbeat cycle)
+    // 0. Recover any stale tasks stuck in 'running' for > 5 minutes
+    const staleCutoff = new Date(now.getTime() - 5 * 60 * 1000).toISOString();
+    await adminDb
+      .from("ai_office_tasks")
+      .update({ status: "failed", error_message: "Timed out before completion", completed_at: now.toISOString(), updated_at: now.toISOString() })
+      .eq("status", "running")
+      .lt("started_at", staleCutoff);
+    await adminDb
+      .from("ai_office_agents")
+      .update({ status: "active", updated_at: now.toISOString() })
+      .eq("status", "working")
+      .lt("updated_at", staleCutoff);
+
+    // 1. Drain urgent/queued reactive tasks (up to 3 per 5-minute heartbeat cycle)
     const { data: queuedTasks } = await adminDb
       .from("ai_office_tasks")
       .select("*")
       .eq("status", "queued")
       .order("created_at", { ascending: true })
-      .limit(4);
+      .limit(3);
 
     for (const task of queuedTasks || []) {
       const res = await runAgentTask({
@@ -67,16 +80,16 @@ Deno.serve(async (req: Request) => {
       executedTasks.push({ id: task.id, agent: task.agent_key, ok: res.ok, approvals: res.approvalsCreated.length });
     }
 
-    // 2. Evaluate enabled 24/7 proactive schedules and run up to 2 due jobs per tick
+    // 2. Evaluate enabled 24/7 proactive schedules and run 1 due job per tick (ordered by stalest first)
     const { data: schedules } = await adminDb
       .from("ai_office_schedules")
       .select("*")
       .eq("is_enabled", true)
-      .order("interval_minutes", { ascending: true });
+      .order("last_run_at", { ascending: true, nullsFirst: true });
 
     let jobsRunCount = 0;
     for (const job of schedules || []) {
-      if (jobsRunCount >= 2) break;
+      if (jobsRunCount >= 1) break;
       const lastRun = job.last_run_at ? new Date(job.last_run_at).getTime() : 0;
       const intervalMs = Math.max(5, Number(job.interval_minutes || 60)) * 60 * 1000;
       if (lastRun > 0 && now.getTime() - lastRun < intervalMs - 15000) continue;

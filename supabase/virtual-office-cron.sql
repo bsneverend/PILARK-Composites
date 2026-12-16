@@ -28,7 +28,8 @@ select cron.schedule(
       'Content-Type', 'application/json',
       'x-ai-office-cron-secret', '<YOUR_AI_OFFICE_CRON_SECRET>'
     ),
-    body := jsonb_build_object('source', 'pg_cron', 'triggered_at', now())
+    body := jsonb_build_object('source', 'pg_cron', 'triggered_at', now()),
+    timeout_milliseconds := 55000
   );
   $$
 );

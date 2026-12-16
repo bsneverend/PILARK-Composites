@@ -53,10 +53,12 @@ async function invokeEdgeFunction(
 ): Promise<Record<string, unknown>> {
   const method = options.method || "POST";
   const url = `${ctx.supabaseUrl}/functions/v1/${slug}${options.query ? `?${options.query}` : ""}`;
-  const authHeader = `Bearer ${ctx.userJwt || ctx.serviceRoleKey}`;
+  const usingUserJwt = Boolean(ctx.userJwt);
+  const bearerToken = usingUserJwt ? ctx.userJwt! : ctx.serviceRoleKey;
+  const apiKeyHeader = usingUserJwt ? (ctx.anonKey || ctx.serviceRoleKey) : ctx.serviceRoleKey;
   const headers: Record<string, string> = {
-    Authorization: authHeader,
-    apikey: ctx.anonKey || ctx.serviceRoleKey,
+    Authorization: `Bearer ${bearerToken}`,
+    apikey: apiKeyHeader,
   };
   let body: BodyInit | undefined;
   if (method !== "GET" && options.body !== undefined) {
@@ -416,11 +418,46 @@ export const PILARK_TOOLS: Record<string, ToolDeclaration> = {
     },
     execute: async (args, ctx) => {
       if (args.conversation_id) {
-        return await invokeEdgeFunction(ctx, "whatsapp-inbox", {
-          body: { action: "messages", conversation_id: String(args.conversation_id) },
-        });
+        const { data, error } = await ctx.adminDb
+          .from("whatsapp_messages")
+          .select("id, conversation_id, direction, message_type, message_text, delivery_status, created_at")
+          .eq("conversation_id", String(args.conversation_id))
+          .order("created_at", { ascending: true })
+          .limit(40);
+        if (error) return { ok: false, error: error.message };
+        return { ok: true, conversation_id: args.conversation_id, messages: data || [] };
       }
-      return await invokeEdgeFunction(ctx, "whatsapp-inbox", { body: { action: "list" } });
+      const { data: convos, error } = await ctx.adminDb
+        .from("whatsapp_conversations")
+        .select("id, wa_id, customer_name, status, last_message_at, updated_at")
+        .order("last_message_at", { ascending: false, nullsFirst: false })
+        .limit(25);
+      if (error) return { ok: false, error: error.message };
+      const ids = (convos || []).map((c: Record<string, unknown>) => c.id);
+      let msgs: Record<string, unknown>[] = [];
+      if (ids.length) {
+        const mRes = await ctx.adminDb
+          .from("whatsapp_messages")
+          .select("id, conversation_id, direction, message_type, message_text, created_at")
+          .in("conversation_id", ids)
+          .order("created_at", { ascending: false })
+          .limit(120);
+        msgs = mRes.data || [];
+      }
+      const enriched = (convos || []).map((c: Record<string, unknown>) => {
+        const latest = msgs.find((m) => m.conversation_id === c.id) || null;
+        return {
+          ...c,
+          awaiting_reply: latest ? latest.direction === "inbound" : false,
+          last_message: latest,
+        };
+      });
+      return {
+        ok: true,
+        total: enriched.length,
+        awaiting_reply_count: enriched.filter((x) => x.awaiting_reply).length,
+        conversations: enriched,
+      };
     },
   },
 
