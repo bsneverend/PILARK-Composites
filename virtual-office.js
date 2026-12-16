@@ -805,6 +805,142 @@
     box.scrollTop = box.scrollHeight;
   }
 
+  function renderApprovalPreview(a) {
+    const args = a.tool_args && typeof a.tool_args === "object" ? a.tool_args : {};
+    const prev = a.preview_payload && typeof a.preview_payload === "object" ? a.preview_payload : {};
+    const merged = { ...prev, ...args };
+    const tool = String(a.tool_name || "");
+    const rawJson = JSON.stringify(prev && Object.keys(prev).length ? prev : args, null, 2);
+    const rawToggle = `<details class="vo-ap-raw"><summary>Lihat parameter teknis (JSON)</summary><pre class="vo-preview-box">${esc(rawJson)}</pre></details>`;
+
+    // 1. Zoho / Commercial Email Visual Preview
+    if (tool === "crm_send_sales_email" || (merged.to && merged.subject)) {
+      const to = String(merged.to || prev.to || "—");
+      const cc = String(merged.cc || prev.cc || "").trim();
+      const subject = String(merged.subject || prev.subject || "(Tanpa Subjek)");
+      const bodyText = String(args.body || args.html_body || prev.body_preview || prev.body || "")
+        .replace(/<[^>]+>/g, "")
+        .replace(/\\n/g, "\n")
+        .trim();
+      return `
+        <div class="vo-ap-email">
+          <div class="vo-ap-email-bar">
+            <span class="vo-ap-channel-tag mail">✉ Preview Email · Zoho Mail</span>
+            <span class="vo-ap-ready-tag">Siap Dikirim Setelah Approve</span>
+          </div>
+          <div class="vo-ap-email-meta">
+            <div><span>Dari</span><b>PT Panca Integra Laguna Reksa (PILARK Composites)</b></div>
+            <div><span>Kepada</span><b>${esc(to)}</b></div>
+            ${cc ? `<div><span>CC</span><b>${esc(cc)}</b></div>` : ""}
+            <div><span>Subjek</span><b class="vo-ap-email-subj">${esc(subject)}</b></div>
+          </div>
+          <div class="vo-ap-email-body">${esc(bodyText || "(Isi email kosong)")}</div>
+        </div>
+        ${rawToggle}`;
+    }
+
+    // 2. WhatsApp Business Visual Chat Preview
+    if (tool === "whatsapp_send_reply" || (merged.message && (merged.wa_id || merged.phone || merged.recipient || prev.channel === "WhatsApp Business"))) {
+      const target = String(merged.customer_name || merged.recipient || merged.wa_id || merged.phone || merged.conversation_id || "Pelanggan WhatsApp");
+      const msgText = String(args.message || prev.message || prev.body || "").replace(/\\n/g, "\n").trim();
+      return `
+        <div class="vo-ap-wa">
+          <div class="vo-ap-wa-bar">
+            <span class="vo-ap-channel-tag wa">💬 Preview WhatsApp Business</span>
+            <b>Kepada: ${esc(target)}</b>
+          </div>
+          <div class="vo-ap-wa-canvas">
+            <div class="vo-ap-wa-bubble">
+              <div>${esc(msgText || "(Pesan kosong)")}</div>
+              <small>PILARK Official · Menunggu persetujuan ✓✓</small>
+            </div>
+          </div>
+        </div>
+        ${rawToggle}`;
+    }
+
+    // 3. Official Company Letter Preview
+    if (tool.includes("letter") || (merged.recipient_company && merged.body_text)) {
+      const recipient = String(merged.recipient_company || merged.recipient_name || "—");
+      const subject = String(merged.subject || "Surat Resmi Perusahaan");
+      const bodyText = String(merged.body_text || merged.content || prev.summary || "").replace(/\\n/g, "\n").trim();
+      return `
+        <div class="vo-ap-email">
+          <div class="vo-ap-email-bar">
+            <span class="vo-ap-channel-tag doc">📄 Preview Surat Resmi Perusahaan</span>
+            <span class="vo-ap-ready-tag">${esc(String(merged.category || "Korporasi").toUpperCase())}</span>
+          </div>
+          <div class="vo-ap-email-meta">
+            <div><span>Penerima</span><b>${esc(recipient)}</b></div>
+            <div><span>Perihal</span><b class="vo-ap-email-subj">${esc(subject)}</b></div>
+            ${merged.letter_date ? `<div><span>Tanggal</span><b>${esc(String(merged.letter_date))}</b></div>` : ""}
+          </div>
+          ${bodyText ? `<div class="vo-ap-email-body">${esc(bodyText)}</div>` : ""}
+        </div>
+        ${rawToggle}`;
+    }
+
+    // 4. Structured Executive Spec Sheet for ERP / Purchase / Sales / Inventory / Website Publish
+    const labelMap = {
+      channel: "Kanal",
+      partner_name: "Mitra / Vendor",
+      vendor_name: "Vendor",
+      customer_name: "Pelanggan",
+      project_name: "Proyek",
+      order_no: "No. Dokumen",
+      quotation_no: "No. Quotation",
+      total_amount: "Total Nilai",
+      amount: "Nominal",
+      estimated_amount_idr: "Estimasi Nilai",
+      status: "Status Target",
+      section: "Bagian Website",
+      product_name: "Produk",
+      product_code: "Kode Produk",
+      quantity: "Kuantitas",
+      adjustment_qty: "Penyesuaian Stok",
+      reason: "Alasan",
+      notes: "Catatan",
+      summary: "Ringkasan",
+      title: "Judul",
+      description: "Deskripsi",
+      reference: "Referensi",
+      payment_terms: "Termin Pembayaran",
+    };
+    const skipKeys = new Set(["opportunity_id", "conversation_id", "partner_id", "product_id", "location_id", "id"]);
+    const entries = Object.entries(merged).filter(([k, v]) => v != null && v !== "" && !skipKeys.has(k) && typeof v !== "object");
+    const linesArr = Array.isArray(merged.lines) ? merged.lines : Array.isArray(merged.items) ? merged.items : [];
+
+    const rowsHtml = entries
+      .map(([k, v]) => {
+        const label = labelMap[k] || k.replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
+        const isMoney = /amount|price|total|cost|idr|value/i.test(k) && !isNaN(Number(v));
+        const valText = isMoney ? money(v) : String(v).replace(/\\n/g, "\n");
+        return `<div class="vo-kv-row"><span class="vo-kv-label">${esc(label)}</span><span class="vo-kv-val">${esc(valText)}</span></div>`;
+      })
+      .join("");
+
+    const linesHtml = linesArr.length
+      ? `<div class="vo-md-table-wrap" style="margin-top:8px"><table class="vo-md-table"><thead><tr><th>Item</th><th>Qty</th><th>Harga Satuan</th></tr></thead><tbody>${linesArr
+          .slice(0, 12)
+          .map(
+            (ln) =>
+              `<tr><td>${esc(ln.description || ln.product_name || ln.name || "Item")}</td><td>${esc(ln.quantity ?? ln.qty ?? 1)}</td><td>${esc(money(ln.unit_price ?? ln.price ?? 0))}</td></tr>`
+          )
+          .join("")}</tbody></table></div>`
+      : "";
+
+    return `
+      <div class="vo-ap-sheet">
+        <div class="vo-ap-email-bar">
+          <span class="vo-ap-channel-tag doc">📋 Preview Aksi · ${esc(prettyTool(tool))}</span>
+          <span class="vo-ap-ready-tag">Perlu Persetujuan Direktur</span>
+        </div>
+        <div class="vo-kv-list" style="border:0;border-radius:0;background:transparent">${rowsHtml || `<div class="vo-kv-row"><span class="vo-kv-val">Siap dieksekusi sesuai parameter di bawah.</span></div>`}</div>
+        ${linesHtml}
+      </div>
+      ${rawToggle}`;
+  }
+
   function renderApprovals() {
     const host = $("voApprovalsList");
     if (!host) return;
@@ -816,14 +952,15 @@
     host.innerHTML = filtered
       .map((a) => {
         const isPending = a.status === "pending";
-        const preview = JSON.stringify(a.preview_payload || a.tool_args || {}, null, 2);
+        const ag = state.agents.find((x) => x.agent_key === a.agent_key);
+        const agentShort = ag ? ag.display_name.split("—")[0].trim() : String(a.agent_key || "AI").toUpperCase();
         return `
         <article class="vo-approval-card ${esc(a.status)}">
           <div class="vo-approval-top">
             <div>
               <span class="vo-risk-badge ${esc(a.risk_level || "medium")}">${esc(a.risk_level || "medium")} risk</span>
-              <span class="vo-tool-pill" style="margin-left:6px">${esc(String(a.agent_key || "").toUpperCase())}</span>
-              <span class="vo-tool-pill" style="margin-left:4px">${esc(a.tool_name)}</span>
+              <span class="vo-tool-pill" style="margin-left:6px">${esc(agentShort)} · ${esc(String(a.agent_key || "").toUpperCase())}</span>
+              <span class="vo-tool-pill" style="margin-left:4px">${esc(prettyTool(a.tool_name))}</span>
               <h3 style="margin-top:8px">${esc(a.action_title)}</h3>
               <p style="margin:4px 0 0;font-size:.82rem;color:var(--muted)">${esc(a.action_summary)}</p>
             </div>
@@ -832,7 +969,7 @@
               <small style="color:var(--muted);font-weight:700">${esc(String(a.status || "").toUpperCase())} · ${esc(fmtTime(a.created_at))}</small>
             </div>
           </div>
-          <pre class="vo-preview-box">${esc(preview)}</pre>
+          ${renderApprovalPreview(a)}
           ${
             isPending
               ? `<div class="vo-approval-actions">
