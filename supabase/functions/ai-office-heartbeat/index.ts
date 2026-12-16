@@ -31,6 +31,115 @@ function isAuthorizedCron(req: Request): boolean {
   return false;
 }
 
+async function checkJobNeedsAi(
+  adminDb: ReturnType<typeof createAdminClient>,
+  jobKey: string,
+): Promise<{ needed: boolean; skipSummary?: string }> {
+  try {
+    if (jobKey === "cs_inbox_sweep") {
+      // Check Live Chat: any open/pending conversation whose latest message is from 'visitor'
+      const { data: openChats } = await adminDb
+        .from("chat_conversations")
+        .select("id")
+        .in("status", ["open", "pending"])
+        .order("updated_at", { ascending: false })
+        .limit(20);
+      let awaitingChat = 0;
+      if (openChats && openChats.length > 0) {
+        const ids = openChats.map((c: { id: string }) => c.id);
+        const { data: msgs } = await adminDb
+          .from("chat_messages")
+          .select("conversation_id, sender_type, created_at")
+          .in("conversation_id", ids)
+          .order("created_at", { ascending: false })
+          .limit(120);
+        const seen = new Set<string>();
+        for (const m of (msgs || []) as Array<{ conversation_id: string; sender_type: string }>) {
+          if (seen.has(m.conversation_id)) continue;
+          seen.add(m.conversation_id);
+          if (m.sender_type === "visitor") awaitingChat++;
+        }
+      }
+
+      // Check WhatsApp: any inbound message in last 6 hours that is still the latest message
+      let awaitingWa = 0;
+      const sixHoursAgo = new Date(Date.now() - 6 * 60 * 60 * 1000).toISOString();
+      const { data: waConvos } = await adminDb
+        .from("whatsapp_conversations")
+        .select("id")
+        .gte("last_message_at", sixHoursAgo)
+        .order("last_message_at", { ascending: false })
+        .limit(15);
+      if (waConvos && waConvos.length > 0) {
+        const waIds = waConvos.map((c: { id: string }) => c.id);
+        const { data: waMsgs } = await adminDb
+          .from("whatsapp_messages")
+          .select("conversation_id, direction, created_at")
+          .in("conversation_id", waIds)
+          .order("created_at", { ascending: false })
+          .limit(80);
+        const seenWa = new Set<string>();
+        for (const m of (waMsgs || []) as Array<{ conversation_id: string; direction: string }>) {
+          if (seenWa.has(m.conversation_id)) continue;
+          seenWa.add(m.conversation_id);
+          if (m.direction === "inbound") awaitingWa++;
+        }
+      }
+
+      if (awaitingChat === 0 && awaitingWa === 0) {
+        return {
+          needed: false,
+          skipSummary: "Inbox Live Chat & WhatsApp bersih — tidak ada pesan menunggu balasan (mode hemat kuota Free Tier: 0 AI call).",
+        };
+      }
+      return { needed: true };
+    }
+
+    if (jobKey === "inventory_stock_guard") {
+      const { data: lowBalances } = await adminDb
+        .from("inventory_balances")
+        .select("product_id, quantity")
+        .lte("quantity", 5)
+        .limit(5);
+      const { data: openPos } = await adminDb
+        .from("purchase_orders")
+        .select("id")
+        .in("status", ["quotation", "sent"])
+        .limit(5);
+      if ((!lowBalances || lowBalances.length === 0) && (!openPos || openPos.length === 0)) {
+        return {
+          needed: false,
+          skipSummary: "Seluruh stok gudang aman (> 5 unit) & tidak ada RFQ/PO menggantung (mode hemat kuota Free Tier: 0 AI call).",
+        };
+      }
+      return { needed: true };
+    }
+
+    if (jobKey === "sales_followup_cadence") {
+      const { data: opps } = await adminDb
+        .from("sales_opportunities")
+        .select("id")
+        .not("stage", "in", "(won,lost)")
+        .limit(5);
+      const { data: acts } = await adminDb
+        .from("sales_activities")
+        .select("id")
+        .neq("status", "done")
+        .limit(5);
+      if ((!opps || opps.length === 0) && (!acts || acts.length === 0)) {
+        return {
+          needed: false,
+          skipSummary: "Tidak ada prospek aktif atau jadwal follow-up terbuka (mode hemat kuota Free Tier: 0 AI call).",
+        };
+      }
+      return { needed: true };
+    }
+  } catch (err) {
+    console.warn("Pre-check fallback to AI for", jobKey, err);
+  }
+  return { needed: true };
+}
+
 Deno.serve(async (req: Request) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
   if (!isAuthorizedCron(req)) {
@@ -44,6 +153,7 @@ Deno.serve(async (req: Request) => {
   const now = new Date();
   const executedTasks: Array<Record<string, unknown>> = [];
   const executedJobs: Array<Record<string, unknown>> = [];
+  const skippedJobs: Array<Record<string, unknown>> = [];
 
   try {
     // 0. Recover any stale tasks stuck in 'running' for > 5 minutes
@@ -80,7 +190,7 @@ Deno.serve(async (req: Request) => {
       executedTasks.push({ id: task.id, agent: task.agent_key, ok: res.ok, approvals: res.approvalsCreated.length });
     }
 
-    // 2. Evaluate enabled 24/7 proactive schedules and run 1 due job per tick (ordered by stalest first)
+    // 2. Evaluate enabled 24/7 proactive schedules and run at most 1 AI job per tick (zero-call pre-checks save Free-Tier quota)
     const { data: schedules } = await adminDb
       .from("ai_office_schedules")
       .select("*")
@@ -93,6 +203,29 @@ Deno.serve(async (req: Request) => {
       const lastRun = job.last_run_at ? new Date(job.last_run_at).getTime() : 0;
       const intervalMs = Math.max(5, Number(job.interval_minutes || 60)) * 60 * 1000;
       if (lastRun > 0 && now.getTime() - lastRun < intervalMs - 15000) continue;
+
+      const precheck = await checkJobNeedsAi(adminDb, job.job_key);
+      if (!precheck.needed) {
+        await adminDb
+          .from("ai_office_schedules")
+          .update({
+            last_run_at: now.toISOString(),
+            last_status: "completed",
+            last_summary: precheck.skipSummary || "Standby bersih (0 AI call).",
+            updated_at: now.toISOString(),
+          })
+          .eq("job_key", job.job_key);
+        await adminDb
+          .from("ai_office_agents")
+          .update({
+            status: "active",
+            last_heartbeat_at: now.toISOString(),
+            updated_at: now.toISOString(),
+          })
+          .eq("agent_key", job.agent_key);
+        skippedJobs.push({ job_key: job.job_key, agent: job.agent_key, reason: "zero_call_clean" });
+        continue;
+      }
 
       const prompt = PROACTIVE_JOB_PROMPTS[job.job_key] || `Run scheduled task ${job.name}`;
       const res = await runAgentTask({
@@ -127,8 +260,10 @@ Deno.serve(async (req: Request) => {
         ran_at: now.toISOString(),
         reactive_tasks_processed: executedTasks.length,
         proactive_jobs_processed: executedJobs.length,
+        proactive_jobs_skipped_zero_call: skippedJobs.length,
         executedTasks,
         executedJobs,
+        skippedJobs,
       }),
       { headers: { ...corsHeaders, "Content-Type": "application/json" } },
     );

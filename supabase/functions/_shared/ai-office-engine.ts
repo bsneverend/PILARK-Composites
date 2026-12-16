@@ -59,13 +59,133 @@ export interface RunAgentResult {
   error?: string;
 }
 
+const DEFAULT_FREE_TIER_MODELS = [
+  "gemini-3.5-flash-lite",
+  "gemini-3.8-flash",
+  "gemini-3.6-flash",
+  "gemini-3.1-flash-lite",
+  "gemini-4-hydrogen",
+  "gemini-2.5-flash-lite",
+  "gemini-2.5-flash",
+  "gemini-3-flash-preview",
+];
+
 export function getEnvConfig() {
   const supabaseUrl = Deno.env.get("SUPABASE_URL") || "";
   const serviceRoleKey = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") || "";
   const anonKey = Deno.env.get("SUPABASE_ANON_KEY") || "";
   const geminiApiKey = Deno.env.get("GEMINI_API_KEY") || "";
-  const geminiModel = Deno.env.get("GEMINI_MODEL") || "gemini-3-flash-preview";
-  return { supabaseUrl, serviceRoleKey, anonKey, geminiApiKey, geminiModel };
+  const configured = (Deno.env.get("GEMINI_MODEL") || "").trim();
+  const geminiModels = Array.from(
+    new Set([
+      ...(configured ? configured.split(",").map((m) => m.trim()).filter(Boolean) : []),
+      ...DEFAULT_FREE_TIER_MODELS,
+    ]),
+  );
+  const geminiModel = geminiModels[0];
+  return { supabaseUrl, serviceRoleKey, anonKey, geminiApiKey, geminiModel, geminiModels };
+}
+
+class GeminiTransientError extends Error {
+  readonly isQuotaOrDemand: boolean;
+  constructor(message: string, isQuotaOrDemand = true) {
+    super(message);
+    this.name = "GeminiTransientError";
+    this.isQuotaOrDemand = isQuotaOrDemand;
+  }
+}
+
+async function callGeminiWithFallback(
+  geminiApiKey: string,
+  models: string[],
+  payload: Record<string, unknown>,
+  exhaustedModels: Set<string>,
+): Promise<{ data: Record<string, unknown>; modelUsed: string }> {
+  let lastErrorMsg = "Gemini API unavailable";
+  let sawQuota = false;
+  let sawHighDemand = false;
+
+  for (let pass = 0; pass < 2; pass++) {
+    let hadRetryableInPass = false;
+    const candidates = models.filter((m) => !exhaustedModels.has(m));
+    if (candidates.length === 0) break;
+
+    for (const model of candidates) {
+      const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(geminiApiKey)}`;
+      try {
+        const res = await fetch(endpoint, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (res.ok) {
+          return { data: data as Record<string, unknown>, modelUsed: model };
+        }
+
+        const errMsg = String((data as Record<string, { message?: string }>)?.error?.message || `HTTP ${res.status}`);
+        lastErrorMsg = `[${model}] ${errMsg}`;
+
+        const isInvalidKey = /api key not valid|invalid api key/i.test(errMsg);
+        const isUnavailableModel = !isInvalidKey && res.status !== 429 && (
+          res.status === 404 ||
+          /not found|not supported|deprecated|no longer available|not available|free tier|billing/i.test(errMsg)
+        );
+        const isDailyQuota = res.status === 429 && /per day|free_tier_requests|limit:\s*0|GenerateRequestsPerDay/i.test(errMsg);
+        const isRateLimit = res.status === 429 || /quota|rate limit|resource exhausted/i.test(errMsg);
+        const isOverloaded = res.status === 503 || res.status === 500 || /high demand|overloaded|unavailable|try again/i.test(errMsg);
+
+        if (isUnavailableModel) {
+          exhaustedModels.add(model);
+          continue;
+        }
+        if (isDailyQuota) {
+          sawQuota = true;
+          exhaustedModels.add(model);
+          continue;
+        }
+        if (isRateLimit) {
+          sawQuota = true;
+          hadRetryableInPass = true;
+          continue;
+        }
+        if (isOverloaded) {
+          sawHighDemand = true;
+          hadRetryableInPass = true;
+          continue;
+        }
+
+        // Genuine non-quota error (e.g. invalid API key 400/403)
+        throw new Error(errMsg);
+      } catch (err) {
+        if (err instanceof Error && !/fetch|network|timeout/i.test(err.message)) {
+          throw err;
+        }
+        lastErrorMsg = `[${model}] ${err instanceof Error ? err.message : String(err)}`;
+        hadRetryableInPass = true;
+      }
+    }
+
+    if (pass === 0 && hadRetryableInPass) {
+      await new Promise((r) => setTimeout(r, 1800));
+    } else {
+      break;
+    }
+  }
+
+  if (sawQuota && !sawHighDemand) {
+    throw new GeminiTransientError(
+      "Kuota harian Google Gemini Free Tier sementara tercapai di semua model cadangan. Agen akan otomatis kembali aktif saat kuota reset harian.",
+      true,
+    );
+  }
+  if (sawHighDemand) {
+    throw new GeminiTransientError(
+      "Server Google Gemini Free Tier sedang padat sementara. Sistem akan mencoba ulang otomatis pada siklus berikutnya.",
+      true,
+    );
+  }
+  throw new GeminiTransientError(`Kendala koneksi Gemini AI: ${lastErrorMsg.slice(0, 180)}`, true);
 }
 
 export function createAdminClient(): SupabaseClient {
@@ -163,7 +283,7 @@ function shouldRequireApproval(
 }
 
 export async function runAgentTask(opts: RunAgentOptions): Promise<RunAgentResult> {
-  const { supabaseUrl, serviceRoleKey, anonKey, geminiApiKey, geminiModel } = getEnvConfig();
+  const { supabaseUrl, serviceRoleKey, anonKey, geminiApiKey, geminiModels } = getEnvConfig();
   const adminDb = createAdminClient();
   const depth = opts.depth ?? 0;
 
@@ -346,9 +466,10 @@ OPERATIONAL RULES (PILARK DIGITAL / VIRTUAL OFFICE 24/7):
   };
 
   try {
-    const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(geminiModel)}:generateContent?key=${encodeURIComponent(geminiApiKey)}`;
+    const exhaustedModels = new Set<string>();
+    const maxSteps = depth > 0 ? 4 : 5;
 
-    for (let step = 0; step < 6; step++) {
+    for (let step = 0; step < maxSteps; step++) {
       const payload: Record<string, unknown> = {
         system_instruction: { parts: [{ text: systemPrompt }] },
         contents,
@@ -358,17 +479,10 @@ OPERATIONAL RULES (PILARK DIGITAL / VIRTUAL OFFICE 24/7):
         payload.tools = [{ functionDeclarations: activeDeclarations }];
       }
 
-      const res = await fetch(endpoint, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload),
-      });
-      const data = await res.json();
-      if (!res.ok) {
-        throw new Error(data?.error?.message || `Gemini API failed (HTTP ${res.status})`);
-      }
+      const { data } = await callGeminiWithFallback(geminiApiKey, geminiModels, payload, exhaustedModels);
 
-      const candidate = data?.candidates?.[0];
+      const candidates = Array.isArray(data?.candidates) ? data.candidates : [];
+      const candidate = (candidates[0] || {}) as { content?: { parts?: Array<Record<string, unknown>> } };
       const parts: Array<Record<string, unknown>> = candidate?.content?.parts || [];
       const fnCalls = parts.filter((p) => p.functionCall);
 
@@ -547,7 +661,9 @@ OPERATIONAL RULES (PILARK DIGITAL / VIRTUAL OFFICE 24/7):
       approvalsCreated,
     };
   } catch (err) {
-    const message = err instanceof Error ? err.message : String(err);
+    const isQuotaOrDemand = err instanceof GeminiTransientError && err.isQuotaOrDemand;
+    const rawMsg = err instanceof Error ? err.message : String(err);
+    const message = rawMsg.replace(/https?:\/\/\S+/g, "").replace(/\s+/g, " ").trim();
     if (taskId) {
       await adminDb
         .from("ai_office_tasks")
@@ -562,14 +678,22 @@ OPERATIONAL RULES (PILARK DIGITAL / VIRTUAL OFFICE 24/7):
     }
     await adminDb
       .from("ai_office_agents")
-      .update({ status: "error", last_activity_summary: `Error: ${message.slice(0, 160)}`, updated_at: new Date().toISOString() })
+      .update({
+        status: isQuotaOrDemand ? "active" : "error",
+        last_activity_summary: isQuotaOrDemand
+          ? "Standby 24/7 (mode hemat kuota Gemini Free Tier — siap otomatis saat kuota tersedia)."
+          : `Kendala eksekusi: ${message.slice(0, 150)}`,
+        updated_at: new Date().toISOString(),
+      })
       .eq("agent_key", agent.agent_key);
     await logActivity(adminDb, {
       agent_key: agent.agent_key,
       task_id: taskId,
-      event_type: "error",
-      severity: "critical",
-      title: `${agent.display_name} encountered an execution error`,
+      event_type: isQuotaOrDemand ? "quota_wait" : "error",
+      severity: isQuotaOrDemand ? "warning" : "critical",
+      title: isQuotaOrDemand
+        ? `${agent.display_name} menunggu reset/slot Gemini Free Tier`
+        : `${agent.display_name} encountered an execution error`,
       detail: message,
     });
     return {
@@ -577,7 +701,9 @@ OPERATIONAL RULES (PILARK DIGITAL / VIRTUAL OFFICE 24/7):
       taskId,
       agentKey: agent.agent_key,
       agentName: agent.display_name,
-      answer: `Maaf, terjadi kendala saat ${agent.display_name} menjalankan tugas: ${message}`,
+      answer: isQuotaOrDemand
+        ? message
+        : `Maaf, terjadi kendala saat ${agent.display_name} menjalankan tugas: ${message}`,
       toolTrace,
       approvalsCreated,
       error: message,
