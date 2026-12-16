@@ -1292,6 +1292,253 @@
     }
   }
 
+  const SOCIAL_VIDEOS = [
+    {
+      id: "vid01",
+      title: "Turap Baja di Pantai Cepat Keropos? Solusi FRP Sheet Piling Anti Karat!",
+      meta: "MP4 1080×1920 · Voiceover Indonesia + Visual 3D · KONTEN BARU",
+      file: "assets/social/videos/video-01-frp-sheet-piling.mp4",
+      poster: "assets/social/scenes/sheet-piling-3d.jpg",
+      igCaption: "Kenapa dinding turap baja di area pantai dan sungai sering cepat keropos & bocor? 🌊🚧\n\nZona splash air laut mempercepat korosi baja secara drastis. Kenalan dengan FRP Sheet Piling dari PILARK Composites:\n✅ 100% Anti karat (tahan air laut, tanah asam & sinar UV)\n✅ Jauh lebih ringan dari baja/beton → mudah dipasang di area rawa, kanal & pantai\n✅ Profil interlocking presisi & umur pakai jangka panjang\n\nButuh data teknis & spesifikasi proyek tanggul/seawall? Klik link di bio (pilarkomposit.com/links.html) atau email support@pilarkomposit.com! 👇\n\n#FRPSheetPiling #SheetPile #TanggulPantai #TeknikSipil #SumberDayaAir #InfrastrukturMaritim #GFRP #PILARK #PILARKComposites",
+      ttCaption: "Turap baja di pantai cepat keropos kena air laut? 🌊 Kenalan sama FRP Sheet Piling PILARK—anti karat, ringan, dan profil interlock presisi! Cocok untuk pantai/sungai mana di kotamu? 👇 #frpsheetpiling #sheetpile #tekniksipil #infrastruktur #pilark",
+    },
+    {
+      id: "vid02",
+      title: "Bahaya Cable Tray Besi di Pabrik Korosif! Kenapa Harus O-LINE FRP?",
+      meta: "MP4 1080×1920 · Voiceover Indonesia + Visual 3D · KONTEN BARU",
+      file: "assets/social/videos/video-02-frp-cable-tray.mp4",
+      poster: "assets/social/scenes/cable-tray-3d.jpg",
+      igCaption: "Di pabrik kimia, power plant, dan area lembap, cable tray besi bukan cuma cepat karatan—tapi juga konduktif! ⚡🏭\n\nUpgrade sistem manajemen kabel proyek Anda ke O-LINE FRP Cable Tray & Cable Ladder dari PILARK Composites:\n🔹 Non-konduktif (lebih aman untuk area kelistrikan tegangan tinggi)\n🔹 Tahan korosi uap kimia, garam & kelembapan tinggi\n🔹 Ringan dipasang di ketinggian, Fire Retardant & minim perawatan\n\nCek tabel beban & aksesoris lengkap di Katalog Produk 2026 (link di bio: pilarkomposit.com/links.html)! 👇\n\n#FRPCableTray #CableLadder #OLINE #TeknikElektro #MEP #PowerPlant #PabrikKimia #K3Listrik #PILARK",
+      ttCaption: "Di pabrik kimia & power plant, cable tray besi gampang karatan dan nyetrum! ⚡ Ini alasan proyek modern pakai O-LINE FRP Cable Tray dari PILARK! Anak MEP & Elektro wajib tau 👇 #cabletray #teknikelektro #pabrik #engineering #pilark",
+    },
+    {
+      id: "vid03",
+      title: "Official Intro — Kenalan dengan PILARK Composites Indonesia!",
+      meta: "MP4 1080×1920 · Video Pembuka Pinned IG Reels & TikTok",
+      file: "assets/social/videos/video-03-pilark-intro-reels.mp4",
+      poster: "assets/hero-thumbnail.jpg",
+      igCaption: "Selamat datang di akun resmi PILARK Composites (PT Panca Integra Laguna Reksa) 🇮🇩✨\n\nKetika baja dan beton mencapai batasnya di lingkungan korosif, kami menghadirkan satu ekosistem material komposit GFRP/FRP bersertifikasi TKDN, ISO 9001, ISO 14001, SMK3 & Ecolabel:\n🔹 HI-GRID — FRP Grating & Tutup Manhole Anti-Curi\n🔹 O-LINE — GFRP Rebar, Cable Tray, Sheet Piling, Handrail & Drainage\n🔹 O-MAX & GRP Pipe — IPAL Komunal R1–R4 & GRP Jacking Pipe Trenchless\n\nFollow @pilarkomposit untuk edukasi 3D engineering & download Katalog 2026 di link bio (pilarkomposit.com/links.html)! 👇\n\n#PILARKComposites #PILARK #GFRP #FRP #MaterialKomposit #InfrastrukturIndonesia #TeknikSipil #EngineeringIndonesia #TKDN",
+      ttCaption: "Kenalan dengan PILARK Composites! 🇮🇩 Dari Pipa GRP pasang tanpa bongkar jalan, GFRP Rebar 76% lebih ringan dari besi, sampai IPAL Komunal O-MAX! Follow untuk edukasi 3D engineering tiap minggu 👇 #pilark #pilarkomposit #tekniksipil #engineering #komposit",
+    },
+  ];
+
+  const SOCIAL_CAROUSELS = {
+    deck1: {
+      title: "Carousel 1 (Pinned Kiri) — Kenalan dengan PILARK Composites",
+      sub: "6 Slide PNG (1080×1350) · Cocok di-pin di posisi paling kiri Grid Instagram @pilarkomposit",
+      dir: "assets/social/carousels/deck-01-about-pilark",
+      caption: "Selamat datang di PILARK Composites (PT Panca Integra Laguna Reksa) 🇮🇩\n\nGeser untuk mengenal 3 lini ekosistem komposit kami (HI-GRID, O-LINE, O-MAX + GRP Jacking Pipe), 4 layanan total dari konsultasi hingga supervisi, serta standar sertifikasi TKDN & ISO 9001 yang telah dipercaya 20 sektor industri di Indonesia.\n\n📘 Download Katalog Produk 2026 (49 halaman) lewat link di bio: pilarkomposit.com/links.html\n📩 Konsultasi proyek: support@pilarkomposit.com\n\n#PILARKComposites #GFRP #FRP #MaterialKomposit #InfrastrukturIndonesia #TKDN #ISO9001 #TeknikSipil",
+    },
+    deck2: {
+      title: "Carousel 2 (Pinned Kanan) — Kenapa Proyek Beralih ke GFRP?",
+      sub: "6 Slide PNG (1080×1350) · Perbandingan data nyata Baja/Beton vs Komposit GFRP",
+      dir: "assets/social/carousels/deck-02-why-gfrp",
+      caption: "Kenapa semakin banyak kontraktor, konsultan & pemilik proyek beralih dari baja dan beton konvensional ke GFRP? ⚡🏗️\n\nGeser sampai slide 4 untuk melihat data nyatanya:\n✅ GFRP Rebar 76% lebih ringan dari besi ulir & anti karat\n✅ Pipa GRP 82% lebih ringan dari beton RCP\n✅ GRP Jacking Pipe teruji menahan gaya dorong hingga 306 ton\n\nSave postingan ini untuk referensi presentasi & tender proyek Anda! Katalog lengkap 2026 ada di link bio (pilarkomposit.com/links.html).\n\n#WhyGFRP #GFRPRebar #GRPJackingPipe #MaterialKomposit #TeknikSipil #KonstruksiModern #PILARK",
+    },
+    deck3: {
+      title: "Carousel 3 — Cara Kerja IPAL Komunal O-MAX Gedung Bertingkat",
+      sub: "6 Slide PNG (1080×1350) · Edukasi 4 Kompartemen Biofilter R1–R4 dengan ilustrasi 3D cutaway",
+      dir: "assets/social/carousels/deck-03-ipal-omax",
+      caption: "Pernah penasaran bagaimana air limbah dari ratusan toilet & wastafel di hotel, rumah sakit, dan gedung perkantoran diolah sebelum dibuang? 🏢💧\n\nGeser untuk melihat 4 kompartemen terintegrasi O-MAX FRP IPAL Komunal dari PILARK Composites:\n🔹 R1 — Pengendapan Awal\n🔹 R2 — Anaerobic Biofilter\n🔹 R3 — Aerobic Biofilter (Aerasi & Nitrifikasi)\n🔹 R4 — Pengendapan Akhir, Anoksik & Resirkulasi\n\nButuh desain kapasitas IPAL untuk proyek gedung Anda? Hubungi support@pilarkomposit.com atau klik link di bio!\n\n#IPALKomunal #OMAX #PengolahanAirLimbah #TeknikLingkungan #MEP #ArsitekturIndonesia #PILARK",
+    },
+    deck4: {
+      title: "Carousel 4 (Produk Baru) — FRP Sheet Piling vs Turap Baja",
+      sub: "6 Slide PNG (1080×1350) · Solusi dinding penahan pantai, sungai & rawa anti korosi air laut",
+      dir: "assets/social/carousels/deck-04-sheet-piling",
+      caption: "Turap baja di area pantai, muara sungai, dan dermaga sering keropos karena zona splash air laut? 🌊🚧\n\nGeser untuk melihat perbandingan head-to-head Steel Sheet Pile vs FRP Sheet Piling PILARK:\n✅ 100% tahan korosi air laut, tanah asam & sinar UV\n✅ Ringan & mudah dimobilisasi ke area sempit/rawa\n✅ Profil interlocking pultrusion presisi & minim perawatan\n\nKetik \"SHEET PILE\" di komentar atau klik link bio (pilarkomposit.com/links.html) untuk spesifikasi teknisnya!\n\n#FRPSheetPiling #SheetPile #InfrastrukturPantai #NormalisasiSungai #TeknikSipil #PILARKComposites",
+    },
+  };
+
+  const SOCIAL_STORIES = [
+    { label: "01 · About", path: "assets/social/stories/story-01-about.png" },
+    { label: "02 · Produk", path: "assets/social/stories/story-02-produk.png" },
+    { label: "03 · Sertifikasi", path: "assets/social/stories/story-03-sertifikasi.png" },
+    { label: "04 · Edukasi 3D", path: "assets/social/stories/story-04-edukasi3d.png" },
+    { label: "05 · Proyek", path: "assets/social/stories/story-05-proyek.png" },
+    { label: "06 · Katalog", path: "assets/social/stories/story-06-katalog.png" },
+  ];
+
+  let activeCarouselKey = "deck1";
+  const gmImgCache = {};
+
+  function loadImgForCanvas(src) {
+    return new Promise((resolve) => {
+      if (gmImgCache[src] && gmImgCache[src].complete && gmImgCache[src].naturalWidth) {
+        return resolve(gmImgCache[src]);
+      }
+      const img = new Image();
+      img.crossOrigin = "anonymous";
+      img.onload = () => {
+        gmImgCache[src] = img;
+        resolve(img);
+      };
+      img.onerror = () => resolve(null);
+      img.src = src;
+    });
+  }
+
+  function wrapCanvasText(ctx, text, x, y, maxWidth, lineHeight, maxLines) {
+    const words = String(text || "").trim().split(/\s+/).filter(Boolean);
+    const lines = [];
+    let cur = "";
+    for (const w of words) {
+      const test = cur ? cur + " " + w : w;
+      if (ctx.measureText(test).width > maxWidth && cur) {
+        lines.push(cur);
+        cur = w;
+        if (lines.length >= maxLines) break;
+      } else {
+        cur = test;
+      }
+    }
+    if (cur && lines.length < maxLines) lines.push(cur);
+    lines.forEach((ln, idx) => ctx.fillText(ln, x, y + idx * lineHeight));
+    return y + lines.length * lineHeight;
+  }
+
+  async function renderGraphicMaker() {
+    const canvas = $("voGraphicCanvas");
+    if (!canvas) return;
+    const fmt = $("voGmFormat")?.value || "feed";
+    const theme = $("voGmTheme")?.value || "dark";
+    const imgSrc = $("voGmImage")?.value || "assets/social/scenes/sheet-piling-3d.jpg";
+    const badge = $("voGmBadge")?.value || "PILARK COMPOSITES";
+    const title = $("voGmTitle")?.value || "Solusi GFRP Anti Karat";
+    const sub = $("voGmSub")?.value || "";
+    const cta = $("voGmCta")?.value || "pilarkomposit.com/links.html";
+
+    const W = 1080;
+    const H = fmt === "story" ? 1920 : 1350;
+    canvas.width = W;
+    canvas.height = H;
+    const ctx = canvas.getContext("2d");
+    const dark = theme === "dark";
+
+    const grad = ctx.createLinearGradient(0, 0, W, H);
+    if (dark) {
+      grad.addColorStop(0, "#06131c");
+      grad.addColorStop(0.55, "#0a293c");
+      grad.addColorStop(1, "#046ba6");
+    } else {
+      grad.addColorStop(0, "#f8fdff");
+      grad.addColorStop(1, "#e2f4fd");
+    }
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, W, H);
+
+    // Top bar accent
+    const barG = ctx.createLinearGradient(0, 0, W, 0);
+    barG.addColorStop(0, "#071017");
+    barG.addColorStop(0.5, "#08a6e8");
+    barG.addColorStop(1, "#73d7ff");
+    ctx.fillStyle = barG;
+    ctx.fillRect(0, 0, W, 12);
+
+    const padX = 70;
+    const topY = fmt === "story" ? 110 : 72;
+
+    // PILARK Brand Header
+    const logoImg = await loadImgForCanvas(dark ? "assets/pilark-logo-footer.svg" : "assets/pilark-logo.svg");
+    if (logoImg && logoImg.naturalWidth) {
+      const lh = 56;
+      const lw = (logoImg.naturalWidth / logoImg.naturalHeight) * lh;
+      ctx.drawImage(logoImg, padX, topY, Math.min(lw, 310), lh);
+    } else {
+      ctx.fillStyle = dark ? "#ffffff" : "#071017";
+      ctx.font = "800 38px 'Space Grotesk', Inter, sans-serif";
+      ctx.fillText("PILARK COMPOSITES", padX, topY + 42);
+    }
+
+    // Badge pill
+    ctx.font = "800 22px Inter, sans-serif";
+    const bTxt = badge.toUpperCase();
+    const bW = Math.min(520, ctx.measureText(bTxt).width + 44);
+    ctx.fillStyle = dark ? "rgba(255,255,255,0.12)" : "#071017";
+    ctx.beginPath();
+    ctx.roundRect(W - padX - bW, topY + 4, bW, 48, 24);
+    ctx.fill();
+    ctx.fillStyle = "#73d7ff";
+    ctx.fillText(bTxt, W - padX - bW + 22, topY + 36);
+
+    // Visual Photo Frame
+    const imgY = topY + (fmt === "story" ? 130 : 104);
+    const imgH = fmt === "story" ? 680 : 500;
+    const imgW = W - padX * 2;
+    const photo = await loadImgForCanvas(imgSrc);
+    ctx.save();
+    ctx.beginPath();
+    ctx.roundRect(padX, imgY, imgW, imgH, 34);
+    ctx.clip();
+    ctx.fillStyle = "#eaf7fd";
+    ctx.fillRect(padX, imgY, imgW, imgH);
+    if (photo && photo.naturalWidth) {
+      const scale = Math.max(imgW / photo.naturalWidth, imgH / photo.naturalHeight);
+      const dw = photo.naturalWidth * scale;
+      const dh = photo.naturalHeight * scale;
+      ctx.drawImage(photo, padX + (imgW - dw) / 2, imgY + (imgH - dh) / 2, dw, dh);
+    }
+    ctx.restore();
+    ctx.strokeStyle = dark ? "rgba(115,215,255,0.4)" : "#cce4f0";
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.roundRect(padX, imgY, imgW, imgH, 34);
+    ctx.stroke();
+
+    // Headline & Subtitle
+    const textStartY = imgY + imgH + (fmt === "story" ? 105 : 88);
+    ctx.fillStyle = dark ? "#ffffff" : "#071017";
+    ctx.font = "700 66px 'Space Grotesk', Inter, sans-serif";
+    const afterTitleY = wrapCanvasText(ctx, title, padX, textStartY, imgW, 76, 3);
+
+    ctx.fillStyle = dark ? "#cde9f7" : "#445c69";
+    ctx.font = "500 30px Inter, sans-serif";
+    wrapCanvasText(ctx, sub, padX, afterTitleY + 26, imgW, 44, 4);
+
+    // Bottom CTA Pill
+    const ctaY = H - (fmt === "story" ? 190 : 145);
+    ctx.fillStyle = dark ? "#ffffff" : "#071620";
+    ctx.beginPath();
+    ctx.roundRect(padX, ctaY, imgW, 82, 41);
+    ctx.fill();
+    ctx.fillStyle = dark ? "#071017" : "#ffffff";
+    ctx.font = "700 28px 'Space Grotesk', Inter, sans-serif";
+    ctx.textAlign = "center";
+    ctx.fillText(cta, W / 2, ctaY + 51);
+    ctx.textAlign = "left";
+
+    // Footer Handles
+    ctx.fillStyle = dark ? "#9ad8f3" : "#047bc2";
+    ctx.font = "700 21px Inter, sans-serif";
+    ctx.textAlign = "center";
+    ctx.fillText("@pilarkomposit · @pilark.composites · @PilarKomposit · support@pilarkomposit.com", W / 2, H - 36);
+    ctx.textAlign = "left";
+  }
+
+  function renderCarouselDeck(key) {
+    activeCarouselKey = key;
+    const deck = SOCIAL_CAROUSELS[key] || SOCIAL_CAROUSELS.deck1;
+    document.querySelectorAll("[data-vo-carousel]").forEach((b) => b.classList.toggle("active", b.dataset.voCarousel === key));
+    const metaHost = $("voSocialCarouselMeta");
+    if (metaHost) {
+      metaHost.innerHTML = `<div><b>${esc(deck.title)}</b><small>${esc(deck.sub)}</small></div>
+        <button type="button" class="vo-social-copy-btn" id="voCopyCarouselCaptionBtn">📋 Copy Caption Carousel</button>`;
+      $("voCopyCarouselCaptionBtn")?.addEventListener("click", () => copySocialText(deck.caption, `Caption ${deck.title}`));
+    }
+    const gridHost = $("voSocialCarouselGrid");
+    if (gridHost) {
+      gridHost.innerHTML = [1, 2, 3, 4, 5, 6]
+        .map((n) => {
+          const p = `${deck.dir}/slide-0${n}.png`;
+          return `<article class="vo-slide-card">
+            <a href="${esc(p)}" target="_blank" rel="noopener"><img src="${esc(p)}" alt="Slide ${n}" loading="lazy"></a>
+            <span>Slide ${n} / 6</span>
+            <a class="vo-social-copy-btn" style="justify-content:center" href="${esc(p)}" download>⬇ PNG</a>
+          </article>`;
+        })
+        .join("");
+    }
+  }
+
   function renderSocialStudio() {
     const chHost = $("voSocialChannels");
     if (chHost) {
@@ -1317,6 +1564,57 @@
         });
       });
     }
+
+    const vHost = $("voSocialVideos");
+    if (vHost && !vHost.dataset.rendered) {
+      vHost.dataset.rendered = "1";
+      vHost.innerHTML = SOCIAL_VIDEOS.map(
+        (v) => `<article class="vo-video-card">
+          <div class="vo-video-player-wrap">
+            <video controls playsinline preload="metadata" poster="${esc(v.poster)}">
+              <source src="${esc(v.file)}" type="video/mp4">
+            </video>
+          </div>
+          <div class="vo-video-body">
+            <h4>${esc(v.title)}</h4>
+            <small>${esc(v.meta)}</small>
+            <div class="vo-video-actions">
+              <a class="vo-btn-glow" style="padding:7px 12px;font-size:.74rem;text-decoration:none" href="${esc(v.file)}" download>⬇ Download MP4</a>
+              <button type="button" class="vo-social-copy-btn" data-vid-copy-ig="${esc(v.id)}">📋 Caption IG</button>
+              <button type="button" class="vo-social-copy-btn" data-vid-copy-tt="${esc(v.id)}">📋 Caption TikTok</button>
+            </div>
+          </div>
+        </article>`
+      ).join("");
+      vHost.querySelectorAll("[data-vid-copy-ig]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          const v = SOCIAL_VIDEOS.find((x) => x.id === btn.dataset.vidCopyIg);
+          if (v) copySocialText(v.igCaption, `Caption IG Reels (${v.id.toUpperCase()})`);
+        });
+      });
+      vHost.querySelectorAll("[data-vid-copy-tt]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          const v = SOCIAL_VIDEOS.find((x) => x.id === btn.dataset.vidCopyTt);
+          if (v) copySocialText(v.ttCaption, `Caption TikTok (${v.id.toUpperCase()})`);
+        });
+      });
+    }
+
+    renderCarouselDeck(activeCarouselKey);
+
+    const stHost = $("voSocialStories");
+    if (stHost && !stHost.dataset.rendered) {
+      stHost.dataset.rendered = "1";
+      stHost.innerHTML = SOCIAL_STORIES.map(
+        (s) => `<article class="vo-story-card">
+          <a href="${esc(s.path)}" target="_blank" rel="noopener"><img src="${esc(s.path)}" alt="${esc(s.label)}" loading="lazy"></a>
+          <b>${esc(s.label)}</b>
+          <a class="vo-social-copy-btn" style="justify-content:center" href="${esc(s.path)}" download>⬇ Story PNG</a>
+        </article>`
+      ).join("");
+    }
+
+    renderGraphicMaker();
 
     const progress = loadSocialProgress();
     const totalTasks = SOCIAL_QUEUE.length * 3;
@@ -1415,6 +1713,26 @@
   function bindEvents() {
     document.querySelectorAll("[data-vo-tab]").forEach((btn) => {
       btn.addEventListener("click", () => showTab(btn.dataset.voTab));
+    });
+    document.querySelectorAll("[data-vo-carousel]").forEach((btn) => {
+      btn.addEventListener("click", () => renderCarouselDeck(btn.dataset.voCarousel));
+    });
+    ["voGmFormat", "voGmTheme", "voGmImage", "voGmBadge", "voGmTitle", "voGmSub", "voGmCta"].forEach((id) => {
+      $(id)?.addEventListener("input", () => renderGraphicMaker());
+      $(id)?.addEventListener("change", () => renderGraphicMaker());
+    });
+    $("voGraphicForm")?.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      await renderGraphicMaker();
+      const canvas = $("voGraphicCanvas");
+      if (!canvas) return;
+      const slug = ($("voGmTitle")?.value || "pilark-post").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "").slice(0, 36) || "pilark-post";
+      const fmt = $("voGmFormat")?.value || "feed";
+      const link = document.createElement("a");
+      link.download = `pilark-${fmt}-${slug}.png`;
+      link.href = canvas.toDataURL("image/png");
+      link.click();
+      setStatus(`Grafis ${link.download} berhasil di-download!`, "success");
     });
     document.querySelectorAll("[data-vo-social-week]").forEach((btn) => {
       btn.addEventListener("click", () => {
