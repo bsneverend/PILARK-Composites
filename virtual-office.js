@@ -16,6 +16,161 @@
     }
   };
 
+  function stripMarkdown(raw) {
+    return String(raw ?? "")
+      .replace(/```[\s\S]*?```/g, " ")
+      .replace(/^#{1,6}\s*/gm, "")
+      .replace(/^[-*_]{3,}\s*$/gm, " ")
+      .replace(/^\s*[*+-]\s+/gm, "• ")
+      .replace(/\*\*(.*?)\*\*/g, "$1")
+      .replace(/__(.*?)__/g, "$1")
+      .replace(/\*([^*\n]+)\*/g, "$1")
+      .replace(/`([^`]+)`/g, "$1")
+      .replace(/\|/g, " · ")
+      .replace(/\s+/g, " ")
+      .trim();
+  }
+
+  function formatInline(raw) {
+    let s = esc(raw);
+    s = s.replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>");
+    s = s.replace(/__(.+?)__/g, "<strong>$1</strong>");
+    s = s.replace(/(^|[^*])\*([^*\n]+)\*/g, "$1<em>$2</em>");
+    s = s.replace(/`([^`]+)`/g, '<code class="vo-md-code">$1</code>');
+    return s;
+  }
+
+  function renderRichReport(markdown) {
+    const lines = String(markdown ?? "").replace(/\r\n/g, "\n").split("\n");
+    const out = [];
+    let i = 0;
+
+    while (i < lines.length) {
+      const line = lines[i].trim();
+      if (!line) {
+        i++;
+        continue;
+      }
+
+      // Horizontal divider
+      if (/^[-*_]{3,}$/.test(line)) {
+        out.push('<hr class="vo-md-hr">');
+        i++;
+        continue;
+      }
+
+      // Heading (# / ## / ###)
+      const hMatch = line.match(/^(#{1,6})\s+(.+)$/);
+      if (hMatch) {
+        const cleanTitle = hMatch[2].replace(/^\*\*(.+)\*\*$/, "$1").trim();
+        out.push(`<h4 class="vo-md-h">${formatInline(cleanTitle)}</h4>`);
+        i++;
+        continue;
+      }
+
+      // Markdown Pipe Table
+      if (line.includes("|") && i + 1 < lines.length && /^\s*\|?[\s:-]+\|[\s|:-]*$/.test(lines[i + 1])) {
+        const parseCells = (row) =>
+          row
+            .replace(/^\|/, "")
+            .replace(/\|$/, "")
+            .split("|")
+            .map((c) => c.trim());
+        const headers = parseCells(line);
+        i += 2;
+        const rows = [];
+        while (i < lines.length && lines[i].trim().includes("|")) {
+          rows.push(parseCells(lines[i].trim()));
+          i++;
+        }
+        out.push(
+          `<div class="accounting-table-wrap vo-md-table-wrap"><table class="accounting-table vo-md-table"><thead><tr>${headers
+            .map((h) => `<th>${formatInline(h)}</th>`)
+            .join("")}</tr></thead><tbody>${rows
+            .map((r) => `<tr>${r.map((c) => `<td>${formatInline(c)}</td>`).join("")}</tr>`)
+            .join("")}</tbody></table></div>`
+        );
+        continue;
+      }
+
+      // Bullet or Numbered List (intelligently renders "**Label:** Value" as premium Key-Value cards!)
+      if (/^([*+-]|\d+\.)\s+/.test(line)) {
+        const items = [];
+        while (i < lines.length && /^([*+-]|\d+\.)\s+/.test(lines[i].trim())) {
+          items.push(lines[i].trim().replace(/^([*+-]|\d+\.)\s+/, ""));
+          i++;
+        }
+        const kvPairs = items.map((item) => {
+          const kv = item.match(/^\*\*(.+?):?\*\*\s*:?\s+(.+)$/) || item.match(/^([^:]{2,34}):\s+(.+)$/);
+          return kv ? { label: kv[1].replace(/:$/, "").trim(), value: kv[2].trim() } : null;
+        });
+        const allKv = kvPairs.every(Boolean);
+        if (allKv && kvPairs.length >= 1) {
+          out.push(
+            `<div class="vo-kv-list">${kvPairs
+              .map(
+                (p) =>
+                  `<div class="vo-kv-row"><span class="vo-kv-label">${formatInline(p.label)}</span><span class="vo-kv-val">${formatInline(p.value)}</span></div>`
+              )
+              .join("")}</div>`
+          );
+        } else {
+          out.push(
+            `<ul class="vo-md-list">${items.map((it) => `<li>${formatInline(it)}</li>`).join("")}</ul>`
+          );
+        }
+        continue;
+      }
+
+      // Standalone bold section label line (e.g. **1. Sales & Pipeline**)
+      const boldLine = line.match(/^\*\*(.+?)\*\*:?$/);
+      if (boldLine && boldLine[1].length < 80) {
+        out.push(`<h4 class="vo-md-h">${formatInline(boldLine[1])}</h4>`);
+        i++;
+        continue;
+      }
+
+      // Normal paragraph
+      const para = [line];
+      i++;
+      while (
+        i < lines.length &&
+        lines[i].trim() &&
+        !/^(#{1,6}\s|[-*_]{3,}$|[*+-]\s|\d+\.\s)/.test(lines[i].trim()) &&
+        !(lines[i].includes("|") && i + 1 < lines.length && /^\s*\|?[\s:-]+\|/.test(lines[i + 1]))
+      ) {
+        para.push(lines[i].trim());
+        i++;
+      }
+      out.push(`<p class="vo-md-p">${formatInline(para.join(" "))}</p>`);
+    }
+
+    return out.join("");
+  }
+
+  function renderKpiSnapshotStrip(snapshot) {
+    if (!snapshot || typeof snapshot !== "object") return "";
+    const entries = Object.entries(snapshot).filter(([, v]) => v !== null && v !== undefined && typeof v !== "object");
+    if (!entries.length) return "";
+    const prettyKey = (k) =>
+      String(k)
+        .replace(/_/g, " ")
+        .replace(/\bidr\b/gi, "")
+        .replace(/\b\w/g, (c) => c.toUpperCase())
+        .trim();
+    const prettyVal = (k, v) => {
+      if (typeof v === "number" && (/idr|value|pipeline|cash|revenue|profit|budget|amount|ar|ap/i.test(k) || v >= 1000000)) {
+        return money(v);
+      }
+      return String(v);
+    };
+    return `<div class="vo-snap-grid">${entries
+      .slice(0, 6)
+      .map(([k, v]) => `<div class="vo-snap-item"><span>${esc(prettyKey(k))}</span><b>${esc(prettyVal(k, v))}</b></div>`)
+      .join("")}</div>`;
+  }
+
+
   // Fallback blueprint used ONLY when the SQL migration has not yet been applied
   const FALLBACK_AGENTS = [
     { agent_key: "coo", display_name: "ARIA — Chief of Staff", role_title: "Executive COO Orchestrator", department: "Executive Suite", desk_zone: "executive", avatar_code: "COO", accent_color: "#08a6e8", status: "active", autonomy_mode: "hybrid", is_enabled: true, heartbeat_minutes: 60, last_activity_summary: "Siap mengoordinasikan 6 departemen AI 24/7 & menyusun Executive Briefing.", allowed_tools: ["office_delegate_task", "office_publish_briefing", "crm_get_pipeline_summary", "finance_get_odoo_director_snapshot", "inventory_get_stock_status"] },
@@ -69,6 +224,7 @@
     activeTab: "floor",
     selectedAgent: "coo",
     approvalFilter: "pending",
+    taskFilter: "all",
     policyModuleFilter: "all",
     sendingCommand: false,
     summary: { open_chats: 0, pending_approvals: 0, active_tasks: 0, completed_24h: 0 },
@@ -210,7 +366,7 @@
             </div>
             <span class="vo-status-chip ${esc(statusClass)}"><i></i>${esc(statusLabel)}</span>
           </div>
-          <div class="vo-desk-summary">${esc(a.last_activity_summary || "Standby 24/7 — siap menerima perintah & patroli otomatis.")}</div>
+          <div class="vo-desk-summary">${esc(stripMarkdown(a.last_activity_summary) || "Standby 24/7 — siap menerima perintah & patroli otomatis.")}</div>
           <div class="vo-desk-tools">${tools.map((t) => `<span class="vo-tool-pill">${esc(t)}</span>`).join("")}</div>
           <div class="vo-desk-footer">
             <select class="vo-mode-select" data-agent-mode="${esc(a.agent_key)}" ${!state.canManage || !state.backendReady ? "disabled" : ""} aria-label="Autonomy mode for ${esc(a.display_name)}">
@@ -262,28 +418,207 @@
       });
     });
 
-    // Latest briefing preview on Floor
+    // Latest briefing preview on Floor (premium executive card, zero raw asterisks)
     const latestHost = $("voFloorLatestBriefing");
     if (latestHost) {
       const b = state.briefings[0];
       if (!b) {
         latestHost.innerHTML = `<div class="accounting-empty">Belum ada Executive Briefing. Klik <b>⚡ Run Executive Briefing</b> di atas agar ARIA (COO AI) menyusun laporan lintas departemen sekarang.</div>`;
       } else {
-        latestHost.innerHTML = `
-          <div style="display:grid;gap:10px">
-            <div style="display:flex;justify-content:space-between;gap:10px;align-items:center">
-              <b>${esc(b.headline)}</b>
-              <small style="color:var(--muted);font-weight:700">${esc(fmtTime(b.created_at))}</small>
-            </div>
-            <div class="vo-briefing-body">${esc(String(b.summary_markdown || "").slice(0, 700))}${String(b.summary_markdown || "").length > 700 ? "…" : ""}</div>
-            ${Array.isArray(b.action_items) && b.action_items.length ? `<div class="vo-briefing-actions"><b>Top Director Actions</b><ul>${b.action_items.slice(0, 4).map((x) => `<li>${esc(x)}</li>`).join("")}</ul></div>` : ""}
-          </div>`;
+        latestHost.innerHTML = renderBriefingHtml(b, true);
+        wireBriefingInteractiveButtons(latestHost);
       }
     }
 
     // Live activity feed preview on Floor
     const feedHost = $("voFloorLiveFeed");
     if (feedHost) renderActivityFeedInto(feedHost, state.logs.slice(0, 12));
+  }
+
+  function renderBriefingHtml(b, compact = false) {
+    const actions = Array.isArray(b.action_items) ? b.action_items : [];
+    const kpiHtml = renderKpiSnapshotStrip(b.kpi_snapshot);
+    const bodyHtml = renderRichReport(b.summary_markdown || "");
+    return `
+      <div class="vo-exec-briefing">
+        <div class="vo-exec-head">
+          <div>
+            <span class="vo-tool-pill">${esc(String(b.briefing_type || "on_demand").toUpperCase())} · ${esc(b.period_label || fmtTime(b.created_at))}</span>
+            <h3 class="vo-exec-headline">${esc(stripMarkdown(b.headline))}</h3>
+          </div>
+          <small class="vo-exec-time">${esc(fmtTime(b.created_at))}</small>
+        </div>
+        ${kpiHtml}
+        <div class="vo-md-doc ${compact ? "is-compact" : ""}">${bodyHtml}</div>
+        ${compact ? `<button type="button" class="vo-mini-btn vo-expand-briefing-btn" data-open-briefing="${esc(b.id)}">📄 Baca Laporan Lengkap ↗</button>` : ""}
+        ${
+          actions.length
+            ? `<div class="vo-action-checklist">
+                <div class="vo-action-check-head"><b>Prioritas Tindak Lanjut Direktur</b><span>${actions.length} Aksi</span></div>
+                <div class="vo-action-rows">
+                  ${actions
+                    .map(
+                      (item, idx) => `
+                    <div class="vo-action-row">
+                      <span class="vo-priority-pill p${Math.min(idx + 1, 4)}">P${idx + 1}</span>
+                      <span class="vo-action-text">${formatInline(stripMarkdown(item))}</span>
+                      <button type="button" class="vo-delegate-btn" data-delegate-action="${esc(stripMarkdown(item))}">Delegasikan →</button>
+                    </div>`
+                    )
+                    .join("")}
+                </div>
+              </div>`
+            : ""
+        }
+      </div>`;
+  }
+
+  function wireBriefingInteractiveButtons(root) {
+    if (!root) return;
+    root.querySelectorAll("[data-open-briefing]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const b = state.briefings.find((x) => String(x.id) === btn.dataset.openBriefing);
+        if (!b) return;
+        openReportModal({
+          eyebrow: `EXECUTIVE BRIEFING · ${String(b.briefing_type || "").toUpperCase()}`,
+          title: stripMarkdown(b.headline),
+          subtitle: `${b.period_label || ""} · ${fmtTime(b.created_at)}`,
+          html: `${renderKpiSnapshotStrip(b.kpi_snapshot)}<div class="vo-md-doc">${renderRichReport(b.summary_markdown || "")}</div>`,
+        });
+      });
+    });
+    root.querySelectorAll("[data-delegate-action]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const text = btn.dataset.delegateAction || "";
+        state.selectedAgent = "coo";
+        showTab("command");
+        renderCommandRail();
+        loadThreadMessages();
+        const input = $("voCommandInput");
+        if (input) {
+          input.value = "Eksekusi dan delegasikan tindak lanjut berikut ke departemen terkait: " + text;
+          input.focus();
+        }
+      });
+    });
+  }
+
+  function openReportModal({ eyebrow, title, subtitle, html }) {
+    const modal = $("voReportModal");
+    if (!modal) return;
+    if ($("voReportModalEyebrow")) $("voReportModalEyebrow").textContent = eyebrow || "EXECUTIVE REPORT";
+    if ($("voReportModalTitle")) $("voReportModalTitle").textContent = title || "Laporan Hasil Kerja AI";
+    if ($("voReportModalSubtitle")) $("voReportModalSubtitle").textContent = subtitle || "";
+    if ($("voReportModalBody")) $("voReportModalBody").innerHTML = html || "";
+    modal.hidden = false;
+  }
+
+  function closeReportModal() {
+    const modal = $("voReportModal");
+    if (modal) modal.hidden = true;
+  }
+
+  function renderTasksBoard() {
+    const host = $("voTasksBoard");
+    if (!host) return;
+    const tasks = state.tasks.filter((t) => state.taskFilter === "all" || t.status === state.taskFilter);
+    if (!tasks.length) {
+      host.innerHTML = `<div class="accounting-empty">Belum ada tugas pada filter ini. Kirim perintah di Command Center atau jalankan patroli 24/7.</div>`;
+      return;
+    }
+
+    const statusMeta = {
+      completed:         { label: "Selesai",           cls: "done",    icon: "✓" },
+      running:           { label: "Sedang Bekerja",    cls: "running", icon: "●" },
+      queued:            { label: "Antrean",           cls: "queued",  icon: "◷" },
+      awaiting_approval: { label: "Butuh Approval",    cls: "approval",icon: "🛡" },
+      failed:            { label: "Gagal",             cls: "failed",  icon: "✕" },
+      cancelled:         { label: "Dibatalkan",        cls: "queued",  icon: "–" },
+    };
+    const triggerLabels = {
+      heartbeat: "Patroli 24/7",
+      command: "Perintah Direktur",
+      chat_event: "Live Chat Reaktif",
+      whatsapp_event: "WhatsApp",
+      delegation: "Delegasi COO",
+      telegram: "Telegram",
+    };
+
+    const rowsHtml = tasks
+      .slice(0, 20)
+      .map((t) => {
+        const ag = state.agents.find((a) => a.agent_key === t.agent_key);
+        const st = statusMeta[t.status] || statusMeta.queued;
+        const cleanOutcome = stripMarkdown(t.result_summary || t.error_message || "Sedang memproses data CMS…");
+        const toolCount = Array.isArray(t.tool_calls) ? t.tool_calls.length : 0;
+        return `
+        <tr class="vo-task-tr" data-task-open="${esc(t.id)}">
+          <td>
+            <div class="vo-task-agent">
+              <span class="vo-task-dot" style="background:${esc(ag?.accent_color || "#08a6e8")}">${esc(ag?.avatar_code || String(t.agent_key || "AI").toUpperCase())}</span>
+              <div>
+                <b>${esc((ag?.display_name || t.agent_key || "AI").split("—")[0].trim())}</b>
+                <small>${esc(ag?.department || t.agent_key)}</small>
+              </div>
+            </div>
+          </td>
+          <td>
+            <b class="vo-task-title">${esc(stripMarkdown(t.title))}</b>
+            <div class="vo-task-tags">
+              <span class="vo-tool-pill">${esc(triggerLabels[t.trigger_source] || t.trigger_source || "Task")}</span>
+              ${toolCount ? `<span class="vo-tool-pill">${toolCount} CMS Tools</span>` : ""}
+            </div>
+          </td>
+          <td class="vo-task-outcome-cell"><p class="vo-task-outcome">${esc(cleanOutcome.slice(0, 175))}${cleanOutcome.length > 175 ? "…" : ""}</p></td>
+          <td><span class="vo-task-status ${st.cls}"><i>${st.icon}</i> ${st.label}</span></td>
+          <td class="vo-task-time-cell">
+            <small>${esc(fmtTime(t.completed_at || t.created_at))}</small>
+            <button type="button" class="vo-mini-btn" data-open-task-report="${esc(t.id)}">Laporan ↗</button>
+          </td>
+        </tr>`;
+      })
+      .join("");
+
+    host.innerHTML = `
+      <div class="accounting-table-wrap vo-task-table-wrap">
+        <table class="accounting-table vo-task-table">
+          <thead>
+            <tr>
+              <th>Karyawan AI</th>
+              <th>Tugas &amp; Sumber</th>
+              <th>Ringkasan Hasil Kerja</th>
+              <th>Status</th>
+              <th>Waktu &amp; Detail</th>
+            </tr>
+          </thead>
+          <tbody>${rowsHtml}</tbody>
+        </table>
+      </div>`;
+
+    host.querySelectorAll("[data-open-task-report]").forEach((btn) => {
+      btn.addEventListener("click", (e) => {
+        e.stopPropagation();
+        const t = state.tasks.find((x) => String(x.id) === btn.dataset.openTaskReport);
+        if (!t) return;
+        const ag = state.agents.find((a) => a.agent_key === t.agent_key);
+        const tools = Array.isArray(t.tool_calls) ? t.tool_calls : [];
+        const toolsHtml = tools.length
+          ? `<div class="vo-trace-bar" style="margin-bottom:14px">${tools
+              .map((tc) => {
+                const cls = tc.status === "queued_for_approval" ? "approval" : tc.status === "error" || tc.status === "blocked" ? "error" : "";
+                const icon = tc.status === "queued_for_approval" ? "🛡" : tc.status === "error" ? "✕" : "✓";
+                return `<span class="vo-trace-pill ${cls}">${icon} ${esc(tc.tool)}</span>`;
+              })
+              .join("")}</div>`
+          : "";
+        openReportModal({
+          eyebrow: `${(ag?.display_name || t.agent_key || "AI").toUpperCase()} · ${String(t.status || "").toUpperCase()}`,
+          title: stripMarkdown(t.title),
+          subtitle: `${triggerLabels[t.trigger_source] || t.trigger_source} · ${fmtTime(t.completed_at || t.created_at)}`,
+          html: `${toolsHtml}<div class="vo-md-doc">${renderRichReport(t.result_summary || t.error_message || "Belum ada hasil laporan.")}</div>`,
+        });
+      });
+    });
   }
 
   function renderActivityFeedInto(container, logs) {
@@ -379,7 +714,7 @@
             <span>${m.sender_role === "director" ? "Management / Director" : esc(current?.display_name || m.agent_key || "AI Agent")}</span>
             <span>${esc(fmtTime(m.created_at))}</span>
           </div>
-          <div>${esc(m.content)}</div>
+          <div class="${m.sender_role === "agent" ? "vo-md-doc vo-md-chat" : ""}">${m.sender_role === "agent" ? renderRichReport(m.content) : esc(m.content)}</div>
           ${traceHtml}
         </article>`;
       })
@@ -459,7 +794,7 @@
               <span>Every ${esc(s.interval_minutes)} min</span>
               <span>Last: ${esc(fmtTime(s.last_run_at))}</span>
             </div>
-            ${s.last_summary ? `<div style="font-size:.77rem;color:#3d5662;background:#f7fbfd;padding:9px 11px;border-radius:10px">${esc(s.last_summary)}</div>` : ""}
+            ${s.last_summary ? `<div style="font-size:.77rem;color:#3d5662;background:#f7fbfd;padding:9px 11px;border-radius:10px">${esc(stripMarkdown(s.last_summary))}</div>` : ""}
             <div class="vo-schedule-actions">
               <button type="button" class="vo-mini-btn" data-toggle-schedule="${esc(s.job_key)}" data-next-enabled="${!s.is_enabled}" ${!state.canManage ? "disabled" : ""}>${s.is_enabled ? "Pause Schedule" : "Enable 24/7"}</button>
               <button type="button" class="vo-mini-btn primary" data-run-job="${esc(s.job_key)}">▶ Run Now</button>
@@ -540,21 +875,9 @@
     if (bHost) {
       bHost.innerHTML =
         state.briefings
-          .map(
-            (b) => `
-        <article class="vo-briefing-card">
-          <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap">
-            <div>
-              <span class="vo-tool-pill">${esc(String(b.briefing_type || "on_demand").toUpperCase())} · ${esc(b.period_label || "")}</span>
-              <h3 style="margin-top:8px">${esc(b.headline)}</h3>
-            </div>
-            <small style="color:var(--muted);font-weight:700">${esc(fmtTime(b.created_at))}</small>
-          </div>
-          <div class="vo-briefing-body">${esc(b.summary_markdown)}</div>
-          ${Array.isArray(b.action_items) && b.action_items.length ? `<div class="vo-briefing-actions"><b>Priority Action Items</b><ul>${b.action_items.map((x) => `<li>${esc(x)}</li>`).join("")}</ul></div>` : ""}
-        </article>`
-          )
+          .map((b) => `<article class="vo-briefing-card">${renderBriefingHtml(b, false)}</article>`)
           .join("") || `<div class="panel"><div class="accounting-empty">Belum ada arsip Executive Briefing.</div></div>`;
+      wireBriefingInteractiveButtons(bHost);
     }
     const fullFeed = $("voFullActivityFeed");
     if (fullFeed) renderActivityFeedInto(fullFeed, state.logs);
@@ -583,13 +906,14 @@
     const statusLabel = !a.is_enabled || a.autonomy_mode === "paused" ? "Paused" : a.status === "working" ? "Working" : "Online 24/7";
     if ($("vo3dInspName")) $("vo3dInspName").textContent = a.display_name;
     if ($("vo3dInspMeta")) $("vo3dInspMeta").textContent = `${a.department} · ${statusLabel} · Mode: ${String(a.autonomy_mode || "hybrid").toUpperCase()}`;
-    if ($("vo3dInspSummary")) $("vo3dInspSummary").textContent = a.last_activity_summary || "Standby 24/7 — siap menerima instruksi operasional.";
+    if ($("vo3dInspSummary")) $("vo3dInspSummary").textContent = stripMarkdown(a.last_activity_summary) || "Standby 24/7 — siap menerima instruksi operasional.";
     drawer.hidden = false;
   }
 
   function renderAll() {
     renderKpis();
     renderFloor();
+    renderTasksBoard();
     renderCommandRail();
     renderApprovals();
     renderSchedulesAndPolicies();
@@ -718,6 +1042,16 @@
     document.querySelectorAll("[data-vo-tab]").forEach((btn) => {
       btn.addEventListener("click", () => showTab(btn.dataset.voTab));
     });
+    document.querySelectorAll("[data-vo-task-filter]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        state.taskFilter = btn.dataset.voTaskFilter;
+        document.querySelectorAll("[data-vo-task-filter]").forEach((b) => b.classList.toggle("active", b === btn));
+        renderTasksBoard();
+      });
+    });
+    $("voReportModalClose")?.addEventListener("click", closeReportModal);
+    document.querySelectorAll("[data-vo-report-close]").forEach((el) => el.addEventListener("click", closeReportModal));
+
     document.querySelectorAll("[data-vo3d-preset]").forEach((btn) => {
       btn.addEventListener("click", () => {
         const preset = btn.dataset.vo3dPreset;
