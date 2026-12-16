@@ -182,3 +182,49 @@
   .vo-agent-list{display:flex;overflow:auto;padding:10px}
   .vo-agent-btn{flex:0 0 auto;width:auto}
 }
+
+/* ============================================================================
+   Interactive 3D PILARK Digital Headquarters Viewport & HUD
+   ============================================================================ */
+.vo3d-shell{position:relative;border-radius:24px;overflow:hidden;border:1px solid rgba(8,166,232,.28);background:#061019;box-shadow:0 22px 54px rgba(7,16,23,.22);margin-bottom:18px}
+.vo3d-topbar{position:absolute;top:14px;left:14px;right:14px;z-index:8;display:flex;justify-content:space-between;align-items:center;gap:10px;pointer-events:none;flex-wrap:wrap}
+.vo3d-presets,.vo3d-controls{display:flex;gap:6px;flex-wrap:wrap;pointer-events:auto;background:rgba(7,16,23,.72);backdrop-filter:blur(12px);padding:6px;border-radius:14px;border:1px solid rgba(125,211,252,.2)}
+.vo3d-btn{border:0;background:transparent;color:#cbe5f2;padding:7px 11px;border-radius:9px;font-size:.74rem;font-weight:800;cursor:pointer;transition:background .14s ease,color .14s ease}
+.vo3d-btn:hover{background:rgba(8,166,232,.22);color:#fff}
+.vo3d-btn.active{background:#08a6e8;color:#fff}
+
+.vo3d-viewport{position:relative;width:100%;height:540px;cursor:grab;user-select:none}
+.vo3d-viewport:active{cursor:grabbing}
+.vo3d-canvas-host{width:100%;height:100%}
+.vo3d-canvas-host canvas{display:block;width:100%!important;height:100%!important}
+.vo3d-hud-layer{position:absolute;inset:0;pointer-events:none;overflow:hidden;z-index:5}
+
+.vo3d-hud-badge{position:absolute;top:0;left:0;display:inline-flex;align-items:center;gap:7px;padding:6px 11px;border-radius:999px;background:rgba(7,16,23,.82);backdrop-filter:blur(10px);border:1px solid rgba(125,211,252,.32);color:#fff;cursor:pointer;white-space:nowrap;box-shadow:0 8px 22px rgba(0,0,0,.32);transition:border-color .15s ease,background .15s ease,opacity .18s ease}
+.vo3d-hud-badge:hover,.vo3d-hud-badge.selected{background:rgba(8,166,232,.92);border-color:#e0f2fe}
+.vo3d-hud-dot{width:8px;height:8px;border-radius:50%;background:#22c55e;flex:0 0 auto;box-shadow:0 0 8px currentColor}
+.vo3d-hud-badge.status-working .vo3d-hud-dot{background:#38bdf8;animation:voPulse 1.3s infinite}
+.vo3d-hud-badge.status-paused .vo3d-hud-dot{background:#94a3b8;box-shadow:none}
+.vo3d-hud-badge.status-error .vo3d-hud-dot{background:#ef4444}
+.vo3d-hud-text{display:grid;text-align:left;line-height:1.15}
+.vo3d-hud-text b{font-size:.73rem;font-weight:900;letter-spacing:.01em}
+.vo3d-hud-text small{font-size:.61rem;color:#9bd5ee;font-weight:700}
+.vo3d-hud-badge.selected .vo3d-hud-text small,.vo3d-hud-badge:hover .vo3d-hud-text small{color:#eaf8ff}
+.vo3d-hud-alert{min-width:18px;height:18px;padding:0 5px;border-radius:999px;background:#f59e0b;color:#071017;font-size:.66rem;font-weight:900;display:grid;place-items:center}
+
+.vo3d-hint{position:absolute;left:16px;bottom:14px;z-index:6;pointer-events:none;background:rgba(7,16,23,.68);backdrop-filter:blur(8px);border:1px solid rgba(125,211,252,.18);color:#a8c6d4;font-size:.72rem;font-weight:700;padding:6px 12px;border-radius:999px}
+
+.vo3d-inspector{position:absolute;right:16px;bottom:16px;width:min(360px,calc(100% - 32px));z-index:9;background:rgba(7,16,23,.88);backdrop-filter:blur(16px);border:1px solid rgba(56,189,248,.34);border-radius:18px;padding:18px;color:#fff;box-shadow:0 20px 50px rgba(0,0,0,.42);display:grid;gap:12px}
+.vo3d-inspector-head{display:flex;justify-content:space-between;align-items:flex-start;gap:10px}
+.vo3d-inspector-head h3{color:#fff;font-size:1.05rem;margin:0}
+.vo3d-inspector-head small{color:#8ecce8;font-size:.74rem;display:block;margin-top:2px}
+.vo3d-inspector-close{border:0;background:rgba(255,255,255,.12);color:#fff;width:28px;height:28px;border-radius:8px;font-size:1rem;cursor:pointer;flex:0 0 auto}
+.vo3d-inspector-summary{font-size:.8rem;line-height:1.5;color:#d6e9f2;background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.1);border-radius:12px;padding:10px 12px}
+.vo3d-inspector-actions{display:flex;gap:8px;flex-wrap:wrap}
+.vo3d-inspector-actions .vo-btn-glow{flex:1;text-align:center;padding:9px 12px}
+.vo3d-inspector-actions .vo-btn-dark{padding:9px 12px}
+.vo3d-fallback{height:100%;display:grid;place-content:center;text-align:center;color:#9cc2d4;gap:6px;padding:24px}
+
+@media(max-width:860px){
+  .vo3d-viewport{height:420px}
+  .vo3d-hint{display:none}
+}

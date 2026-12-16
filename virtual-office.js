@@ -560,6 +560,33 @@
     if (fullFeed) renderActivityFeedInto(fullFeed, state.logs);
   }
 
+  let office3d = null;
+  let inspectedAgentKey = null;
+
+  function ensure3D() {
+    if (!office3d && window.PilarkVirtualOffice3D && $("vo3dCanvasHost") && $("vo3dHudLayer")) {
+      office3d = new window.PilarkVirtualOffice3D("vo3dCanvasHost", "vo3dHudLayer", {
+        onSelectAgent: (agentKey) => open3DInspector(agentKey),
+      });
+    }
+    if (office3d) {
+      office3d.syncData(state.agents, state.approvals, state.logs);
+      requestAnimationFrame(() => office3d.handleResize());
+    }
+  }
+
+  function open3DInspector(agentKey) {
+    const a = state.agents.find((x) => x.agent_key === agentKey);
+    const drawer = $("vo3dInspector");
+    if (!a || !drawer) return;
+    inspectedAgentKey = agentKey;
+    const statusLabel = !a.is_enabled || a.autonomy_mode === "paused" ? "Paused" : a.status === "working" ? "Working" : "Online 24/7";
+    if ($("vo3dInspName")) $("vo3dInspName").textContent = a.display_name;
+    if ($("vo3dInspMeta")) $("vo3dInspMeta").textContent = `${a.department} · ${statusLabel} · Mode: ${String(a.autonomy_mode || "hybrid").toUpperCase()}`;
+    if ($("vo3dInspSummary")) $("vo3dInspSummary").textContent = a.last_activity_summary || "Standby 24/7 — siap menerima instruksi operasional.";
+    drawer.hidden = false;
+  }
+
   function renderAll() {
     renderKpis();
     renderFloor();
@@ -567,6 +594,10 @@
     renderApprovals();
     renderSchedulesAndPolicies();
     renderBriefingsAndLogs();
+    ensure3D();
+    if (inspectedAgentKey && $("vo3dInspector") && !$("vo3dInspector").hidden) {
+      open3DInspector(inspectedAgentKey);
+    }
   }
 
   async function sendCommand(e) {
@@ -679,6 +710,7 @@
     document.querySelectorAll("[data-vo-panel]").forEach((p) => {
       p.hidden = p.dataset.voPanel !== name;
     });
+    if (name === "floor") ensure3D();
     if (name === "command") loadThreadMessages();
   }
 
@@ -686,6 +718,43 @@
     document.querySelectorAll("[data-vo-tab]").forEach((btn) => {
       btn.addEventListener("click", () => showTab(btn.dataset.voTab));
     });
+    document.querySelectorAll("[data-vo3d-preset]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const preset = btn.dataset.vo3dPreset;
+        document.querySelectorAll("[data-vo3d-preset]").forEach((b) => b.classList.toggle("active", b === btn));
+        if (preset === "overview" && $("vo3dInspector")) $("vo3dInspector").hidden = true;
+        office3d?.setPreset(preset);
+        const orbitBtn = $("vo3dOrbitToggle");
+        if (orbitBtn && office3d) orbitBtn.classList.toggle("active", office3d.autoOrbit);
+      });
+    });
+    $("vo3dOrbitToggle")?.addEventListener("click", (e) => {
+      if (!office3d) return;
+      const active = office3d.toggleAutoOrbit();
+      e.currentTarget.classList.toggle("active", active);
+    });
+    $("vo3dLightToggle")?.addEventListener("click", (e) => {
+      if (!office3d) return;
+      const isNight = office3d.toggleLighting();
+      e.currentTarget.textContent = isNight ? "☀ Day Shift" : "☾ Night Shift";
+    });
+    $("vo3dInspClose")?.addEventListener("click", () => {
+      if ($("vo3dInspector")) $("vo3dInspector").hidden = true;
+    });
+    $("vo3dInspReset")?.addEventListener("click", () => {
+      if ($("vo3dInspector")) $("vo3dInspector").hidden = true;
+      office3d?.setPreset("overview");
+      document.querySelectorAll("[data-vo3d-preset]").forEach((b) => b.classList.toggle("active", b.dataset.vo3dPreset === "overview"));
+    });
+    $("vo3dInspCommand")?.addEventListener("click", () => {
+      if (!inspectedAgentKey) return;
+      state.selectedAgent = inspectedAgentKey;
+      showTab("command");
+      renderCommandRail();
+      loadThreadMessages();
+      $("voCommandInput")?.focus();
+    });
+
     document.querySelectorAll("[data-vo-approval-filter]").forEach((btn) => {
       btn.addEventListener("click", () => {
         state.approvalFilter = btn.dataset.voApprovalFilter;
@@ -723,6 +792,7 @@
       startJakartaClock();
     }
     await loadOverview();
+    ensure3D();
     subscribeRealtime();
     if (state.activeTab === "command") await loadThreadMessages();
   };
