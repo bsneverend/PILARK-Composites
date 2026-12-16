@@ -227,6 +227,28 @@ Deno.serve(async (req: Request) => {
         continue;
       }
 
+      // Guard: skip if this agent already has a task actively running
+      const { data: activeTasks } = await adminDb
+        .from("ai_office_tasks")
+        .select("id")
+        .eq("agent_key", job.agent_key)
+        .eq("status", "running")
+        .limit(1);
+      if (activeTasks && activeTasks.length > 0) {
+        skippedJobs.push({ job_key: job.job_key, agent: job.agent_key, reason: "agent_already_running" });
+        continue;
+      }
+
+      // Claim schedule slot BEFORE running AI so a worker timeout never causes 5-minute retry storms
+      await adminDb
+        .from("ai_office_schedules")
+        .update({
+          last_run_at: now.toISOString(),
+          last_status: "running",
+          updated_at: now.toISOString(),
+        })
+        .eq("job_key", job.job_key);
+
       const prompt = PROACTIVE_JOB_PROMPTS[job.job_key] || `Run scheduled task ${job.name}`;
       const res = await runAgentTask({
         agentKey: job.agent_key,
@@ -236,13 +258,20 @@ Deno.serve(async (req: Request) => {
         priority: job.job_key === "cs_inbox_sweep" ? "high" : "normal",
       });
 
+      const cleanJobSummary = res.answer
+        .replace(/(?:^|\s)#{1,6}\s*/g, " ")
+        .replace(/\*{1,3}|_{2,}|`+/g, "")
+        .replace(/\s+/g, " ")
+        .trim()
+        .slice(0, 260);
+
       await adminDb
         .from("ai_office_schedules")
         .update({
-          last_run_at: now.toISOString(),
+          last_run_at: new Date().toISOString(),
           last_status: res.ok ? "completed" : "error",
-          last_summary: res.answer.slice(0, 300),
-          updated_at: now.toISOString(),
+          last_summary: cleanJobSummary,
+          updated_at: new Date().toISOString(),
         })
         .eq("job_key", job.job_key);
 

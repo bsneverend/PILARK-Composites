@@ -69,7 +69,16 @@ async function invokeEdgeFunction(
       body = JSON.stringify(options.body);
     }
   }
-  const res = await fetch(url, { method, headers, body });
+  let res: Response;
+  try {
+    res = await fetch(url, { method, headers, body, signal: AbortSignal.timeout(15000) });
+  } catch (err) {
+    return {
+      ok: false,
+      status: 504,
+      error: `Edge function ${slug} timed out or unreachable: ${err instanceof Error ? err.message : String(err)}`,
+    };
+  }
   const data = await res.json().catch(() => ({ raw_status: res.status }));
   if (!res.ok || data?.error || data?.ok === false) {
     return {

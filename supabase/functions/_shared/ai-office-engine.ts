@@ -117,6 +117,7 @@ async function callGeminiWithFallback(
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify(payload),
+          signal: AbortSignal.timeout(25000),
         });
         const data = await res.json().catch(() => ({}));
         if (res.ok) {
@@ -158,9 +159,15 @@ async function callGeminiWithFallback(
         // Genuine non-quota error (e.g. invalid API key 400/403)
         throw new Error(errMsg);
       } catch (err) {
-        if (err instanceof Error && !/fetch|network|timeout/i.test(err.message)) {
+        const isTimeoutOrNet = err instanceof Error && (
+          err.name === "TimeoutError" ||
+          err.name === "AbortError" ||
+          /fetch|network|timeout|abort|signal/i.test(err.message)
+        );
+        if (!isTimeoutOrNet) {
           throw err;
         }
+        sawHighDemand = true;
         lastErrorMsg = `[${model}] ${err instanceof Error ? err.message : String(err)}`;
         hadRetryableInPass = true;
       }
