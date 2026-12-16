@@ -182,17 +182,17 @@ async function callGeminiWithFallback(
 
   if (sawQuota && !sawHighDemand) {
     throw new GeminiTransientError(
-      "Kuota harian Google Gemini Free Tier sementara tercapai di semua model cadangan. Agen akan otomatis kembali aktif saat kuota reset harian.",
+      "Kapasitas pemrosesan AI sementara sedang penuh. Tugas akan dilanjutkan otomatis pada siklus berikutnya.",
       true,
     );
   }
   if (sawHighDemand) {
     throw new GeminiTransientError(
-      "Server Google Gemini Free Tier sedang padat sementara. Sistem akan mencoba ulang otomatis pada siklus berikutnya.",
+      "Layanan pemrosesan AI sedang padat sementara. Sistem akan mencoba ulang otomatis pada siklus berikutnya.",
       true,
     );
   }
-  throw new GeminiTransientError(`Kendala koneksi Gemini AI: ${lastErrorMsg.slice(0, 180)}`, true);
+  throw new GeminiTransientError(`Kendala koneksi layanan AI: ${lastErrorMsg.slice(0, 160)}`, true);
 }
 
 export function createAdminClient(): SupabaseClient {
@@ -644,6 +644,7 @@ OPERATIONAL RULES (PILARK DIGITAL / VIRTUAL OFFICE 24/7):
     const cleanSummary = finalAnswer
       .replace(/(?:^|\s)#{1,6}\s*/g, " ")
       .replace(/\*{1,3}|_{2,}|`+/g, "")
+      .replace(/\s*-{3,}\s*/g, " — ")
       .replace(/\s+/g, " ")
       .trim()
       .slice(0, 220);
@@ -683,23 +684,24 @@ OPERATIONAL RULES (PILARK DIGITAL / VIRTUAL OFFICE 24/7):
         })
         .eq("id", taskId);
     }
+    const agentPatch: Record<string, unknown> = {
+      status: isQuotaOrDemand ? "active" : "error",
+      updated_at: new Date().toISOString(),
+    };
+    if (!isQuotaOrDemand) {
+      agentPatch.last_activity_summary = `Kendala eksekusi: ${message.slice(0, 150)}`;
+    }
     await adminDb
       .from("ai_office_agents")
-      .update({
-        status: isQuotaOrDemand ? "active" : "error",
-        last_activity_summary: isQuotaOrDemand
-          ? "Standby 24/7 (mode hemat kuota Gemini Free Tier — siap otomatis saat kuota tersedia)."
-          : `Kendala eksekusi: ${message.slice(0, 150)}`,
-        updated_at: new Date().toISOString(),
-      })
+      .update(agentPatch)
       .eq("agent_key", agent.agent_key);
     await logActivity(adminDb, {
       agent_key: agent.agent_key,
       task_id: taskId,
-      event_type: isQuotaOrDemand ? "quota_wait" : "error",
+      event_type: isQuotaOrDemand ? "retry_scheduled" : "error",
       severity: isQuotaOrDemand ? "warning" : "critical",
       title: isQuotaOrDemand
-        ? `${agent.display_name} menunggu reset/slot Gemini Free Tier`
+        ? `${agent.display_name} menjadwalkan ulang tugas pada siklus berikutnya`
         : `${agent.display_name} encountered an execution error`,
       detail: message,
     });

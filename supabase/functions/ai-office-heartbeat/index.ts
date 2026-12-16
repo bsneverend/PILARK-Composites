@@ -89,7 +89,7 @@ async function checkJobNeedsAi(
       if (awaitingChat === 0 && awaitingWa === 0) {
         return {
           needed: false,
-          skipSummary: "Inbox Live Chat & WhatsApp bersih — tidak ada pesan menunggu balasan (mode hemat kuota Free Tier: 0 AI call).",
+          skipSummary: "Inbox Live Chat & WhatsApp terkendali — seluruh pesan pelanggan sudah tertangani.",
         };
       }
       return { needed: true };
@@ -109,7 +109,7 @@ async function checkJobNeedsAi(
       if ((!lowBalances || lowBalances.length === 0) && (!openPos || openPos.length === 0)) {
         return {
           needed: false,
-          skipSummary: "Seluruh stok gudang aman (> 5 unit) & tidak ada RFQ/PO menggantung (mode hemat kuota Free Tier: 0 AI call).",
+          skipSummary: "Stok gudang dalam batas aman dan tidak ada antrean RFQ/PO yang tertunda.",
         };
       }
       return { needed: true };
@@ -129,7 +129,7 @@ async function checkJobNeedsAi(
       if ((!opps || opps.length === 0) && (!acts || acts.length === 0)) {
         return {
           needed: false,
-          skipSummary: "Tidak ada prospek aktif atau jadwal follow-up terbuka (mode hemat kuota Free Tier: 0 AI call).",
+          skipSummary: "Pipeline CRM & jadwal follow-up terpantau — siap menindaklanjuti prospek baru.",
         };
       }
       return { needed: true };
