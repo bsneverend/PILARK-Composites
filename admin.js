@@ -1061,6 +1061,10 @@ function showView(name){
 }
 
 function showFirstAllowedView(){
+  if(hasViewAccess('virtual-office')){
+    showView('virtual-office');
+    return;
+  }
   const active=document.querySelector('.view.active');
   const activeName=active?.id?.replace(/^view-/,'');
   if(activeName&&hasViewAccess(activeName)){
