@@ -1871,3 +1871,104 @@ html,body{width:100%;max-width:100%;overflow-x:hidden;-webkit-text-size-adjust:1
 .product-edit-modal-actions{display:flex;align-items:center;justify-content:flex-end;gap:12px;flex-wrap:wrap;border-top:1px solid var(--line);padding-top:18px;margin-top:22px}
 .product-edit-modal-actions [data-product-status]{margin-right:auto;color:var(--muted);font-size:.85rem}
 @media(max-width:700px){.product-edit-modal{padding:10px;align-items:flex-start}.product-edit-dialog{max-height:calc(100vh - 20px);border-radius:16px}.product-edit-modal-head{padding:17px}.product-edit-form-card{padding:17px}.product-edit-form-grid{grid-template-columns:minmax(0,1fr)}.product-edit-form-grid label.wide{grid-column:auto}.product-edit-modal-actions{align-items:stretch}.product-edit-modal-actions .save-btn,.product-edit-modal-actions .text-btn{min-height:44px}}
+
+
+/* ============================================================================
+   Global iPhone & Mobile Hardening (PILARK Admin CMS — All Modules)
+   Prevents horizontal grid blowout, Safari input zoom, and cramped spacing.
+   ============================================================================ */
+html,body{max-width:100%;overflow-x:clip;-webkit-text-size-adjust:100%}
+.admin-app,.admin-main,#adminViewHost,.view,.panel{min-width:0}
+
+@media (max-width:900px){
+  .admin-app{
+    grid-template-columns:minmax(0,1fr)!important;
+    width:100%!important;
+    max-width:100vw!important;
+    overflow-x:clip!important;
+  }
+  .admin-main{
+    width:100%!important;
+    max-width:100vw!important;
+    min-width:0!important;
+    padding:14px 12px calc(32px + env(safe-area-inset-bottom,0px))!important;
+    box-sizing:border-box!important;
+  }
+  #adminViewHost,.view,.view.active{
+    width:100%!important;
+    max-width:100%!important;
+    min-width:0!important;
+  }
+  .topbar{
+    flex-wrap:wrap;
+    align-items:center;
+    gap:10px;
+    margin-bottom:14px;
+  }
+  .topbar h1{
+    font-size:1.45rem!important;
+    line-height:1.15;
+  }
+  .panel{
+    padding:15px 13px;
+    border-radius:18px;
+    max-width:100%;
+    min-width:0;
+  }
+  .panel-head{
+    flex-direction:column;
+    align-items:stretch;
+    gap:10px;
+    margin-bottom:14px;
+  }
+  .section-intro{
+    margin-bottom:14px;
+  }
+  .section-intro h2,.panel h2{
+    font-size:1.2rem;
+  }
+  .stats-grid,.quick-media,.media-grid,.product-editor-grid,.check-grid,.accounting-two-col,.settings-grid,.transaction-input-layout,.odoo-grid-2{
+    grid-template-columns:minmax(0,1fr)!important;
+    gap:12px!important;
+  }
+  .sales-tabs,.purchase-tabs,.inventory-tabs{
+    display:flex!important;
+    flex-wrap:nowrap!important;
+    overflow-x:auto!important;
+    -webkit-overflow-scrolling:touch;
+    scrollbar-width:none;
+    max-width:100%;
+    gap:6px;
+  }
+  .sales-tabs::-webkit-scrollbar,.purchase-tabs::-webkit-scrollbar,.inventory-tabs::-webkit-scrollbar{display:none}
+  .sales-tabs button,.purchase-tabs button,.inventory-tabs button{
+    flex:0 0 auto;
+    white-space:nowrap;
+    min-height:40px;
+  }
+  .accounting-table-wrap,.inventory-table-wrap,.odoo-table-wrap,.research-gantt-wrap,.settings-users-wrap{
+    width:100%;
+    max-width:100%;
+    overflow-x:auto!important;
+    -webkit-overflow-scrolling:touch;
+  }
+  .accounting-form-row,.quotation-header-grid,.quotation-terms-grid,.ledger-filter-grid,.document-register-toolbar,.research-toolbar,.settings-role-form{
+    grid-template-columns:minmax(0,1fr)!important;
+  }
+  .login-card{
+    padding:26px 20px;
+    border-radius:22px;
+  }
+  .login-card h1{
+    font-size:2.1rem;
+  }
+  /* Prevent iOS Safari auto-zoom on form field focus */
+  input:not([type="checkbox"]):not([type="radio"]):not([type="file"]),
+  select,
+  textarea{
+    font-size:16px!important;
+  }
+  .primary-btn,.save-btn{
+    min-height:44px;
+  }
+}

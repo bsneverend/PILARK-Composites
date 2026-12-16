@@ -45,14 +45,19 @@
       this.clock = null;
       this.animFrame = null;
 
-      // Damped spherical camera state
-      this.cam = { ...CAMERA_PRESETS.overview };
-      this.targetCam = { ...CAMERA_PRESETS.overview };
+      // Damped spherical camera state (pull back slightly on narrow iPhone portrait screens)
+      const isNarrow = (this.container?.clientWidth || window.innerWidth) < 640;
+      const startPreset = { ...CAMERA_PRESETS.overview, radius: isNarrow ? 23.5 : CAMERA_PRESETS.overview.radius };
+      this.cam = { ...startPreset };
+      this.targetCam = { ...startPreset };
       this.dragging = false;
       this.panning = false;
       this.dragMoved = false;
       this.lastX = 0;
       this.lastY = 0;
+      this.activePointers = new Map();
+      this.pinchStartDist = null;
+      this.pinchStartRadius = null;
 
       if (!this.container || !this.THREE) {
         this.renderFallback("WebGL / Three.js belum dimuat.");
@@ -633,16 +638,44 @@
     bindInteraction() {
       const dom = this.renderer.domElement;
 
+      const pinchDistance = () => {
+        const pts = [...this.activePointers.values()];
+        if (pts.length < 2) return 0;
+        const dx = pts[0].x - pts[1].x;
+        const dy = pts[0].y - pts[1].y;
+        return Math.hypot(dx, dy);
+      };
+
       dom.addEventListener("pointerdown", (e) => {
+        this.activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+        dom.setPointerCapture?.(e.pointerId);
+        if (this.activePointers.size === 2) {
+          this.dragging = false;
+          this.dragMoved = true;
+          this.pinchStartDist = pinchDistance();
+          this.pinchStartRadius = this.targetCam.radius;
+          return;
+        }
         this.dragging = true;
         this.panning = e.button === 2 || e.shiftKey;
         this.dragMoved = false;
         this.lastX = e.clientX;
         this.lastY = e.clientY;
-        dom.setPointerCapture?.(e.pointerId);
       });
 
       dom.addEventListener("pointermove", (e) => {
+        if (this.activePointers.has(e.pointerId)) {
+          this.activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+        }
+        if (this.activePointers.size === 2 && this.pinchStartDist > 0) {
+          const dist = pinchDistance();
+          if (dist > 0) {
+            const scale = this.pinchStartDist / dist;
+            this.targetCam.radius = Math.max(5.2, Math.min(28, this.pinchStartRadius * scale));
+            this.autoOrbit = false;
+          }
+          return;
+        }
         if (!this.dragging) return;
         const dx = e.clientX - this.lastX;
         const dy = e.clientY - this.lastY;
@@ -661,8 +694,13 @@
         }
       });
 
-      dom.addEventListener("pointerup", (e) => {
-        if (!this.dragMoved) {
+      const endPointer = (e, allowClick) => {
+        this.activePointers.delete(e.pointerId);
+        if (this.activePointers.size < 2) {
+          this.pinchStartDist = null;
+          this.pinchStartRadius = null;
+        }
+        if (allowClick && !this.dragMoved && this.activePointers.size === 0) {
           const rect = dom.getBoundingClientRect();
           this.pointer.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
           this.pointer.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
@@ -672,17 +710,21 @@
             this.focusAgent(hits[0].object.userData.agentKey);
           }
         }
-        this.dragging = false;
-        this.panning = false;
-      });
+        if (this.activePointers.size === 0) {
+          this.dragging = false;
+          this.panning = false;
+        }
+      };
 
+      dom.addEventListener("pointerup", (e) => endPointer(e, true));
+      dom.addEventListener("pointercancel", (e) => endPointer(e, false));
       dom.addEventListener("contextmenu", (e) => e.preventDefault());
 
       dom.addEventListener(
         "wheel",
         (e) => {
           e.preventDefault();
-          this.targetCam.radius = Math.max(5.2, Math.min(27, this.targetCam.radius + e.deltaY * 0.012));
+          this.targetCam.radius = Math.max(5.2, Math.min(28, this.targetCam.radius + e.deltaY * 0.012));
         },
         { passive: false }
       );
