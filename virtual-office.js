@@ -250,6 +250,8 @@
     content_rd: [
       "Audit jadwal R&D 76 minggu, soroti paket kerja prioritas critical/high & risikonya",
       "Review katalog produk dan copy website PILARK saat ini, usulkan perbaikan SEO B2B",
+      "Susun script animasi 3D (60 detik) + caption Instagram (@pilarkomposit) & TikTok (@pilark.composites) untuk produk FRP Sheet Piling",
+      "Buatkan kalender konten media sosial 2 minggu ke depan untuk YouTube @PilarKomposit, Instagram @pilarkomposit, dan TikTok @pilark.composites",
     ],
   };
 
@@ -262,6 +264,7 @@
     approvalFilter: "pending",
     taskFilter: "all",
     policyModuleFilter: "all",
+    socialWeekFilter: "all",
     sendingCommand: false,
     summary: { open_chats: 0, pending_approvals: 0, active_tasks: 0, completed_24h: 0 },
     agents: [],
@@ -1069,6 +1072,296 @@
     }
   }
 
+  // ============================================================================
+  // PILARK Social Media Studio (YouTube @PilarKomposit · IG @pilarkomposit · TikTok @pilark.composites)
+  // ============================================================================
+  const SOCIAL_PROGRESS_KEY = "pilark_social_progress_v1";
+  const SOCIAL_CHANNELS = [
+    {
+      key: "yt",
+      platform: "YouTube",
+      handle: "@PilarKomposit",
+      url: "https://www.youtube.com/@PilarKomposit",
+      status: "Aktif · 9 Shorts · 3.1K+ views",
+      bioLabel: "Pinned Comment Wajib (Semua Video)",
+      bioText: "Butuh spesifikasi teknis, tabel beban, atau konsultasi proyek GFRP/FRP untuk proyek Anda? Cek katalog lengkap 2026 & kontak tim engineering kami di 👉 https://pilarkomposit.com/links.html atau email support@pilarkomposit.com.",
+    },
+    {
+      key: "ig",
+      platform: "Instagram",
+      handle: "@pilarkomposit",
+      url: "https://www.instagram.com/pilarkomposit/",
+      status: "Business Account · Link-in-Bio Siap",
+      bioLabel: "Bio Instagram Siap Tempel (≤ 150 karakter)",
+      bioText: "PT Panca Integra Laguna Reksa 🇮🇩\nMaterial Komposit GFRP/FRP · TKDN · ISO 9001\nPipa GRP · Grating · Rebar · IPAL O-MAX\n📩 support@pilarkomposit.com 👇",
+    },
+    {
+      key: "tt",
+      platform: "TikTok",
+      handle: "@pilark.composites",
+      url: "https://www.tiktok.com/@pilark.composites",
+      status: "Business Account · 4 Playlist Siap",
+      bioLabel: "Bio TikTok Siap Tempel (≤ 80 karakter)",
+      bioText: "Solusi Komposit GFRP/FRP 🇮🇩 | TKDN & ISO\n📩 support@pilarkomposit.com · Katalog 👇",
+    },
+  ];
+
+  const SOCIAL_QUEUE = [
+    {
+      id: "ep01",
+      week: 1,
+      slot: "Minggu 1 · Sel 11:30 WIB",
+      title: "Cara Pasang Pipa Tanpa Bongkar Jalan (GRP Jacking Pipe)",
+      meta: "0:48 · 1.5K YT views · Video Pembuka #1",
+      ytUrl: "https://www.youtube.com/shorts/5lNEcm9r69E",
+      cover: "assets/social/covers/cover-01-grp-trenchless.png",
+      igCaption: "Pernah lihat proyek pipa bawah tanah yang bikin jalanan macet total karena galian terbuka? Sekarang ada solusi Trenchless Technology dengan GRP Jacking Pipe! 🚧✨\n\nPipa didorong langsung dari bawah tanah (pipe jacking / microtunneling) tanpa membongkar permukaan jalan:\n✅ Minim gangguan lalu lintas & area padat kota\n✅ Material GRP tahan korosi hingga puluhan tahun\n✅ Ringan & presisi untuk proyek drainase, air limbah, hingga road crossing\n\nSimpan video ini untuk referensi proyek infrastruktur Anda. Butuh spesifikasi teknis atau konsultasi? Ketik \"GRP\" di komentar atau klik link di bio (pilarkomposit.com/links.html)! 👇\n\n#GRPJackingPipe #PipeJacking #Microtunneling #TrenchlessTechnology #TeknikSipil #InfrastrukturIndonesia #KontraktorSipil #PILARK #PILARKComposites",
+      ttCaption: "Pasang pipa raksasa bawah tanah TANPA bongkar jalan? Ini cara kerja GRP Jacking Pipe dengan metode trenchless! 🔥 Jalanan mana di kotamu yang paling butuh teknologi ini? 👇 #pipejacking #tekniksipil #infrastruktur #pipagrp #pilark",
+    },
+    {
+      id: "ep02",
+      week: 1,
+      slot: "Minggu 1 · Kam 11:30 WIB",
+      title: "Kenapa Lantai Pabrik Banyak Lubangnya? (HI-GRID FRP Grating)",
+      meta: "1:27 · 1.2K YT views · Hook Tinggi",
+      ytUrl: "https://www.youtube.com/shorts/oeXYQR9wVWs",
+      cover: "assets/social/covers/cover-02-frp-grating.png",
+      igCaption: "Ternyata lubang-lubang di lantai walkway pabrik bukan cuma soal desain—tapi soal keselamatan kerja & daya tahan! 🏭⚙️\n\nMenggunakan HI-GRID FRP Grating dari PILARK Composites, lantai industri tetap:\n🔹 Anti-slip (air & cairan langsung turun, tidak menggenang)\n🔹 Tahan korosi kimia, garam, & area lembap\n🔹 Non-konduktif (aman di area kelistrikan) & minim perawatan\n\nCocok untuk pabrik kimia, power plant, water treatment, hingga area maritim. Cek tabel beban & katalog lengkap 2026 lewat link di bio!\n\n#FRPGrating #HIGRID #LantaiIndustri #KeselamatanKerja #K3Industri #MaterialKomposit #GFRP #EngineeringIndonesia #PILARK",
+      ttCaption: "Baru tau kan kenapa lantai pabrik banyak lubangnya? 🤔 Beda sama grating besi yang gampang karatan, ini pakai HI-GRID FRP Grating dari PILARK! Ada yang kerja di pabrik pakai lantai ini? #frpgrating #pabrik #teknikindustri #engineering #pilark",
+    },
+    {
+      id: "ep03",
+      week: 1,
+      slot: "Minggu 1 · Sab 11:30 WIB",
+      title: "Sering Dicuri, Kenapa Tidak Pilih Tutup Manhole Komposit?",
+      meta: "1:12 · Topik Relatable Anti-Curi",
+      ytUrl: "https://www.youtube.com/shorts/ehaDaIWObu4",
+      cover: "assets/social/covers/cover-03-manhole-anti-curi.png",
+      igCaption: "Tutup manhole besi cor di jalanan sering jadi incaran pencuri besi tua—berbahaya bagi pengendara dan bikin biaya penggantian membengkak. 🚨\n\nSaatnya beralih ke Tutup Manhole Komposit (BMC / FRP) dari PILARK:\n✅ Anti-Theft — material non-logam, tidak bernilai jual sebagai besi rongsok\n✅ Kuat menahan beban lalu lintas (hingga kelas heavy duty)\n✅ Anti karat, tidak berisik saat dilindas kendaraan, & desain custom\n\nBagikan ke rekan pengelola kawasan, developer, atau dinas terkait! Info katalog & pemesanan ada di link bio. 👇\n\n#ManholeCover #TutupManhole #AntiCuri #InfrastrukturKota #DeveloperProperti #MaterialKomposit #HIGRID #PILARK",
+      ttCaption: "Tutup got besi sering hilang dicuri? 💀 Kenalan sama Tutup Manhole Komposit PILARK—kuat dilindas truk, tapi gak laku dijual ke tukang loak! Setuju gak semua jalan pakai ini? 👇 #manholecover #infrastruktur #tekniksipil #komposit #pilark",
+    },
+    {
+      id: "ep04",
+      week: 2,
+      slot: "Minggu 2 · Sel 11:30 WIB",
+      title: "Ke Mana Perginya Air Limbah Gedung Bertingkat? (IPAL O-MAX)",
+      meta: "1:29 · Edukasi 4 Kompartemen R1–R4",
+      ytUrl: "https://www.youtube.com/shorts/5Gk_3wjECJA",
+      cover: "assets/social/covers/cover-04-ipal-komunal.png",
+      igCaption: "Pernah terpikir ke mana perginya air limbah dari ratusan toilet & wastafel di hotel, rumah sakit, atau gedung perkantoran? 🏢💧\n\nLewat animasi 3D ini, lihat bagaimana O-MAX FRP IPAL Komunal dari PILARK Composites mengolah limbah domestik lewat 4 kompartemen terintegrasi:\n🔹 R1 — Pengendapan Awal\n🔹 R2 — Anaerobic Biofilter\n🔹 R3 — Aerobic Biofilter (dengan sistem aerasi)\n🔹 R4 — Pengendapan Akhir & Proses Anoksik\n\nButuh desain kapasitas IPAL untuk proyek Anda? Hubungi tim engineering kami via link di bio atau support@pilarkomposit.com!\n\n#IPALKomunal #PengolahanAirLimbah #OMAX #BioSepticTank #TeknikLingkungan #MEP #ArsitekturIndonesia #GFRP #PILARK",
+      ttCaption: "Ternyata begini perjalanan air limbah dari gedung bertingkat sebelum aman dibuang! 🏢💧 4 tahap di dalam O-MAX FRP IPAL Komunal PILARK. Anak Teknik Lingkungan & MEP wajib save! #ipalkomunal #tekniklingkungan #pengolahanlimbah #fiberglass #pilark",
+    },
+    {
+      id: "ep05",
+      week: 2,
+      slot: "Minggu 2 · Kam 11:30 WIB",
+      title: "Besi Ulir vs GFRP Rebar: 76% Lebih Ringan & Anti Karat",
+      meta: "1:29 · Konten Perbandingan Saveable",
+      ytUrl: "https://www.youtube.com/shorts/UcVX811f6ck",
+      cover: "assets/social/covers/cover-05-gfrp-rebar.png",
+      igCaption: "Diameter sama, tapi 76% lebih ringan dan tidak akan pernah berkarat? ⚡🏗️\n\nInilah perbedaan Besi Ulir konvensional vs GFRP Rebar untuk tulangan beton modern:\n✅ Tahan korosi (ideal untuk jembatan pesisir, pelabuhan, drainase, & struktur kimia)\n✅ Jauh lebih ringan → mobilisasi & pemasangan lebih cepat\n✅ Non-konduktif & non-magnetik (cocok untuk area MRI rumah sakit & gardu listrik)\n\nSave postingan ini untuk perbandingan material proyek Anda. Spesifikasi mekanikal lengkap ada di Katalog 2026 (link di bio)!\n\n#GFRPRebar #BesiBeton #TeknikSipil #KonstruksiModern #StrukturBeton #OLINE #MaterialKomposit #PILARK",
+      ttCaption: "Diameter sama, tapi GFRP Rebar 76% lebih ringan dari besi ulir dan ANTI KARAT! 🤯 Menurut anak sipil, struktur apa yang paling cocok pakai GFRP Rebar? Komen di bawah! #gfrprebar #tekniksipil #konstruksi #besibeton #pilark",
+    },
+    {
+      id: "ep06",
+      week: 2,
+      slot: "Minggu 2 · Sab 11:30 WIB",
+      title: "Pipa Fiberglass Tahan Dorongan 306 Ton Gaya? (GRP Jacking Pipe)",
+      meta: "1:25 · 201 YT views · Uji Kekuatan",
+      ytUrl: "https://www.youtube.com/shorts/YcNkUR9Xo6Q",
+      cover: "assets/social/covers/cover-06-grp-306-ton.png",
+      igCaption: "Banyak yang mengira fiberglass itu rapuh. Faktanya, GRP Jacking Pipe dirancang khusus untuk menahan gaya dorong hidrolik hingga ratusan ton saat instalasi bawah tanah! 💪🔧\n\nKekuatan struktur dinding kompositnya memadukan serat kaca berkekuatan tarik tinggi dengan matriks resin khusus—tahan tekanan tanah, beban lalu lintas, sekaligus korosi gas H₂S di saluran air limbah.\n\nKonsultasikan kebutuhan diameter & kelas kekakuan (SN) proyek Anda bersama tim PILARK melalui link di bio.\n\n#GRPJackingPipe #PipaFiberglass #PipeJacking #TeknikSipilIndonesia #ProyekInfrastruktur #MaterialKomposit #PILARK",
+      ttCaption: "Siapa bilang pipa fiberglass itu ringkih? 😳 Ini buktinya GRP Jacking Pipe sanggup nahan dorongan 306 TON gaya saat dipasang bawah tanah! #pipagrp #fiberglass #tekniksipil #engineering #pilark",
+    },
+    {
+      id: "ep07",
+      week: 3,
+      slot: "Minggu 3 · Sel 11:30 WIB",
+      title: "GRP vs RCP Jacking Pipe: 82% Lebih Ringan dari Beton",
+      meta: "1:18 · Perbandingan Berat & Logistik",
+      ytUrl: "https://www.youtube.com/shorts/DLwalJjFmiY",
+      cover: "assets/social/covers/cover-07-grp-vs-rcp.png",
+      igCaption: "Di lapangan, berat pipa menentukan ukuran crane, kecepatan instalasi, hingga biaya logistik proyek. 🚛🏗️\n\nDibandingkan pipa beton bertulang (RCP), GRP Jacking Pipe bisa hingga 82% lebih ringan dengan permukaan dalam super halus (aliran lebih lancar) dan tahan korosi limbah domestik maupun industri.\n\nBaca perbandingan lengkap GRP vs HDPE vs Beton di pilarkomposit.com/blog (link di bio).\n\n#GRPvsRCP #JackingPipe #PipaBeton #PipaGRP #KontraktorIndonesia #TeknikSipil #PILARK",
+      ttCaption: "Pipa GRP vs Pipa Beton (RCP) — beratnya beda sampai 82%! 🤯 Kebayang kan bedanya biaya crane dan kecepatan pasang di proyek? #grpvsbeton #pipagrp #konstruksi #tekniksipil #pilark",
+    },
+    {
+      id: "ep08",
+      week: 3,
+      slot: "Minggu 3 · Kam 11:30 WIB",
+      title: "Bagaimana Serat Kaca Bisa Jadi Pipa? (Proses Filament Winding)",
+      meta: "1:18 · How It's Made Manufaktur",
+      ytUrl: "https://www.youtube.com/shorts/evN-si3vRY4",
+      cover: "assets/social/covers/cover-08-filament-winding.png",
+      igCaption: "Dari gulungan serat kaca tipis menjadi pipa infrastruktur bertekanan tinggi—inilah teknologi manufaktur Filament Winding! 🧵⚙️\n\nSerat kaca (glass fiber roving) direndam resin lalu dililit secara presisi pada mandrel berputar sesuai sudut dan ketebalan struktur yang dihitung secara engineering. Hasilnya: pipa komposit yang ringan, kuat, dan tahan korosi.\n\nPenasaran dengan proses manufaktur komposit lainnya? Tulis topik yang ingin kami bahas di komentar! 👇\n\n#FilamentWinding #ManufakturKomposit #Fiberglass #TeknikMesin #TeknikMaterial #HowItsMade #PILARK",
+      ttCaption: "Begini caranya serat kaca tipis berubah jadi pipa infrastruktur super kuat lewat proses Filament Winding! ⚙️🔥 Next mau dibahas proses bikin produk komposit apa lagi? #filamentwinding #manufaktur #teknikmaterial #engineering #pilark",
+    },
+    {
+      id: "ep09",
+      week: 3,
+      slot: "Minggu 3 · Sab 11:30 WIB",
+      title: "Kok Sambungan Pipa Bisa Kedap Air? (GRP Jacking Pipe)",
+      meta: "1:15 · Detail Kopling & Seal EPDM",
+      ytUrl: "https://www.youtube.com/shorts/zlTwp6U8fSQ",
+      cover: "assets/social/covers/cover-09-sambungan-kedap-air.png",
+      igCaption: "Di saluran air limbah dan drainase bawah tanah, titik paling kritis bukan cuma badan pipanya—tapi sambungannya! 💧🔒\n\nSambungan GRP Jacking Pipe menggunakan kopling presisi dan seal elastomer EPDM yang dirancang tetap kedap air meski menahan tekanan tanah dan pergeseran minor di bawah permukaan.\n\nTonton seluruh seri edukasi 3D kami di YouTube @PilarKomposit & klik link di bio untuk katalog teknis 2026!\n\n#SambunganPipa #GRPJackingPipe #AntiBocor #Drainase #AirLimbah #TeknikSipil #PILARKComposites",
+      ttCaption: "Kok sambungan pipa bawah tanah gak bocor padahal ditekan tanah berton-ton? 🔒💧 Ini rahasia desain kopling & seal kedap air pada GRP Jacking Pipe! #pipagrp #tekniksipil #infrastruktur #engineering #pilark",
+    },
+  ];
+
+  const SOCIAL_ASSETS = [
+    { label: "Avatar Light", sub: "1080×1080 · IG & TikTok", path: "assets/social/pilark-avatar-light-1080.png" },
+    { label: "Avatar Dark", sub: "1080×1080 · Alternatif", path: "assets/social/pilark-avatar-dark-1080.png" },
+    { label: "Highlight: About", sub: "1080×1080 · IG Story", path: "assets/social/highlights/highlight-about.png" },
+    { label: "Highlight: Produk", sub: "1080×1080 · IG Story", path: "assets/social/highlights/highlight-produk.png" },
+    { label: "Highlight: Sertifikasi", sub: "1080×1080 · IG Story", path: "assets/social/highlights/highlight-sertifikasi.png" },
+    { label: "Highlight: Edukasi 3D", sub: "1080×1080 · IG Story", path: "assets/social/highlights/highlight-edukasi3d.png" },
+    { label: "Highlight: Proyek", sub: "1080×1080 · IG Story", path: "assets/social/highlights/highlight-proyek.png" },
+    { label: "Highlight: Katalog", sub: "1080×1080 · IG Story", path: "assets/social/highlights/highlight-katalog.png" },
+    { label: "Pin Carousel #1", sub: "1080×1350 · About PILARK", path: "assets/social/carousels/pin-01-about-pilark-cover.png" },
+    { label: "Pin Carousel #3", sub: "1080×1350 · 8 Keunggulan GFRP", path: "assets/social/carousels/pin-03-why-gfrp-8-benefits.png" },
+  ];
+
+  function loadSocialProgress() {
+    try {
+      return JSON.parse(localStorage.getItem(SOCIAL_PROGRESS_KEY) || "{}");
+    } catch {
+      return {};
+    }
+  }
+
+  function saveSocialProgress(map) {
+    try {
+      localStorage.setItem(SOCIAL_PROGRESS_KEY, JSON.stringify(map));
+    } catch {}
+  }
+
+  async function copySocialText(text, label) {
+    try {
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(text);
+      } else {
+        const ta = document.createElement("textarea");
+        ta.value = text;
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand("copy");
+        ta.remove();
+      }
+      setStatus(`${label} berhasil disalin ke clipboard!`, "success");
+    } catch {
+      setStatus(`Gagal menyalin ${label}.`, "error");
+    }
+  }
+
+  function renderSocialStudio() {
+    const chHost = $("voSocialChannels");
+    if (chHost) {
+      chHost.innerHTML = SOCIAL_CHANNELS.map(
+        (ch) => `<article class="vo-social-ch-card">
+          <div class="vo-social-ch-head">
+            <span class="vo-social-ch-badge ${esc(ch.key)}">${esc(ch.platform)}</span>
+            <small style="font-size:.72rem;color:#647885;font-weight:700">${esc(ch.status)}</small>
+          </div>
+          <div class="vo-social-ch-handle">${esc(ch.handle)}</div>
+          <div style="font-size:.7rem;font-weight:800;text-transform:uppercase;letter-spacing:.06em;color:#047bc2">${esc(ch.bioLabel)}</div>
+          <div class="vo-social-ch-bio">${esc(ch.bioText)}</div>
+          <div class="vo-social-ch-actions">
+            <button type="button" class="vo-social-copy-btn" data-social-copy-ch="${esc(ch.key)}">📋 Copy Bio / Copy</button>
+            <a class="vo-social-link-btn" href="${esc(ch.url)}" target="_blank" rel="noopener">Buka ${esc(ch.platform)} ↗</a>
+          </div>
+        </article>`
+      ).join("");
+      chHost.querySelectorAll("[data-social-copy-ch]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          const item = SOCIAL_CHANNELS.find((c) => c.key === btn.dataset.socialCopyCh);
+          if (item) copySocialText(item.bioText, `Copy ${item.platform} (${item.handle})`);
+        });
+      });
+    }
+
+    const progress = loadSocialProgress();
+    const totalTasks = SOCIAL_QUEUE.length * 3;
+    let doneCount = 0;
+    SOCIAL_QUEUE.forEach((item) => {
+      if (progress[`${item.id}:yt`]) doneCount++;
+      if (progress[`${item.id}:ig`]) doneCount++;
+      if (progress[`${item.id}:tt`]) doneCount++;
+    });
+    const progEl = $("voSocialProgressLabel");
+    if (progEl) progEl.textContent = `${doneCount} / ${totalTasks}`;
+
+    const qHost = $("voSocialQueue");
+    if (qHost) {
+      const list = SOCIAL_QUEUE.filter((it) => state.socialWeekFilter === "all" || String(it.week) === String(state.socialWeekFilter));
+      qHost.innerHTML = list
+        .map((item) => {
+          const ytDone = !!progress[`${item.id}:yt`];
+          const igDone = !!progress[`${item.id}:ig`];
+          const ttDone = !!progress[`${item.id}:tt`];
+          return `<article class="vo-social-item">
+            <div class="vo-social-thumb-row">
+              <a class="vo-social-cover-thumb" href="${esc(item.cover)}" target="_blank" rel="noopener" title="Buka Cover 9:16">
+                <img src="${esc(item.cover)}" alt="${esc(item.title)}" loading="lazy">
+              </a>
+              <div class="vo-social-item-meta">
+                <span class="vo-social-slot">${esc(item.slot)}</span>
+                <h4>${esc(item.title)}</h4>
+                <small>${esc(item.meta)}</small>
+                <a href="${esc(item.ytUrl)}" target="_blank" rel="noopener" style="font-size:.73rem;font-weight:800;color:#0284c7;text-decoration:none">Tonton di YouTube Shorts ↗</a>
+              </div>
+            </div>
+            <div class="vo-social-checks">
+              <label class="vo-social-check ${ytDone ? "done" : ""}"><input type="checkbox" data-social-check="${esc(item.id)}:yt" ${ytDone ? "checked" : ""}>YT Pin</label>
+              <label class="vo-social-check ${igDone ? "done" : ""}"><input type="checkbox" data-social-check="${esc(item.id)}:ig" ${igDone ? "checked" : ""}>IG Reels</label>
+              <label class="vo-social-check ${ttDone ? "done" : ""}"><input type="checkbox" data-social-check="${esc(item.id)}:tt" ${ttDone ? "checked" : ""}>TikTok</label>
+            </div>
+            <div class="vo-social-item-foot">
+              <button type="button" class="vo-social-copy-btn" data-social-copy-ig="${esc(item.id)}">📋 Caption IG</button>
+              <button type="button" class="vo-social-copy-btn" data-social-copy-tt="${esc(item.id)}">📋 Caption TikTok</button>
+              <a class="vo-social-link-btn" href="${esc(item.cover)}" download>⬇ Cover PNG</a>
+            </div>
+          </article>`;
+        })
+        .join("");
+
+      qHost.querySelectorAll("[data-social-check]").forEach((cb) => {
+        cb.addEventListener("change", () => {
+          const map = loadSocialProgress();
+          map[cb.dataset.socialCheck] = cb.checked;
+          saveSocialProgress(map);
+          renderSocialStudio();
+        });
+      });
+      qHost.querySelectorAll("[data-social-copy-ig]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          const it = SOCIAL_QUEUE.find((x) => x.id === btn.dataset.socialCopyIg);
+          if (it) copySocialText(it.igCaption, `Caption Instagram (${it.id.toUpperCase()})`);
+        });
+      });
+      qHost.querySelectorAll("[data-social-copy-tt]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          const it = SOCIAL_QUEUE.find((x) => x.id === btn.dataset.socialCopyTt);
+          if (it) copySocialText(it.ttCaption, `Caption TikTok (${it.id.toUpperCase()})`);
+        });
+      });
+    }
+
+    const aHost = $("voSocialAssets");
+    if (aHost && !aHost.dataset.rendered) {
+      aHost.dataset.rendered = "1";
+      aHost.innerHTML = SOCIAL_ASSETS.map(
+        (a) => `<article class="vo-asset-card">
+          <a class="vo-asset-preview" href="${esc(a.path)}" target="_blank" rel="noopener">
+            <img src="${esc(a.path)}" alt="${esc(a.label)}" loading="lazy">
+          </a>
+          <b>${esc(a.label)}</b>
+          <small>${esc(a.sub)}</small>
+          <a class="vo-social-copy-btn" style="justify-content:center" href="${esc(a.path)}" download>⬇ Download PNG</a>
+        </article>`
+      ).join("");
+    }
+  }
+
   function showTab(name) {
     state.activeTab = name;
     document.querySelectorAll("[data-vo-tab]").forEach((b) => b.classList.toggle("active", b.dataset.voTab === name));
@@ -1077,11 +1370,35 @@
     });
     if (name === "floor") ensure3D();
     if (name === "command") loadThreadMessages();
+    if (name === "social") renderSocialStudio();
   }
 
   function bindEvents() {
     document.querySelectorAll("[data-vo-tab]").forEach((btn) => {
       btn.addEventListener("click", () => showTab(btn.dataset.voTab));
+    });
+    document.querySelectorAll("[data-vo-social-week]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        state.socialWeekFilter = btn.dataset.voSocialWeek;
+        document.querySelectorAll("[data-vo-social-week]").forEach((b) => b.classList.toggle("active", b === btn));
+        renderSocialStudio();
+      });
+    });
+    $("voSocialGenForm")?.addEventListener("submit", (e) => {
+      e.preventDefault();
+      const topic = $("voSocialTopic")?.value || "GRP Jacking Pipe";
+      const format = $("voSocialFormat")?.value || "Script Video Animasi 3D + Caption";
+      const platform = $("voSocialPlatform")?.value || "YouTube Shorts, Instagram, dan TikTok";
+      const prompt = `Buatkan paket konten media sosial PILARK Composites (PT Panca Integra Laguna Reksa) untuk topik "${topic}" dalam format "${format}" untuk ${platform}.\nSertakan:\n1. Hook 3 detik pertama yang kuat\n2. Script / outline visual terstruktur (Bahasa Indonesia teknis tapi mudah dipahami)\n3. Caption siap posting + hashtag relevan untuk Instagram (@pilarkomposit) & TikTok (@pilark.composites)\n4. Pinned comment dengan CTA ke https://pilarkomposit.com/links.html dan email support@pilarkomposit.com.`;
+      state.selectedAgent = "content_rd";
+      showTab("command");
+      renderCommandRail();
+      loadThreadMessages();
+      const input = $("voCommandInput");
+      if (input) {
+        input.value = prompt;
+        $("voCommandForm")?.requestSubmit();
+      }
     });
     document.querySelectorAll("[data-vo-task-filter]").forEach((btn) => {
       btn.addEventListener("click", () => {
@@ -1170,5 +1487,6 @@
     ensure3D();
     subscribeRealtime();
     if (state.activeTab === "command") await loadThreadMessages();
+    if (state.activeTab === "social") renderSocialStudio();
   };
 })();
