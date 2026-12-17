@@ -1253,4 +1253,52 @@ document.addEventListener('DOMContentLoaded',async()=>{
   }catch(err){
     showLogin('Unable to verify your login session. Please sign in again.');
   }
+
+  // Automatic Mobile Card-Table Engine (all CMS views except AI Virtual Office, Expense Center custom cards & Research Gantt)
+  (function initMobileResponsiveTables(){
+    const enhanceTable=(table)=>{
+      if(!table||table.closest('#view-virtual-office')||table.closest('#view-transaction-input'))return;
+      if(table.classList.contains('research-gantt-table')||table.classList.contains('purchase-doc-table')||table.dataset.noMobileCards==='1')return;
+      const thead=table.tHead;
+      const headerRow=thead?.rows?.[thead.rows.length-1];
+      if(!headerRow||headerRow.cells.length<3)return;
+      const labels=Array.from(headerRow.cells).map(th=>(th.textContent||'').replace(/\s+/g,' ').trim());
+      if(!labels.some(Boolean))return;
+      table.classList.add('mobile-card-table');
+      const wideTable=labels.length>=8;
+      Array.from(table.tBodies||[]).forEach(tbody=>{
+        Array.from(tbody.rows||[]).forEach(tr=>{
+          const cells=Array.from(tr.cells||[]);
+          if(cells.length===1&&cells[0].colSpan>1){
+            tr.classList.add('mobile-empty-row');
+            return;
+          }
+          tr.classList.remove('mobile-empty-row');
+          cells.forEach((td,idx)=>{
+            const label=labels[idx]||'';
+            if(label&&td.getAttribute('data-label')!==label){
+              td.setAttribute('data-label',label);
+            }
+            const rawText=(td.textContent||'').trim();
+            const isTrivialDash=wideTable&&idx>0&&(rawText==='—'||rawText==='-'||rawText==='')&&!td.querySelector('button,a,input,select');
+            td.classList.toggle('mobile-dash-cell',isTrivialDash);
+          });
+        });
+      });
+    };
+    const enhanceAll=()=>{
+      document.querySelectorAll('#adminApp table').forEach(enhanceTable);
+    };
+    let rafId=0;
+    const schedule=()=>{
+      if(rafId)return;
+      rafId=requestAnimationFrame(()=>{rafId=0;enhanceAll();});
+    };
+    enhanceAll();
+    const root=document.getElementById('adminApp');
+    if(root&&typeof MutationObserver!=='undefined'){
+      const obs=new MutationObserver(schedule);
+      obs.observe(root,{childList:true,subtree:true});
+    }
+  })();
 });
