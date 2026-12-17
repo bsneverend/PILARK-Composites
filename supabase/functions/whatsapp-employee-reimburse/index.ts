@@ -18,10 +18,12 @@ import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import { encodeBase64 } from "https://deno.land/std@0.224.0/encoding/base64.ts";
 import {
   WA_CORS_HEADERS,
+  getFinanceManagerConfig,
   getWhatsAppConfig,
   jsonResponse,
   normalizeWaPhone,
   sanitizeWhatsAppText,
+  sendPrivateFinanceWhatsApp,
 } from "../_shared/whatsapp.ts";
 
 const VISION_MODELS = [
@@ -882,7 +884,8 @@ Deno.serve(async (req: Request) => {
 
       const intentPrompt =
         `Kamu adalah Clara, Finance Controller dari Divisi Finance & Accounting PT Panca Integra Laguna Reksa (PILARK Composites), sedang chat WhatsApp langsung dengan rekan kerja "${emp.employee_name}".\n` +
-        `GAYA BICARA (WAJIB): Bicara persis seperti rekan kerja manusia asli di kantor — ramah, luwes, hangat, tanggap, tidak kaku, tidak seperti robot atau template. Pahami bahasa santai/singkatan/typo ("yg kmrn", "catetan", "hapus yg ini"). DILARANG memakai tanda bintang Markdown (** atau *) atau kalimat klise AI.\n\n` +
+        `GAYA BICARA (WAJIB): Bicara persis seperti rekan kerja manusia asli di kantor — ramah, luwes, hangat, tanggap, tidak kaku, tidak seperti robot atau template. Pahami bahasa santai/singkatan/typo ("yg kmrn", "catetan", "hapus yg ini"). DILARANG memakai tanda bintang Markdown (** atau *) atau kalimat klise AI.\n` +
+        `ATURAN HAPUS/UBAH: Kamu hanya boleh langsung menghapus/mengubah pengajuan jika di Odoo statusnya masih "draft". Jika sudah di-approve/diproses, kamu wajib minta izin dulu ke Finance Manager. PENTING: Tetap klasifikasikan permintaan hapus sebagai "delete_own_draft" dan permintaan ubah/revisi sebagai "update_own_draft" (berapa pun statusnya di daftar), karena server akan mengecek status live Odoo dan otomatis menghubungi Finance Manager bila sudah non-draft.\n\n` +
         `Riwayat chat terakhir:\n${JSON.stringify(recentDialogue)}\n\n` +
         `Pesan terbaru dari ${emp.employee_name}: "${caption}"\n` +
         (quotedTx
@@ -932,12 +935,106 @@ Deno.serve(async (req: Request) => {
     const targetId = String(quotedTx?.id || aiDecision.target_transaction_id || "").trim();
     const targetTx = targetId ? recentList.find((t: any) => t.id === targetId) || null : null;
 
+    // Helper: Escalate non-draft (already approved/submitted/posted) delete or update request to Finance Manager via Private WA
+    const escalateNonDraftToFinanceManager = async (opts: {
+      requestedAction: "delete" | "update";
+      odooId: number;
+      liveState: string;
+      tx: any;
+      odooVals?: Record<string, unknown>;
+      newAmount?: number;
+      newDate?: string;
+      newDescription?: string;
+      noteText?: string;
+    }) => {
+      const { name: managerName } = getFinanceManagerConfig();
+      const cleanDesc = String(opts.tx.description || "Reimbursement").replace(/^\[Via WA\]\s*/i, "");
+      const amountFmt = formatIdr(Number(opts.tx.amount || 0));
+      const code = `FIN-${Math.floor(1000 + Math.random() * 9000)}`;
+      const expiresAt = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString();
+      const actionLabel = opts.requestedAction === "update" ? "ubah/koreksi" : "hapus";
+
+      await db.from("finance_odoo_private_confirmations").insert({
+        confirmation_code: code,
+        model: "hr.expense",
+        action_type: opts.requestedAction === "update" ? "write_record" : "unlink_record",
+        record_ids: opts.odooId > 0 ? [opts.odooId] : [],
+        vals: {
+          method_name: null,
+          vals: opts.odooVals || {},
+          escalation_context: {
+            source: "employee_wa_escalation",
+            requested_action: opts.requestedAction,
+            employee_name: emp.employee_name,
+            employee_wa_phone: waPhone,
+            transaction_input_id: opts.tx.id,
+            current_odoo_state: opts.liveState,
+            description: cleanDesc,
+            amount: Number(opts.tx.amount || 0),
+            employee_message: caption,
+            new_amount: opts.newAmount ?? null,
+            new_date: opts.newDate ?? null,
+            new_description: opts.newDescription ?? null,
+          },
+        },
+        summary_text: `Permintaan ${actionLabel} dari ${emp.employee_name} untuk Expense #${opts.odooId} (${cleanDesc}, ${amountFmt}) yang sudah berstatus "${opts.liveState}" di Odoo.`,
+        status: "pending",
+        expires_at: expiresAt,
+      });
+
+      const fmMsg =
+        `Halo ${managerName}, izin minta persetujuan sebentar ya Bu.\n\n` +
+        `${emp.employee_name} barusan chat saya minta ${actionLabel} pengajuan reimburse Expense #${opts.odooId} (${cleanDesc}, ${amountFmt}, tgl ${opts.tx.transaction_date}) dengan pesan: "${caption.slice(0, 220)}".\n` +
+        (opts.requestedAction === "update" && opts.noteText
+          ? `Usulan perubahannya: Nominal ${formatIdr(Number(opts.newAmount || opts.tx.amount || 0))}, Tanggal ${opts.newDate || opts.tx.transaction_date}, Catatan: ${opts.noteText}.\n`
+          : "") +
+        `Karena di Odoo statusnya sudah "${opts.liveState}" (bukan draft lagi), saya belum berani ${actionLabel} sendiri tanpa izin Ibu.\n\n` +
+        `Kalau Ibu izinkan saya bantu ${actionLabel} di Odoo, cukup balas "oke" atau "setuju" aja ya Bu — atau balas "jangan" kalau tidak disetujui (ref: ${code}).`;
+
+      const fmRes = await sendPrivateFinanceWhatsApp(db, {
+        messageKind: "reminder",
+        message: fmMsg,
+      });
+
+      const stateLabel =
+        opts.liveState === "approved"
+          ? "sudah di-approve"
+          : opts.liveState === "done" || opts.liveState === "posted"
+            ? "sudah diposting/diproses"
+            : `sudah berstatus "${opts.liveState}"`;
+
+      const empMsg = fmRes.ok
+        ? `Halo ${emp.employee_name}, saya barusan cek di Odoo — pengajuan "${cleanDesc}" (${amountFmt}, Expense #${opts.odooId}) ${stateLabel} (bukan draft lagi), jadi saya tidak bisa langsung ${actionLabel} sendiri.\n\nSaya sudah langsung hubungi ${managerName} untuk minta izin terlebih dahulu ya. Begitu ada persetujuan, langsung saya proses di Odoo dan kabari lagi di sini.`
+        : `Halo ${emp.employee_name}, saya barusan cek di Odoo — pengajuan "${cleanDesc}" (${amountFmt}, Expense #${opts.odooId}) ${stateLabel} (bukan draft lagi), jadi saya tidak bisa langsung ${actionLabel} sendiri.\n\nUntuk pengajuan yang sudah di-approve/diproses, harus ada izin dari ${managerName} terlebih dahulu. Boleh tolong koordinasi/konfirmasi ke ${managerName} ya — begitu beliau menyetujui ke saya, langsung saya bantu ${actionLabel} di Odoo.`;
+
+      const sendRes = await sendEmployeeWaText(waPhone, empMsg);
+      if (logId) {
+        await db
+          .from("employee_reimbursement_wa_logs")
+          .update({ transaction_input_id: opts.tx.id, processing_status: "replied" })
+          .eq("id", logId);
+      }
+      await db.from("employee_reimbursement_wa_logs").insert({
+        employee_id: emp.id || null,
+        employee_name: emp.employee_name,
+        wa_phone: waPhone,
+        wa_message_id: sendRes.wamid,
+        direction: "outbound",
+        message_type: "text",
+        caption_or_text: empMsg,
+        transaction_input_id: opts.tx.id,
+        processing_status: sendRes.ok ? "replied" : "error",
+        error_message: sendRes.ok ? null : sendRes.error || null,
+      });
+
+      return { ok: true, escalated: true, fm_notified: fmRes.ok, confirmation_code: code, liveState: opts.liveState };
+    };
+
     // --- INTENT 1: DELETE / CANCEL OWN DRAFT ---
     if (intent === "delete_own_draft") {
       if (!targetTx) {
         const notFoundMsg =
-          `Halo ${emp.employee_name}, saya belum menemukan draft struk yang dimaksud. Boleh tolong balas (reply/quote) langsung pada foto/PDF struk atau pesan konfirmasi yang ingin dihapus ya?\n\n` +
-          `Salam, Clara — Divisi Finance & Accounting PILARK`;
+          `Halo ${emp.employee_name}, saya belum ketemu draft struk yang dimaksud nih. Boleh tolong reply langsung di foto/PDF struk atau pesan konfirmasi yang mau dihapus ya, biar saya tidak salah hapus.`;
         const sendRes = await sendEmployeeWaText(waPhone, notFoundMsg);
         if (logId) await db.from("employee_reimbursement_wa_logs").update({ processing_status: "replied" }).eq("id", logId);
         await db.from("employee_reimbursement_wa_logs").insert({
@@ -954,34 +1051,33 @@ Deno.serve(async (req: Request) => {
         return jsonResponse({ ok: true, mode: "delete_target_not_found" });
       }
 
-      // Hard server guardrail: verify live Odoo state is strictly 'draft' before deleting
+      // Hard server guardrail: verify live Odoo state is STRICTLY 'draft' before deleting!
       const odooId = Number(targetTx.odoo_expense_id || 0);
       if (odooId > 0) {
         const liveRows = odooRecords(await odooRpc("hr.expense", "read", { ids: [odooId], fields: ["id", "state", "name"] }));
         const liveState = String(liveRows[0]?.state || "").toLowerCase();
         if (liveRows.length > 0 && liveState !== "draft") {
-          const blockedMsg =
-            `Maaf ${emp.employee_name}, pengajuan "${String(targetTx.description || "").replace(/^\[Via WA\]\s*/i, "")}" (${formatIdr(Number(targetTx.amount || 0))}, Expense #${odooId}) sudah berstatus "${liveState}" di Odoo sehingga tidak dapat dihapus mandiri. Mohon koordinasi langsung dengan Tim Finance ya.\n\n` +
-            `Salam, Clara — Divisi Finance & Accounting PILARK`;
-          const sendRes = await sendEmployeeWaText(waPhone, blockedMsg);
-          if (logId) {
-            await db.from("employee_reimbursement_wa_logs").update({ transaction_input_id: targetTx.id, processing_status: "replied" }).eq("id", logId);
-          }
-          await db.from("employee_reimbursement_wa_logs").insert({
-            employee_id: emp.id || null,
-            employee_name: emp.employee_name,
-            wa_phone: waPhone,
-            wa_message_id: sendRes.wamid,
-            direction: "outbound",
-            message_type: "text",
-            caption_or_text: blockedMsg,
-            transaction_input_id: targetTx.id,
-            processing_status: sendRes.ok ? "replied" : "error",
+          const escRes = await escalateNonDraftToFinanceManager({
+            requestedAction: "delete",
+            odooId,
+            liveState,
+            tx: targetTx,
           });
-          return jsonResponse({ ok: true, mode: "delete_blocked_non_draft", liveState });
+          return jsonResponse({ ...escRes, mode: "delete_escalated_to_finance_manager" });
         }
         if (liveRows.length > 0) {
           await odooRpc("hr.expense", "unlink", { ids: [odooId] });
+        }
+      } else {
+        const localState = String(targetTx.odoo_expense_state || targetTx.status || "draft").toLowerCase();
+        if (!["draft", "error", "needs_review"].includes(localState)) {
+          const escRes = await escalateNonDraftToFinanceManager({
+            requestedAction: "delete",
+            odooId: 0,
+            liveState: localState,
+            tx: targetTx,
+          });
+          return jsonResponse({ ...escRes, mode: "delete_escalated_to_finance_manager" });
         }
       }
 
@@ -1006,12 +1102,11 @@ Deno.serve(async (req: Request) => {
 
       const cleanDesc = String(targetTx.description || "Struk reimburse").replace(/^\[Via WA\]\s*/i, "");
       const delReply =
-        `Baik ${emp.employee_name}, draft reimburse berikut sudah saya hapus dari ${odooId > 0 ? `Odoo (Draft Expense #${odooId}) dan ` : ""}Expense Center:\n\n` +
+        `Siap ${emp.employee_name}, karena statusnya masih draft, pengajuan ini sudah langsung saya hapus dari ${odooId > 0 ? `Odoo (Draft Expense #${odooId}) dan ` : ""}Expense Center ya:\n\n` +
         `• Tanggal: ${targetTx.transaction_date}\n` +
         `• Nominal: ${formatIdr(Number(targetTx.amount || 0))}\n` +
         `• Keterangan: ${cleanDesc}\n\n` +
-        `Silakan kirim ulang foto/PDF struk yang benar kapan saja jika diperlukan.\n\n` +
-        `Salam, Clara — Divisi Finance & Accounting PILARK Composites`;
+        `Kalau mau kirim ulang struk penggantinya, langsung kirim ke sini aja ya.`;
 
       const sendRes = await sendEmployeeWaText(waPhone, delReply);
       await db.from("employee_reimbursement_wa_logs").insert({
@@ -1031,39 +1126,51 @@ Deno.serve(async (req: Request) => {
 
     // --- INTENT 2: UPDATE / ADD NOTE TO OWN DRAFT ---
     if (intent === "update_own_draft" && targetTx) {
-      const odooId = Number(targetTx.odoo_expense_id || 0);
-      let canEditOdoo = true;
-      if (odooId > 0) {
-        const liveRows = odooRecords(await odooRpc("hr.expense", "read", { ids: [odooId], fields: ["id", "state"] }));
-        if (liveRows.length > 0 && String(liveRows[0].state || "").toLowerCase() !== "draft") {
-          canEditOdoo = false;
-        }
-      }
-
-      if (!canEditOdoo) {
-        const blockedMsg =
-          `Maaf ${emp.employee_name}, Expense #${odooId} sudah diproses di Odoo sehingga tidak dapat diubah mandiri. Mohon hubungi Tim Finance untuk koreksi ya.\n\n` +
-          `Salam, Clara — Divisi Finance & Accounting PILARK`;
-        const sendRes = await sendEmployeeWaText(waPhone, blockedMsg);
-        await db.from("employee_reimbursement_wa_logs").insert({
-          employee_id: emp.id || null,
-          employee_name: emp.employee_name,
-          wa_phone: waPhone,
-          wa_message_id: sendRes.wamid,
-          direction: "outbound",
-          message_type: "text",
-          caption_or_text: blockedMsg,
-          transaction_input_id: targetTx.id,
-          processing_status: sendRes.ok ? "replied" : "error",
-        });
-        return jsonResponse({ ok: true, mode: "update_blocked_non_draft" });
-      }
-
       const newAmount = aiDecision.new_amount != null && Number(aiDecision.new_amount) > 0 ? Number(aiDecision.new_amount) : Number(targetTx.amount || 0);
       const rawNewDate = String(aiDecision.new_date || "").trim();
       const newDate = /^\d{4}-\d{2}-\d{2}$/.test(rawNewDate) ? rawNewDate : String(targetTx.transaction_date);
       const noteText = String(aiDecision.new_note || caption).trim();
       const newDesc = `${String(targetTx.description || "")} | Catatan karyawan: ${noteText}`.slice(0, 600);
+
+      const odooId = Number(targetTx.odoo_expense_id || 0);
+      if (odooId > 0) {
+        const liveRows = odooRecords(await odooRpc("hr.expense", "read", { ids: [odooId], fields: ["id", "state"] }));
+        const liveState = String(liveRows[0]?.state || "").toLowerCase();
+        if (liveRows.length > 0 && liveState !== "draft") {
+          const escRes = await escalateNonDraftToFinanceManager({
+            requestedAction: "update",
+            odooId,
+            liveState,
+            tx: targetTx,
+            odooVals: {
+              total_amount: newAmount,
+              date: newDate,
+              name: newDesc.replace(/^\[Via WA\]\s*/i, "").slice(0, 255),
+              description: newDesc,
+            },
+            newAmount,
+            newDate,
+            newDescription: newDesc,
+            noteText,
+          });
+          return jsonResponse({ ...escRes, mode: "update_escalated_to_finance_manager" });
+        }
+      } else {
+        const localState = String(targetTx.odoo_expense_state || targetTx.status || "draft").toLowerCase();
+        if (!["draft", "error", "needs_review"].includes(localState)) {
+          const escRes = await escalateNonDraftToFinanceManager({
+            requestedAction: "update",
+            odooId: 0,
+            liveState: localState,
+            tx: targetTx,
+            newAmount,
+            newDate,
+            newDescription: newDesc,
+            noteText,
+          });
+          return jsonResponse({ ...escRes, mode: "update_escalated_to_finance_manager" });
+        }
+      }
 
       await db
         .from("odoo_transaction_inputs")
@@ -1095,11 +1202,11 @@ Deno.serve(async (req: Request) => {
       }
 
       const updReply =
-        `Baik ${emp.employee_name}, perubahan pada draft reimburse${odooId > 0 ? ` (Odoo Draft Expense #${odooId})` : ""} sudah saya perbarui:\n\n` +
+        `Oke ${emp.employee_name}, perubahan pada draft reimburse${odooId > 0 ? ` (Odoo Draft Expense #${odooId})` : ""} sudah saya update ya:\n\n` +
         `• Tanggal: ${newDate}\n` +
         `• Nominal: ${formatIdr(newAmount)}\n` +
         `• Catatan: ${noteText}\n\n` +
-        `Salam, Clara — Divisi Finance & Accounting PILARK Composites`;
+        `Kalau ada yang perlu direvisi lagi, kabari aja ya.`;
       const sendRes = await sendEmployeeWaText(waPhone, updReply);
       await db.from("employee_reimbursement_wa_logs").insert({
         employee_id: emp.id || null,

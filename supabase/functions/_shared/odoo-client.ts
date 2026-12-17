@@ -59,6 +59,10 @@ const ALLOWED_SENSITIVE_METHODS = new Set([
   "action_submit_sheet",
   "approve_expense_sheets",
   "action_approve_expense_sheets",
+  "action_approve",
+  "action_reset",
+  "action_reset_expense_sheets",
+  "reset_expense_sheets",
   "refuse_expense",
   "action_refuse",
   "action_confirm",
@@ -372,6 +376,32 @@ export async function executeOdooSensitiveActionNow(args: {
 
   if (actionType === "unlink_record") {
     const before = await inspectOdooTargetSnapshot(model, ids);
+    if (model === "hr.expense") {
+      const nonDraftIds = before
+        .filter((r) => String(r.state || "").toLowerCase() !== "draft")
+        .map((r) => Number(r.id))
+        .filter((id) => Number.isInteger(id) && id > 0);
+      if (nonDraftIds.length > 0) {
+        let resetOk = false;
+        let lastResetErr = "";
+        for (const resetMethod of ["action_reset", "button_draft"]) {
+          try {
+            await odooJson2(model, resetMethod, { ids: nonDraftIds });
+            resetOk = true;
+            break;
+          } catch (e) {
+            lastResetErr = e instanceof Error ? e.message : String(e);
+          }
+        }
+        if (!resetOk) {
+          return {
+            ok: false,
+            error: `Expense sudah berstatus non-draft di Odoo dan belum bisa otomatis di-reset ke draft (${lastResetErr.slice(0, 220)}). Jika sudah ada journal entry / pembayaran posted, journal tersebut perlu di-reset atau dibatalkan terlebih dahulu.`,
+            records_before: before,
+          };
+        }
+      }
+    }
     await odooJson2(model, "unlink", { ids });
     return {
       ok: true,

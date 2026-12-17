@@ -1260,14 +1260,79 @@ export const PILARK_TOOLS: Record<string, ToolDeclaration> = {
 
       // --- PRIVATE WHATSAPP MODE: Server-Enforced 2-Step Confirmation (100% invisible in CMS/Admin) ---
       if (ctx.privateMode) {
+        const notifyEscalatedEmployee = async (
+          esc: Record<string, unknown>,
+          msgText: string,
+        ): Promise<boolean> => {
+          const empPhone = String(esc.employee_wa_phone || "").trim();
+          const empName = String(esc.employee_name || "Karyawan PILARK").trim();
+          if (!empPhone || !msgText) return false;
+          try {
+            const hookSecret = (Deno.env.get("AI_OFFICE_WEBHOOK_SECRET") ?? "").trim();
+            const res = await fetch(`${ctx.supabaseUrl}/functions/v1/whatsapp-employee-reimburse`, {
+              method: "POST",
+              headers: {
+                "Content-Type": "application/json",
+                Authorization: `Bearer ${ctx.serviceRoleKey}`,
+                ...(hookSecret ? { "x-ai-office-webhook-secret": hookSecret } : {}),
+              },
+              body: JSON.stringify({
+                action: "send_employee_update",
+                wa_phone: empPhone,
+                employee_name: empName,
+                message: msgText,
+              }),
+              signal: AbortSignal.timeout(15000),
+            });
+            return res.ok;
+          } catch (e) {
+            console.warn("Failed to send employee escalation follow-up WA:", e);
+            return false;
+          }
+        };
+
         const cancelCode = String(args.cancel_confirmation_code || "").trim().toUpperCase();
         if (cancelCode) {
+          const { data: cancelledRow } = await ctx.adminDb
+            .from("finance_odoo_private_confirmations")
+            .select("*")
+            .eq("confirmation_code", cancelCode)
+            .eq("status", "pending")
+            .maybeSingle();
+
           await ctx.adminDb
             .from("finance_odoo_private_confirmations")
             .update({ status: "cancelled" })
             .eq("confirmation_code", cancelCode)
             .eq("status", "pending");
-          return { ok: true, status: "cancelled", confirmation_code: cancelCode, message: `Permintaan ${cancelCode} telah dibatalkan.` };
+
+          let employeeNotified = false;
+          const storedCancelVals =
+            cancelledRow?.vals && typeof cancelledRow.vals === "object"
+              ? (cancelledRow.vals as Record<string, unknown>)
+              : {};
+          const esc =
+            storedCancelVals.escalation_context && typeof storedCancelVals.escalation_context === "object"
+              ? (storedCancelVals.escalation_context as Record<string, unknown>)
+              : null;
+          if (esc && esc.source === "employee_wa_escalation") {
+            const { name: managerName } = getFinanceManagerConfig();
+            const empName = String(esc.employee_name || "Rekan PILARK").trim();
+            const expId = Array.isArray(cancelledRow?.record_ids) ? Number(cancelledRow.record_ids[0] || 0) : 0;
+            const actWord = esc.requested_action === "update" ? "perubahan" : "penghapusan";
+            employeeNotified = await notifyEscalatedEmployee(
+              esc,
+              `Halo ${empName}, izin update ya — terkait permintaan ${actWord} pengajuan${expId > 0 ? ` Expense #${expId}` : ""} (${String(esc.description || "reimburse")}) yang statusnya sudah diproses di Odoo, saat ini belum dapat disetujui oleh ${managerName}, jadi datanya tetap dipertahankan seperti semula ya. Kalau ada hal lain yang perlu dibantu, kabari saya aja.`,
+            );
+          }
+
+          return {
+            ok: true,
+            status: "cancelled",
+            confirmation_code: cancelCode,
+            employee_notified: employeeNotified,
+            message: `Permintaan ${cancelCode} telah dibatalkan${employeeNotified ? " dan karyawan terkait sudah dikabari" : ""}.`,
+          };
         }
 
         const confCode = String(args.confirmation_code || "").trim().toUpperCase();
@@ -1316,12 +1381,12 @@ export const PILARK_TOOLS: Record<string, ToolDeclaration> = {
             .eq("id", pending.id);
           return {
             ok: false,
-            error: `Kode konfirmasi "${confCode}" sudah kedaluwarsa (>30 menit). Buat permintaan konfirmasi baru.`,
+            error: `Kode konfirmasi "${confCode}" sudah kedaluwarsa. Buat permintaan konfirmasi baru.`,
           };
         }
 
         // Mathematical anti-self-approval check: an inbound WhatsApp message from Finance Manager MUST exist AFTER created_at
-        const { phone } = getFinanceManagerConfig();
+        const { phone, name: managerName } = getFinanceManagerConfig();
         const { data: postReplies } = await ctx.adminDb
           .from("finance_whatsapp_private_messages")
           .select("id, created_at")
@@ -1340,13 +1405,24 @@ export const PILARK_TOOLS: Record<string, ToolDeclaration> = {
         }
 
         const storedVals = pending.vals && typeof pending.vals === "object" ? (pending.vals as Record<string, unknown>) : {};
-        const execRes = await executeOdooSensitiveActionNow({
-          model: String(pending.model),
-          action_type: String(pending.action_type),
-          method_name: storedVals.method_name ? String(storedVals.method_name) : undefined,
-          record_ids: Array.isArray(pending.record_ids) ? pending.record_ids.map((n: unknown) => Number(n)) : [],
-          vals: (storedVals.vals && typeof storedVals.vals === "object" ? storedVals.vals : {}) as Record<string, unknown>,
-        });
+        const esc =
+          storedVals.escalation_context && typeof storedVals.escalation_context === "object"
+            ? (storedVals.escalation_context as Record<string, unknown>)
+            : null;
+        const pendingIds = Array.isArray(pending.record_ids)
+          ? pending.record_ids.map((n: unknown) => Number(n)).filter((n: number) => Number.isInteger(n) && n > 0)
+          : [];
+
+        const execRes: Record<string, unknown> =
+          pendingIds.length === 0 && esc?.source === "employee_wa_escalation"
+            ? { ok: true, tier: 3, local_only: true, message: "Expense Center record updated without Odoo ID." }
+            : await executeOdooSensitiveActionNow({
+                model: String(pending.model),
+                action_type: String(pending.action_type),
+                method_name: storedVals.method_name ? String(storedVals.method_name) : undefined,
+                record_ids: pendingIds,
+                vals: (storedVals.vals && typeof storedVals.vals === "object" ? storedVals.vals : {}) as Record<string, unknown>,
+              });
 
         await ctx.adminDb
           .from("finance_odoo_private_confirmations")
@@ -1357,7 +1433,45 @@ export const PILARK_TOOLS: Record<string, ToolDeclaration> = {
           })
           .eq("id", pending.id);
 
-        return { ...execRes, confirmation_code: confCode };
+        // If this was an employee WA escalation for a non-draft expense, sync Expense Center & notify employee!
+        let employeeNotified = false;
+        if (execRes.ok && esc && esc.source === "employee_wa_escalation") {
+          const txInputId = String(esc.transaction_input_id || "").trim();
+          const expId = Array.isArray(pending.record_ids) ? Number(pending.record_ids[0] || 0) : 0;
+          const empName = String(esc.employee_name || "Rekan PILARK").trim();
+          const cleanDesc = String(esc.description || "reimburse");
+          if (txInputId) {
+            if (esc.requested_action === "delete") {
+              await ctx.adminDb
+                .from("odoo_transaction_inputs")
+                .update({
+                  status: "cancelled",
+                  odoo_expense_id: null,
+                  odoo_expense_state: "cancelled",
+                  odoo_state: "cancelled",
+                  error_message: `Dihapus dengan izin ${managerName} via WhatsApp`,
+                  updated_at: new Date().toISOString(),
+                })
+                .eq("id", txInputId);
+            } else if (esc.requested_action === "update") {
+              const patch: Record<string, unknown> = { updated_at: new Date().toISOString() };
+              if (Number(esc.new_amount || 0) > 0) patch.amount = Number(esc.new_amount);
+              if (esc.new_date) patch.transaction_date = String(esc.new_date);
+              if (esc.new_description) patch.description = String(esc.new_description);
+              await ctx.adminDb.from("odoo_transaction_inputs").update(patch).eq("id", txInputId);
+            }
+          }
+          const actDone =
+            esc.requested_action === "update"
+              ? `perubahan pada pengajuan${expId > 0 ? ` Expense #${expId}` : ""} (${cleanDesc}) sudah saya perbarui`
+              : `pengajuan${expId > 0 ? ` Expense #${expId}` : ""} (${cleanDesc}) sudah saya hapus`;
+          employeeNotified = await notifyEscalatedEmployee(
+            esc,
+            `Halo ${empName}, izin update ya — permintaan Anda sudah mendapat persetujuan dari ${managerName}, jadi ${actDone} di Odoo dan Expense Center. Kalau ada struk pengganti yang mau dikirim, langsung kirim ke sini aja ya.`,
+          );
+        }
+
+        return { ...execRes, confirmation_code: confCode, employee_notified: employeeNotified };
       }
 
       // --- CMS / ADMIN MODE (Already passed 1-Click Director Approval Queue!) ---
