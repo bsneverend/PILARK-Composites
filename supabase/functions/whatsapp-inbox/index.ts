@@ -19,18 +19,112 @@ Deno.serve(async (req: Request) => {
   const token = auth.replace(/^Bearer\s+/i, "").trim();
   if (!token) return jsonResponse({ error: "Authentication required" }, 401);
 
-  const userClient = createClient(url, anon, {
-    global: { headers: { Authorization: `Bearer ${token}` } },
-    auth: { persistSession: false },
-  });
-  const { data: userData, error: authError } = await userClient.auth.getUser();
-  if (authError || !userData.user) return jsonResponse({ error: "Invalid session" }, 401);
+  const secretKeys = (Deno.env.get("SUPABASE_SECRET_KEYS") ?? "")
+    .split(",")
+    .map((s) => s.trim())
+    .filter(Boolean);
+  const isServiceCall = token === service.trim() || secretKeys.includes(token);
+
+  if (!isServiceCall) {
+    const userClient = createClient(url, anon, {
+      global: { headers: { Authorization: `Bearer ${token}` } },
+      auth: { persistSession: false },
+    });
+    const { data: userData, error: authError } = await userClient.auth.getUser();
+    if (authError || !userData.user) return jsonResponse({ error: "Invalid session" }, 401);
+  }
 
   const db = createClient(url, service, { auth: { persistSession: false } });
 
   try {
     const body = await req.json().catch(() => ({}));
     const action = String(body.action ?? "list");
+
+    if (action === "ensure_web_reply_template") {
+      const { apiToken, graphVersion, wabaId } = getWhatsAppConfig();
+      if (!apiToken || !wabaId) {
+        return jsonResponse({ ok: false, error: "WHATSAPP_ACCESS_TOKEN atau WHATSAPP_WABA_ID belum diatur." }, 400);
+      }
+      const tplName = String(body.name ?? Deno.env.get("WHATSAPP_WEB_REPLY_TEMPLATE") ?? "pilark_web_chat_reply").trim();
+      const tplLang = String(body.language ?? Deno.env.get("WHATSAPP_WEB_REPLY_TEMPLATE_LANG") ?? "id").trim();
+
+      const listRes = await fetch(
+        `https://graph.facebook.com/${graphVersion}/${wabaId}/message_templates?fields=id,name,language,status,category,rejected_reason&limit=50`,
+        { headers: { Authorization: `Bearer ${apiToken}` } },
+      );
+      const listJson = await listRes.json().catch(() => ({}));
+      if (!listRes.ok) {
+        return jsonResponse({
+          ok: false,
+          error: "Gagal membaca daftar template dari Meta.",
+          diagnosis: diagnoseMetaError(listJson, "Template list failed"),
+          raw: listJson,
+        });
+      }
+
+      const allTemplates = Array.isArray(listJson?.data) ? listJson.data : [];
+      const existing = allTemplates.find(
+        (t: any) => String(t.name || "") === tplName && String(t.language || "") === tplLang,
+      );
+      if (existing) {
+        return jsonResponse({
+          ok: true,
+          created: false,
+          template: existing,
+          all_templates: allTemplates,
+        });
+      }
+
+      const payload = {
+        name: tplName,
+        language: tplLang,
+        category: "UTILITY",
+        parameter_format: "POSITIONAL",
+        components: [
+          {
+            type: "BODY",
+            text:
+              "Halo {{1}}, terima kasih telah menghubungi PILARK Composites melalui website kami.\n\n" +
+              "Berikut tanggapan dari tim kami terkait pertanyaan Anda:\n" +
+              "{{2}}\n\n" +
+              "Silakan balas pesan ini langsung di WhatsApp apabila Anda ingin melanjutkan diskusi atau memerlukan informasi teknis tambahan.",
+            example: {
+              body_text: [[
+                "Budi Santoso",
+                "Tentu saja, kami menyediakan produk FRP Grating (Molded dan Pultruded) yang tahan korosi untuk kebutuhan proyek Anda. Mohon info spesifikasi ukuran dan estimasi volume agar tim kami dapat menyiapkan rincian teknisnya.",
+              ]],
+            },
+          },
+        ],
+      };
+
+      const createRes = await fetch(
+        `https://graph.facebook.com/${graphVersion}/${wabaId}/message_templates`,
+        {
+          method: "POST",
+          headers: { Authorization: `Bearer ${apiToken}`, "Content-Type": "application/json" },
+          body: JSON.stringify(payload),
+        },
+      );
+      const createJson = await createRes.json().catch(() => ({}));
+      if (!createRes.ok) {
+        return jsonResponse({
+          ok: false,
+          created: false,
+          error: createJson?.error?.error_user_msg || createJson?.error?.message || "Gagal membuat template di Meta.",
+          diagnosis: diagnoseMetaError(createJson, "Template creation failed"),
+          raw: createJson,
+          all_templates: allTemplates,
+        });
+      }
+
+      return jsonResponse({
+        ok: true,
+        created: true,
+        template: createJson,
+        all_templates: allTemplates,
+      });
+    }
 
     if (action === "health") {
       const { apiToken, phoneId, graphVersion, wabaId } = getWhatsAppConfig();

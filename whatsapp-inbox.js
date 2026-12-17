@@ -371,7 +371,9 @@
             const tplTag =
               m.message_type === "template"
                 ? `<div class="wa-message-tag">Template${meta.template_name ? ": " + esc(meta.template_name) : ""}</div>`
-                : "";
+                : meta.auto_web_template
+                  ? `<div class="wa-message-tag">Auto Utility Template → WA HP + Web</div>`
+                  : "";
 
             return (
               '<article class="wa-message ' +
