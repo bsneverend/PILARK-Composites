@@ -1791,10 +1791,10 @@
               : "";
             return `<div style="border:1px solid ${it.connected ? "#86efac" : "#fde68a"};background:${it.connected ? "#f0fdf4" : "#fffbeb"};border-radius:12px;padding:12px">
               <div style="display:flex;justify-content:space-between;align-items:center;gap:8px">
-                <strong style="font-size:.82rem;color:#0f172a">${esc(it.name)}</strong>
-                <span style="font-size:.7rem;font-weight:800;padding:2px 8px;border-radius:999px;background:${it.connected ? "#16a34a" : "#d97706"};color:#fff">${it.connected ? "LIVE CONNECTED" : it.oauth_ready ? "READY TO CONNECT" : "NEED API TOKEN"}</span>
+                <strong style="font-size:.82rem;color:#0f172a;line-height:1.25">${esc(it.name)}</strong>
+                <span style="display:inline-flex;align-items:center;justify-content:center;white-space:nowrap;flex-shrink:0;font-size:.66rem;font-weight:800;line-height:1;letter-spacing:.02em;padding:5px 9px;border-radius:999px;background:${it.connected ? "#16a34a" : "#d97706"};color:#fff">${it.connected ? "● LIVE CONNECTED" : it.oauth_ready ? "READY TO CONNECT" : "NEED API TOKEN"}</span>
               </div>
-              <div style="font-size:.75rem;color:#475569;margin-top:4px"><b>${esc(it.handle)}</b> · ${(it.capabilities || []).join(" · ")}</div>
+              <div style="font-size:.75rem;color:#475569;margin-top:5px"><b>${esc(it.handle)}</b> · ${(it.capabilities || []).join(" · ")}</div>
               ${creatorLine}
               ${
                 it.connected
@@ -1810,10 +1810,13 @@
         `<div id="voTikTokStudioPanel" style="grid-column:1 / -1;border:1px solid #cbd5e1;background:#ffffff;border-radius:14px;padding:16px;display:${state.tiktokStudioOpen ? "block" : "none"}">
           <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;border-bottom:1px solid #e2e8f0;padding-bottom:10px;margin-bottom:12px">
             <div>
-              <strong style="font-size:.9rem;color:#0f172a">🎵 TikTok Direct Post &amp; Inbox Studio (Content Posting API v2)</strong>
+              <strong style="font-size:.9rem;color:#0f172a">🎵 TikTok Direct Post &amp; Inbox Studio (Manual / Tes Instan)</strong>
               <div id="voTtCreatorBanner" style="font-size:.75rem;color:#475569;margin-top:3px">Memuat info kreator TikTok...</div>
             </div>
-            <button type="button" id="voTtRefreshCreatorBtn" class="vo-social-copy-btn" style="font-size:.72rem;padding:5px 10px">↻ Refresh Creator Info</button>
+            <div style="display:flex;gap:6px;align-items:center">
+              <button type="button" id="voTtRefreshCreatorBtn" class="vo-social-copy-btn" style="font-size:.72rem;padding:5px 10px">↻ Refresh Creator Info</button>
+              <button type="button" id="voTtCloseStudioBtn" class="vo-social-copy-btn" style="font-size:.72rem;padding:5px 10px;color:#475569">✕ Tutup</button>
+            </div>
           </div>
           <div style="display:grid;grid-template-columns:minmax(210px,240px) 1fr;gap:16px;align-items:start">
             <div>
@@ -2010,36 +2013,84 @@
     }
 
     const vHost = $("voSocialVideos");
-    if (vHost && !vHost.dataset.rendered) {
-      vHost.dataset.rendered = "1";
-      vHost.innerHTML = SOCIAL_VIDEOS.map(
-        (v) => `<article class="vo-video-card">
-          <div class="vo-video-player-wrap">
-            <video controls playsinline preload="metadata" poster="${esc(v.poster)}">
-              <source src="${esc(v.file)}" type="video/mp4">
-            </video>
-          </div>
-          <div class="vo-video-body">
-            <h4>${esc(v.title)}</h4>
-            <small>${esc(v.meta)}</small>
-            <div class="vo-video-actions">
-              <a class="vo-btn-glow" style="padding:7px 12px;font-size:.74rem;text-decoration:none" href="${esc(v.file)}" download>⬇ Download MP4</a>
-              <button type="button" class="vo-social-copy-btn" data-vid-copy-ig="${esc(v.id)}">📋 Caption IG</button>
-              <button type="button" class="vo-social-copy-btn" data-vid-copy-tt="${esc(v.id)}">📋 Caption TikTok</button>
+    if (vHost) {
+      const liveVideoPosts = (state.socialPosts || []).filter((p) => p.content_type === "video_short");
+      const mergedVideos = [];
+      const seenUrls = new Set();
+
+      // 1. Always include live Supabase video posts first (auto-updates whenever MAYA adds new videos!)
+      liveVideoPosts.forEach((p, idx) => {
+        const urls = Array.isArray(p.media_urls) ? p.media_urls : [];
+        const fileUrl = urls[0] || "";
+        const normUrl = fileUrl.replace(/^https?:\/\/pilarkomposit\.com\//i, "");
+        if (normUrl) seenUrls.add(normUrl);
+        const matchMaster = SOCIAL_VIDEOS.find((m) => m.file === normUrl || fileUrl.endsWith(m.file));
+        const schedWib = p.scheduled_at
+          ? new Date(p.scheduled_at).toLocaleString("id-ID", { timeZone: "Asia/Jakarta", day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" }) + " WIB"
+          : "Draft";
+        mergedVideos.push({
+          id: p.id || `live_${idx}`,
+          code: p.post_code || `VID-${idx + 1}`,
+          status: p.status || "scheduled",
+          schedWib,
+          title: p.title || matchMaster?.title || "Video PILARK",
+          meta: matchMaster?.meta || `${p.exposure_slot_label || "Auto-generated by MAYA"} · ${(p.platforms || []).join(" + ")}`,
+          file: fileUrl || matchMaster?.file || "",
+          poster: p.cover_url || matchMaster?.poster || "assets/social/covers/3d-01-frp-sheet-pile.jpg",
+          igCaption: p.caption_ig || matchMaster?.igCaption || "",
+          ttCaption: p.caption_tiktok || matchMaster?.ttCaption || "",
+        });
+      });
+
+      // 2. Ensure verified master 3D videos are always listed even if not duplicated
+      SOCIAL_VIDEOS.forEach((m) => {
+        if (!seenUrls.has(m.file)) {
+          mergedVideos.push({ ...m, code: m.id.toUpperCase(), status: "ready", schedWib: "Master 3D HDR" });
+        }
+      });
+
+      vHost.innerHTML = mergedVideos
+        .map((v) => {
+          const stColor = v.status === "published" ? "#16a34a" : v.status === "partial" ? "#0284c7" : v.status === "ready" ? "#0f172a" : "#7c3aed";
+          const hasMp4 = Boolean(v.file && /\.mp4(\?|$)/i.test(v.file));
+          return `<article class="vo-video-card">
+            <div class="vo-video-player-wrap">
+              ${
+                hasMp4
+                  ? `<video controls playsinline preload="metadata" poster="${esc(v.poster)}"><source src="${esc(v.file)}" type="video/mp4"></video>`
+                  : `<div style="aspect-ratio:9/16;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:18px;text-align:center;background:linear-gradient(160deg,#071620,#0c4a6e);color:#e0f2fe;gap:8px">
+                      <span style="font-size:1.8rem">🎬</span>
+                      <strong style="font-size:.82rem">Naskah &amp; Jadwal Siap</strong>
+                      <small style="font-size:.72rem;opacity:.85">Menunggu file render MP4 3D HDR</small>
+                    </div>`
+              }
             </div>
-          </div>
-        </article>`
-      ).join("");
+            <div class="vo-video-body">
+              <div style="display:flex;justify-content:space-between;align-items:center;gap:6px;margin-bottom:4px">
+                <span style="font-size:.68rem;font-weight:800;color:#7dd3fc">${esc(v.code)} · ${esc(v.schedWib)}</span>
+                <span style="font-size:.64rem;font-weight:800;padding:2px 7px;border-radius:999px;background:${stColor};color:#fff;white-space:nowrap">${esc(v.status)}</span>
+              </div>
+              <h4>${esc(v.title)}</h4>
+              <small>${esc(v.meta)}</small>
+              <div class="vo-video-actions">
+                ${hasMp4 ? `<a class="vo-btn-glow" style="padding:7px 12px;font-size:.74rem;text-decoration:none" href="${esc(v.file)}" download>⬇ Download MP4</a>` : ""}
+                ${v.igCaption ? `<button type="button" class="vo-social-copy-btn" data-vid-copy-ig="${esc(v.id)}">📋 Caption IG</button>` : ""}
+                ${v.ttCaption ? `<button type="button" class="vo-social-copy-btn" data-vid-copy-tt="${esc(v.id)}">📋 Caption TikTok</button>` : ""}
+              </div>
+            </div>
+          </article>`;
+        })
+        .join("");
       vHost.querySelectorAll("[data-vid-copy-ig]").forEach((btn) => {
         btn.addEventListener("click", () => {
-          const v = SOCIAL_VIDEOS.find((x) => x.id === btn.dataset.vidCopyIg);
-          if (v) copySocialText(v.igCaption, `Caption IG Reels (${v.id.toUpperCase()})`);
+          const v = mergedVideos.find((x) => String(x.id) === btn.dataset.vidCopyIg);
+          if (v) copySocialText(v.igCaption, `Caption IG Reels (${v.code})`);
         });
       });
       vHost.querySelectorAll("[data-vid-copy-tt]").forEach((btn) => {
         btn.addEventListener("click", () => {
-          const v = SOCIAL_VIDEOS.find((x) => x.id === btn.dataset.vidCopyTt);
-          if (v) copySocialText(v.ttCaption, `Caption TikTok (${v.id.toUpperCase()})`);
+          const v = mergedVideos.find((x) => String(x.id) === btn.dataset.vidCopyTt);
+          if (v) copySocialText(v.ttCaption, `Caption TikTok (${v.code})`);
         });
       });
     }
@@ -2476,6 +2527,12 @@
       const panel = $("voTikTokStudioPanel");
       if (panel) panel.style.display = state.tiktokStudioOpen ? "block" : "none";
       if (state.tiktokStudioOpen) loadTikTokCreatorInfo();
+    });
+
+    $("voTtCloseStudioBtn")?.addEventListener("click", () => {
+      state.tiktokStudioOpen = false;
+      const panel = $("voTikTokStudioPanel");
+      if (panel) panel.style.display = "none";
     });
 
     $("voTtRefreshCreatorBtn")?.addEventListener("click", () => loadTikTokCreatorInfo());
