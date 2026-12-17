@@ -844,7 +844,22 @@ Deno.serve(async (req: Request) => {
     const recentList = Array.isArray(empTxs) ? empTxs : [];
     const quotedTx = quotedTxId ? recentList.find((t: any) => t.id === quotedTxId) || null : null;
 
-    // Ask Gemini 3.x to classify the employee's intent naturally
+    // Load recent 8 WhatsApp messages between this employee and Clara for true multi-turn human memory
+    const { data: recentChatRows } = await db
+      .from("employee_reimbursement_wa_logs")
+      .select("direction, caption_or_text, receipt_name, processing_status, created_at")
+      .eq("wa_phone", waPhone)
+      .order("created_at", { ascending: false })
+      .limit(8);
+
+    const recentDialogue = (recentChatRows || [])
+      .reverse()
+      .map((r: any) => ({
+        from: r.direction === "inbound" ? emp.employee_name : "Clara",
+        text: String(r.caption_or_text || (r.receipt_name ? `[File: ${r.receipt_name}]` : "")).slice(0, 260),
+      }));
+
+    // Ask Gemini 3.x to classify the employee's intent naturally with full conversation context
     const apiKey = (Deno.env.get("GEMINI_API_KEY") ?? "").trim();
     let aiDecision: Record<string, unknown> = {
       intent: "general_reply",
@@ -866,20 +881,22 @@ Deno.serve(async (req: Request) => {
       }));
 
       const intentPrompt =
-        `You are Clara, Finance Controller AI (Divisi Finance & Accounting PILARK Composites) chatting on WhatsApp with employee "${emp.employee_name}".\n` +
-        `Employee message: "${caption}"\n` +
+        `Kamu adalah Clara, Finance Controller dari Divisi Finance & Accounting PT Panca Integra Laguna Reksa (PILARK Composites), sedang chat WhatsApp langsung dengan rekan kerja "${emp.employee_name}".\n` +
+        `GAYA BICARA (WAJIB): Bicara persis seperti rekan kerja manusia asli di kantor — ramah, luwes, hangat, tanggap, tidak kaku, tidak seperti robot atau template. Pahami bahasa santai/singkatan/typo ("yg kmrn", "catetan", "hapus yg ini"). DILARANG memakai tanda bintang Markdown (** atau *) atau kalimat klise AI.\n\n` +
+        `Riwayat chat terakhir:\n${JSON.stringify(recentDialogue)}\n\n` +
+        `Pesan terbaru dari ${emp.employee_name}: "${caption}"\n` +
         (quotedTx
-          ? `The employee DIRECTLY QUOTED/REPLIED TO this specific receipt record: ${JSON.stringify(compactRecords.find((r) => r.is_quoted))}\n`
+          ? `Karyawan ME-REPLY/QUOTE langsung pada struk ini: ${JSON.stringify(compactRecords.find((r) => r.is_quoted))}\n`
           : "") +
-        `Employee's recent reimbursement records (newest first): ${JSON.stringify(compactRecords)}\n\n` +
-        `Determine the employee's intent and return ONLY valid JSON with these exact keys:\n` +
+        `Daftar pengajuan reimburse terbaru milik ${emp.employee_name} (terbaru di atas): ${JSON.stringify(compactRecords)}\n\n` +
+        `Tentukan maksud karyawan dan balas HANYA dalam JSON valid dengan key persis ini:\n` +
         `{\n` +
         `  "intent": "delete_own_draft | update_own_draft | check_status | general_reply",\n` +
-        `  "target_transaction_id": "exact UUID from records above (prefer is_quoted=true if quoted, or index 1 if user says 'yang terakhir'/'terbaru'), or null",\n` +
-        `  "new_amount": number or null (only if user explicitly corrects nominal),\n` +
-        `  "new_date": "YYYY-MM-DD" or null (only if user explicitly corrects date),\n` +
-        `  "new_note": string or null (additional note or corrected description if update_own_draft),\n` +
-        `  "reply_text": "Warm, concise, executive plain-text Bahasa Indonesia reply (NO markdown ** or *) used for check_status or general_reply"\n` +
+        `  "target_transaction_id": "UUID persis dari daftar di atas (utamakan is_quoted=true bila di-reply, atau index 1 bila karyawan bilang 'yang terakhir'/'terbaru'), atau null",\n` +
+        `  "new_amount": number atau null (hanya jika karyawan mengoreksi nominal),\n` +
+        `  "new_date": "YYYY-MM-DD" atau null (hanya jika karyawan mengoreksi tanggal),\n` +
+        `  "new_note": string atau null (catatan tambahan atau keterangan revisi bila update_own_draft),\n` +
+        `  "reply_text": "Balasan WhatsApp natural seperti manusia sungguhan dalam Bahasa Indonesia (TANPA ** atau *), hangat, interaktif, ringkas, dan menjawab langsung pertanyaan/pesan karyawan"\n` +
         `}`;
 
       for (const model of VISION_MODELS) {
