@@ -2455,10 +2455,18 @@ html,body{max-width:100%;overflow-x:clip;-webkit-text-size-adjust:100%}
 .login-dest-card b{font-family:"Space Grotesk",Inter,sans-serif;font-size:.9rem;font-weight:800;line-height:1.2}
 .login-dest-card small{font-size:.7rem;font-weight:600;color:#627b88}
 .login-dest-card.active small{color:#9ad9f7}
-.login-session-pill{padding:10px 13px;border-radius:12px;background:#ecfdf5;border:1px solid #a7f3d0;color:#065f46;font-size:.76rem;font-weight:700;line-height:1.4}
+.login-session-pill{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:12px 14px;border-radius:14px;background:#ecfdf5;border:1px solid #a7f3d0;color:#065f46}
+.login-session-info{min-width:0;display:grid;gap:2px}
+.login-session-info b{font-size:.84rem;font-weight:800;color:#064e3b;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.login-session-info small{font-size:.71rem;font-weight:700;color:#047857}
+.login-switch-btn{flex:0 0 auto;border:1px solid #6ee7b7;background:#fff;color:#047857;border-radius:10px;padding:7px 11px;font-size:.72rem;font-weight:800;cursor:pointer;white-space:nowrap;transition:all .15s ease}
+.login-switch-btn:hover{background:#047857;color:#fff;border-color:#047857}
+.login-creds-fields{display:grid;gap:14px}
+.login-view{padding-top:max(28px,calc(env(safe-area-inset-top,0px) + 18px));padding-bottom:max(28px,calc(env(safe-area-inset-bottom,0px) + 20px))}
 @media(max-width:520px){
   .login-card{padding:26px 20px;border-radius:24px}
-  .login-card h1{font-size:2.2rem}
+  .login-card .admin-logo img{width:152px;margin-bottom:22px}
+  .login-card h1{font-size:2.15rem}
   .login-dest-card{padding:11px 11px}
 }
 

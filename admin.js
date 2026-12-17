@@ -1164,14 +1164,47 @@ document.addEventListener('DOMContentLoaded',async()=>{
     adminChatState.timer=setInterval(()=>{loadAdminChats();if(adminChatState.selected)loadAdminChatMessages();},5000);
   }
 
+  function syncLoginCardSessionUI(session){
+    const pill=document.getElementById('loginSessionPill');
+    const pillEmail=document.getElementById('loginSessionEmail');
+    const creds=document.getElementById('loginCredsFields');
+    const emailInput=document.getElementById('adminEmail');
+    const passInput=document.getElementById('adminPassword');
+    const hasSession=Boolean(session?.user?.email);
+    if(pill) pill.hidden=!hasSession;
+    if(pillEmail && hasSession) pillEmail.textContent=`✓ ${session.user.email}`;
+    if(creds) creds.hidden=hasSession;
+    if(emailInput){
+      emailInput.required=!hasSession;
+      if(hasSession) emailInput.value=session.user.email;
+    }
+    if(passInput){
+      passInput.required=!hasSession;
+      if(hasSession) passInput.value='';
+    }
+  }
+
+  document.getElementById('loginSwitchAccountBtn')?.addEventListener('click',async()=>{
+    try{ await window.PILARK_CMS.client.auth.signOut(); }catch(_){}
+    activeDeviceSession=null;
+    sessionStorage.removeItem(SESSION_KEY);
+    sessionStorage.removeItem(PORTAL_CMS_KEY);
+    sessionStorage.removeItem(PORTAL_OFFICE_KEY);
+    document.getElementById('loginForm')?.reset();
+    setLoginTarget(document.getElementById('loginTargetInput')?.value||'office');
+    syncLoginCardSessionUI(null);
+    if(loginStatus) loginStatus.textContent='';
+    document.getElementById('adminEmail')?.focus();
+  });
+
   if(loginForm){
     loginForm.addEventListener('submit',async e=>{
       e.preventDefault();
       const email=document.getElementById('adminEmail')?.value.trim()||'';
       const password=document.getElementById('adminPassword')?.value||'';
       const target=document.getElementById('loginTargetInput')?.value==='cms'?'cms':'office';
-      const sessionEmail=(activeDeviceSession?.user?.email||'').toLowerCase();
-      const reuseExistingSession=Boolean(activeDeviceSession && !password && (!email || email.toLowerCase()===sessionEmail));
+      const credsHidden=Boolean(document.getElementById('loginCredsFields')?.hidden);
+      const reuseExistingSession=Boolean(activeDeviceSession && credsHidden);
 
       if(!reuseExistingSession && (!email||!password)){
         if(loginStatus) loginStatus.textContent='Silakan masukkan email dan password Anda.';
@@ -1195,6 +1228,7 @@ document.addEventListener('DOMContentLoaded',async()=>{
           applyAdminAccess();
           await window.PILARK_CMS.client.auth.signOut().catch(()=>{});
           activeDeviceSession=null;
+          syncLoginCardSessionUI(null);
           throw new Error('Gagal memuat izin role akun Anda. Silakan coba lagi. '+(accessError?.message||''));
         }
         if(loginStatus) loginStatus.textContent='';
@@ -1283,12 +1317,11 @@ document.addEventListener('DOMContentLoaded',async()=>{
       sessionStorage.removeItem(SESSION_KEY);
       sessionStorage.removeItem(PORTAL_CMS_KEY);
       sessionStorage.removeItem(PORTAL_OFFICE_KEY);
-      const pill=document.getElementById('loginSessionPill');
-      if(pill){pill.hidden=true;pill.textContent='';}
       adminAccessState={roles:[],permissions:[],userId:null,loaded:false};
       applyAdminAccess();
       document.getElementById('loginForm').reset();
       setLoginTarget(document.getElementById('loginTargetInput')?.value||'office');
+      syncLoginCardSessionUI(null);
       showLogin('');
     };
 
@@ -1308,19 +1341,10 @@ document.addEventListener('DOMContentLoaded',async()=>{
       await enterCmsWorkspace();
     }else{
       showLogin('');
-      const pill=document.getElementById('loginSessionPill');
-      const emailInput=document.getElementById('adminEmail');
-      if(session?.user?.email){
-        if(emailInput && !emailInput.value) emailInput.value=session.user.email;
-        if(pill){
-          pill.hidden=false;
-          pill.textContent=`✓ Akun aktif di perangkat ini (${session.user.email}) — pilih AI Digital Office atau CMS lalu klik tombol Masuk.`;
-        }
-      }else if(pill){
-        pill.hidden=true;
-      }
+      syncLoginCardSessionUI(activeDeviceSession);
     }
   }catch(err){
+    syncLoginCardSessionUI(null);
     showLogin('Unable to verify your login session. Please sign in again.');
   }
 
