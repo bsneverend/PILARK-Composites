@@ -1433,11 +1433,11 @@
     {
       id: "vid01",
       title: "Kenapa Turap Baja Cepat Keropos? O-LINE FRP Sheet Pile (3D HDR Sinematik)",
-      meta: "MP4 1080×1920 · 56 dtk · 30fps 3D HDR GLSL Ocean + Fresnel X-Ray · VO + SFX + Musik (-15 LUFS)",
+      meta: "MP4 1080×1920 · 30fps 3D HDR GLSL Ocean + Fresnel X-Ray · VO + SFX + Musik (-15 LUFS)",
       file: "assets/social/videos/video-01-frp-sheet-pile.mp4",
       poster: "assets/social/covers/3d-01-frp-sheet-pile.jpg",
-      igCaption: "Pernah lihat dinding turap baja di pantai atau dermaga yang baru beberapa tahun sudah berkarat parah? 🌊🚧\n\nDi zona pasang surut, hantaman ombak, ion garam klorida & oksigen menggerogoti baja hingga menipis. Kenalan dengan O-LINE FRP Sheet Pile dari PILARK Composites:\n✅ Profil interlock presisi — rapat, kedap rembesan & kokoh menahan tanah\n✅ Struktur pultrusion 3 lapis: UV Surface Veil + ribuan serat E-Glass kontinu + resin anti korosi\n✅ 75% lebih ringan dari baja & bebas karat hingga 50+ tahun\n\nButuh spesifikasi & data teknis proyek tanggul/pelabuhan? Klik link di bio (pilarkomposit.com/links.html) atau email support@pilarkomposit.com! 👇\n\n#FRPSheetPile #SheetPile #TanggulPantai #TeknikSipil #SumberDayaAir #InfrastrukturMaritim #GFRP #PILARK #PILARKComposites",
-      ttCaption: "Kenapa turap baja di pantai cepat keropos? 🌊 Lihat bedah 3D O-LINE FRP Sheet Pile PILARK—interlock presisi, 75% lebih ringan dari baja & 0% karat 50+ tahun! 👇 #frpsheetpile #sheetpile #tekniksipil #infrastruktur #pilark",
+      igCaption: "Pernah lihat dinding turap baja di pantai atau dermaga yang baru beberapa tahun sudah berkarat parah? 🌊🚧\n\nDi zona pasang surut, hantaman ombak, ion garam klorida & oksigen menggerogoti baja hingga menipis. Kenalan dengan O-LINE FRP Sheet Pile dari PILARK Composites:\n✅ Profil interlock presisi — rapat, kedap rembesan & kokoh menahan tanah (high section modulus)\n✅ Material komposit FRP tahan korosi air laut & anti UV karena menggunakan bahan yang aman terhadap paparan sinar UV\n✅ Jauh lebih ringan dibanding turap baja — mobilisasi praktis, pemasangan cepat & minim perawatan jangka panjang\n\nButuh spesifikasi & data teknis proyek tanggul/pelabuhan? Klik link di bio (pilarkomposit.com/links.html) atau email support@pilarkomposit.com! 👇\n\n#FRPSheetPile #SheetPile #TanggulPantai #TeknikSipil #SumberDayaAir #InfrastrukturMaritim #GFRP #PILARK #PILARKComposites",
+      ttCaption: "Kenapa turap baja di pantai cepat keropos? 🌊 Lihat bedah 3D O-LINE FRP Sheet Pile PILARK—interlock presisi, jauh lebih ringan dari baja, anti karat air laut & anti UV dengan bahan aman paparan matahari! 👇 #frpsheetpile #sheetpile #tekniksipil #infrastruktur #pilark",
     },
     {
       id: "vid02",
