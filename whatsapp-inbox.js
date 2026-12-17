@@ -43,7 +43,10 @@
     if (convo.window_open && convo.window_expires_at) {
       const msLeft = new Date(convo.window_expires_at).getTime() - Date.now();
       const hrsLeft = Math.max(1, Math.ceil(msLeft / (1000 * 60 * 60)));
-      return { open: true, label: `24h Open · ~${hrsLeft}h left` };
+      return { open: true, label: convo.web_chat_active ? `24h WA + Web · ~${hrsLeft}h` : `24h Open · ~${hrsLeft}h left` };
+    }
+    if (convo.web_chat_active) {
+      return { open: true, label: "Web WA Active · Free Reply" };
     }
     if (!convo.last_inbound_at) {
       return { open: false, label: "No inbound yet · Template needed" };
@@ -234,7 +237,9 @@
               : "";
             const winBadge = c.window_open
               ? '<span class="wa-conv-win open">24h Open</span>'
-              : '<span class="wa-conv-win expired">Template</span>';
+              : c.web_chat_active
+                ? '<span class="wa-conv-win open">Web WA</span>'
+                : '<span class="wa-conv-win expired">Template</span>';
             return (
               '<button type="button" class="wa-conversation-row ' +
               (selected?.id === c.id ? "active" : "") +
@@ -293,8 +298,8 @@
     $("waThread").hidden = false;
     setStatus("");
     renderSelectedHeader();
-    // Auto-select template mode if 24h window is expired, free mode if open
-    setComposerMode(selected.window_open ? "free" : "template");
+    // Auto-select template mode only when both 24h Meta window and Web WA session are closed
+    setComposerMode(selected.window_open || selected.web_chat_active ? "free" : "template");
     // Pre-fill first template variable with customer name if empty
     const var1 = $("waTemplateVar1");
     if (var1 && !var1.value.trim() && selected.customer_name) {
@@ -535,7 +540,7 @@
         : "";
       throw new Error((data.error || "Meta rejected the message.") + suffix);
     }
-    setStatus(successMsg, "success");
+    setStatus(data?.warning || successMsg, "success");
     await loadConversations({ refreshMessages: true });
     return true;
   }

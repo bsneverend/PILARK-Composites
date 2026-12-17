@@ -211,13 +211,14 @@ Deno.serve(async (req: Request) => {
 
     const rows = convos ?? [];
     const ids = rows.map((c) => c.id);
-    const lastInboundMap = new Map<string, string>();
+    const lastMetaInboundMap = new Map<string, string>();
+    const lastWebInboundMap = new Map<string, string>();
     const lastPreviewMap = new Map<string, { text: string | null; direction: string; type: string; status: string | null }>();
 
     if (ids.length > 0) {
       const { data: recentMsgs } = await db
         .from("whatsapp_messages")
-        .select("conversation_id,direction,message_type,message_text,delivery_status,created_at")
+        .select("conversation_id,direction,message_type,message_text,delivery_status,raw_payload,created_at")
         .in("conversation_id", ids)
         .order("created_at", { ascending: false })
         .limit(500);
@@ -231,24 +232,37 @@ Deno.serve(async (req: Request) => {
             status: m.delivery_status,
           });
         }
-        if (m.direction === "inbound" && !lastInboundMap.has(m.conversation_id)) {
-          lastInboundMap.set(m.conversation_id, m.created_at);
+        if (m.direction === "inbound") {
+          const isWeb = m.raw_payload && typeof m.raw_payload === "object" && (m.raw_payload as any).source === "web_widget";
+          if (isWeb) {
+            if (!lastWebInboundMap.has(m.conversation_id)) {
+              lastWebInboundMap.set(m.conversation_id, m.created_at);
+            }
+          } else if (!lastMetaInboundMap.has(m.conversation_id)) {
+            lastMetaInboundMap.set(m.conversation_id, m.created_at);
+          }
         }
       }
     }
 
     const enriched = rows.map((c) => {
-      const lastInbound = lastInboundMap.get(c.id) ?? null;
+      const lastMetaInbound = lastMetaInboundMap.get(c.id) ?? null;
+      const lastWebInbound = lastWebInboundMap.get(c.id) ?? null;
       const preview = lastPreviewMap.get(c.id) ?? null;
-      const windowExpiresAt = lastInbound
-        ? new Date(new Date(lastInbound).getTime() + 24 * 60 * 60 * 1000).toISOString()
+      const windowExpiresAt = lastMetaInbound
+        ? new Date(new Date(lastMetaInbound).getTime() + 24 * 60 * 60 * 1000).toISOString()
         : null;
       const windowOpen = windowExpiresAt ? new Date(windowExpiresAt).getTime() > Date.now() : false;
+      const webChatActive = lastWebInbound
+        ? new Date(lastWebInbound).getTime() + 24 * 60 * 60 * 1000 > Date.now()
+        : false;
       return {
         ...c,
-        last_inbound_at: lastInbound,
+        last_inbound_at: lastMetaInbound || lastWebInbound,
+        last_web_inbound_at: lastWebInbound,
         window_expires_at: windowExpiresAt,
         window_open: windowOpen,
+        web_chat_active: webChatActive,
         last_preview: preview,
       };
     });

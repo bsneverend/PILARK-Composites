@@ -141,6 +141,52 @@ Deno.serve(async (req: Request) => {
   if (!graph.ok) {
     console.error("WhatsApp send failed", graph.status, JSON.stringify(result));
     const diagnosis = diagnoseMetaError(result, "Meta rejected the message");
+
+    // If this conversation has an active website WhatsApp Chat session (within 24h)
+    // and Meta rejected free-form text because the visitor hasn't messaged from their phone yet (131047),
+    // still deliver the reply directly to the visitor's Website WhatsApp Chat window!
+    if (!templateName && diagnosis.code === 131047) {
+      const since24h = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
+      const { data: webMsg } = await db
+        .from("whatsapp_messages")
+        .select("id")
+        .eq("conversation_id", conversation.id)
+        .eq("direction", "inbound")
+        .filter("raw_payload->>source", "eq", "web_widget")
+        .gte("created_at", since24h)
+        .limit(1)
+        .maybeSingle();
+
+      if (webMsg?.id) {
+        const now = new Date().toISOString();
+        const { error: saveErr } = await db.from("whatsapp_messages").insert({
+          conversation_id: conversation.id,
+          wa_message_id: `web.reply.${crypto.randomUUID()}`,
+          direction: "outbound",
+          message_type: "text",
+          message_text: message,
+          delivery_status: "web_delivered",
+          raw_payload: {
+            delivered_via: "web_widget",
+            meta_note: "Meta 131047 (visitor initiated via web widget, not mobile WA yet)",
+          },
+        });
+        if (!saveErr) {
+          await db
+            .from("whatsapp_conversations")
+            .update({ last_message_at: now, updated_at: now })
+            .eq("id", conversation.id);
+          return jsonResponse({
+            success: true,
+            delivered_via: "web_widget",
+            message_type: "text",
+            warning:
+              "Balasan terkirim ke jendela WhatsApp Chat di Website pengunjung. (Untuk kirim ke aplikasi WA HP di luar 24 jam, gunakan tab Template Message.)",
+          });
+        }
+      }
+    }
+
     return jsonResponse(
       {
         success: false,
