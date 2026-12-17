@@ -15,15 +15,16 @@
 
 (function () {
   // Architectural workstation layout inside the 22m x 18m office floor (8 AI Employees)
+  // sideDir (+1 or -1 in desk local X) defines the open corridor side used to step out of the desk without ever clipping it
   const DESK_LAYOUT = {
-    coo:          { x: 0,    z: -5.4, rot: 0,            zone: "Executive Office",  accent: "#0284c7", chairZ: -0.68, standX: 0,    standZ: -3.5 },
-    sales:        { x: -6.5, z: -2.0, rot: Math.PI / 2,  zone: "Sales & CRM",       accent: "#0369a1", chairZ: -0.64, standX: -4.2, standZ: -2.0 },
-    cs:           { x: 6.5,  z: -2.0, rot: -Math.PI / 2, zone: "Customer Care",     accent: "#0d9488", chairZ: -0.64, standX: 4.2,  standZ: -2.0 },
-    finance:      { x: -6.5, z: 2.6,  rot: Math.PI / 2,  zone: "Finance & Odoo",    accent: "#6d28d9", chairZ: -0.64, standX: -4.2, standZ: 2.6 },
-    ops:          { x: 6.5,  z: 2.6,  rot: -Math.PI / 2, zone: "Supply Chain",      accent: "#d97706", chairZ: -0.64, standX: 4.2,  standZ: 2.6 },
-    admin_ga:     { x: -5.2, z: 6.4,  rot: Math.PI,      zone: "Admin & HR/GA",     accent: "#2563eb", chairZ: -0.64, standX: -5.2, standZ: 4.4 },
-    content_rd:   { x: 5.2,  z: 6.4,  rot: Math.PI,      zone: "Brand & R&D",       accent: "#059669", chairZ: -0.64, standX: 5.2,  standZ: 4.4 },
-    social_brand: { x: -6.5, z: -5.6, rot: Math.PI / 2,  zone: "Social & Branding", accent: "#e11d48", chairZ: -0.64, standX: -4.2, standZ: -5.6 },
+    coo:          { x: 0,    z: -5.4, rot: 0,            zone: "Executive Office",  accent: "#0284c7", chairZ: -0.68, standX: 1.95,  standZ: -3.9, sideDir: 1 },
+    sales:        { x: -6.5, z: -2.0, rot: Math.PI / 2,  zone: "Sales & CRM",       accent: "#0369a1", chairZ: -0.64, standX: -5.1,  standZ: -0.35, sideDir: -1 },
+    cs:           { x: 6.5,  z: -2.0, rot: -Math.PI / 2, zone: "Customer Care",     accent: "#0d9488", chairZ: -0.64, standX: 5.1,   standZ: -0.35, sideDir: 1 },
+    finance:      { x: -6.5, z: 2.6,  rot: Math.PI / 2,  zone: "Finance & Odoo",    accent: "#6d28d9", chairZ: -0.64, standX: -5.1,  standZ: 0.95,  sideDir: 1 },
+    ops:          { x: 6.5,  z: 2.6,  rot: -Math.PI / 2, zone: "Supply Chain",      accent: "#d97706", chairZ: -0.64, standX: 5.1,   standZ: 0.95,  sideDir: -1 },
+    admin_ga:     { x: -5.2, z: 6.4,  rot: Math.PI,      zone: "Admin & HR/GA",     accent: "#2563eb", chairZ: -0.64, standX: -3.55, standZ: 5.05,  sideDir: -1 },
+    content_rd:   { x: 5.2,  z: 6.4,  rot: Math.PI,      zone: "Brand & R&D",       accent: "#059669", chairZ: -0.64, standX: 3.55,  standZ: 5.05,  sideDir: 1 },
+    social_brand: { x: -6.5, z: -5.6, rot: Math.PI / 2,  zone: "Social & Branding", accent: "#e11d48", chairZ: -0.64, standX: -5.0,  standZ: -3.8,  sideDir: -1, sideOffset: 1.8 },
   };
 
   // Realistic human corporate appearance profiles for the 8 PILARK AI employees
@@ -38,16 +39,20 @@
     social_brand: { gender: "f", skin: 0xf2c59f, hair: 0x241712, jacket: 0x9f1239, shirt: 0xfff1f2, pants: 0x1e293b, tie: null,     hairStyle: "ponytail" },
   };
 
-  // Shared office destinations for realistic autonomous walking simulation
+  // Shared office destinations — all placed cleanly OUTSIDE conference table, chairs, desks & cabinets
   const OFFICE_POINTS = {
-    meeting_n:   { x: 0,    z: -0.6, faceX: 0,    faceZ: 1.0,  label: "Meeting Sync" },
-    meeting_w:   { x: -1.8, z: 1.0,  faceX: 0,    faceZ: 1.0,  label: "Team Briefing" },
-    meeting_e:   { x: 1.8,  z: 1.0,  faceX: 0,    faceZ: 1.0,  label: "Team Briefing" },
-    meeting_s:   { x: 0,    z: 2.6,  faceX: 0,    faceZ: 1.0,  label: "Reviewing Board" },
-    printer:     { x: -8.6, z: 5.5,  faceX: -9.8, faceZ: 5.5,  label: "Document Hub" },
-    pantry:      { x: 8.4,  z: -5.4, faceX: 9.8,  faceZ: -5.4, label: "Coffee Break" },
-    showcase:    { x: 0,    z: 6.4,  faceX: 0,    faceZ: 8.2,  label: "Checking Samples" },
-    exec_visit:  { x: 1.9,  z: -4.2, faceX: 0,    faceZ: -5.4, label: "Reporting to COO" },
+    meeting_n:    { id: "meeting_n",    x: 0.0,   z: -1.95, faceX: 0,     faceZ: 1.0,  label: "Meeting Sync" },
+    meeting_nw:   { id: "meeting_nw",   x: -2.95, z: -0.2,  faceX: 0,     faceZ: 0.4,  label: "Team Briefing" },
+    meeting_w:    { id: "meeting_w",    x: -2.95, z: 1.0,   faceX: 0,     faceZ: 1.0,  label: "Team Briefing" },
+    meeting_sw:   { id: "meeting_sw",   x: -2.95, z: 2.2,   faceX: 0,     faceZ: 1.6,  label: "Project Sync" },
+    meeting_ne:   { id: "meeting_ne",   x: 2.95,  z: -0.2,  faceX: 0,     faceZ: 0.4,  label: "Operations Sync" },
+    meeting_e:    { id: "meeting_e",    x: 2.95,  z: 1.0,   faceX: 0,     faceZ: 1.0,  label: "Team Briefing" },
+    meeting_s:    { id: "meeting_s",    x: 0.0,   z: 3.95,  faceX: 0,     faceZ: 1.0,  label: "Reviewing Board" },
+    printer:      { id: "printer",      x: -8.5,  z: 5.5,   faceX: -10.1, faceZ: 5.5,  label: "Document Hub" },
+    pantry:       { id: "pantry",       x: 8.45,  z: -5.4,  faceX: 10.1,  faceZ: -5.4, label: "Coffee Break" },
+    showcase:     { id: "showcase",     x: 0.0,   z: 6.75,  faceX: 0,     faceZ: 8.2,  label: "Checking Samples" },
+    exec_visit:   { id: "exec_visit",   x: 1.9,   z: -3.45, faceX: 0,     faceZ: -5.4, label: "Reporting to COO" },
+    exec_visit_w: { id: "exec_visit_w", x: -1.9,  z: -3.45, faceX: 0,     faceZ: -5.4, label: "Executive Sync" },
   };
 
   const CAMERA_PRESETS = {
@@ -243,6 +248,7 @@
       this.initScene();
       this.buildCorporateOffice();
       this.buildAllWorkstationsAndHumans();
+      this.buildNavigationGrid();
       this.bindInteraction();
       this.applyLightingMode(false);
       this.seedInitialOfficeLife();
@@ -864,10 +870,18 @@
 
         this.scene.add(deskGroup);
 
-        // Compute world seat & standing positions for the human avatar
-        const seatLocal = new THREE.Vector3(0, 0, cfg.chairZ);
-        seatLocal.applyAxisAngle(new THREE.Vector3(0, 1, 0), cfg.rot);
-        const seatWorld = new THREE.Vector3(cfg.x + seatLocal.x, 0, cfg.z + seatLocal.z);
+        // Compute world seat & collision-free desk side-exit waypoints (so employees never walk through their desk or chair backrest)
+        const yAxis = new THREE.Vector3(0, 1, 0);
+        const localToWorld = (lx, lz) => {
+          const v = new THREE.Vector3(lx, 0, lz).applyAxisAngle(yAxis, cfg.rot);
+          return new THREE.Vector3(cfg.x + v.x, 0, cfg.z + v.z);
+        };
+        const seatWorld = localToWorld(0, cfg.chairZ);
+        const sideDir = cfg.sideDir || 1;
+        const sideOffset = cfg.sideOffset || (w / 2 + 0.56);
+        const frontOffset = 0.26 + d / 2 + 0.56;
+        const sideStepWorld = localToWorld(sideDir * sideOffset, cfg.chairZ);
+        const sideFrontWorld = localToWorld(sideDir * sideOffset, frontOffset);
 
         const profile = EMPLOYEE_PROFILES[agentKey] || EMPLOYEE_PROFILES.sales;
         const human = this.createHumanEmployee(agentKey, profile);
@@ -878,17 +892,21 @@
         this.agentNodes.set(agentKey, {
           agentKey,
           cfg,
+          deskSize: { w, d },
           deskGroup,
           chair,
           human,
           seatWorld,
-          standWorld: new THREE.Vector3(cfg.standX, 0, cfg.standZ),
+          sideStepWorld,
+          sideFrontWorld,
+          standWorld: sideFrontWorld.clone(),
           status: "active",
           pendingCount: 0,
           agentData: null,
           // Live Movement & Activity Simulation State Machine
           behavior: "sitting_typing", // sitting_typing | walking | collaborating
           actionLabel: "Working at Desk",
+          destPoint: null,
           waypoints: [],
           targetFace: null,
           timer: 4 + Math.random() * 10,
@@ -896,6 +914,349 @@
           pendingReturnToDesk: false,
         });
       });
+    }
+
+    // ------------------------------------------------------------------------
+    // 2D A* Obstacle-Avoidance Navigation Grid (zero furniture/chair clipping)
+    // ------------------------------------------------------------------------
+    buildNavigationGrid() {
+      const NAV = {
+        minX: -10.4,
+        maxX: 10.4,
+        minZ: -7.8,
+        maxZ: 8.2,
+        cell: 0.4,
+      };
+      NAV.cols = Math.round((NAV.maxX - NAV.minX) / NAV.cell) + 1;
+      NAV.rows = Math.round((NAV.maxZ - NAV.minZ) / NAV.cell) + 1;
+
+      const obstacles = [];
+      const addBox = (minX, maxX, minZ, maxZ, pad = 0.36, tag = "furniture") => {
+        obstacles.push({
+          minX: minX - pad,
+          maxX: maxX + pad,
+          minZ: minZ - pad,
+          maxZ: maxZ + pad,
+          rawMinX: minX,
+          rawMaxX: maxX,
+          rawMinZ: minZ,
+          rawMaxZ: maxZ,
+          tag,
+        });
+      };
+
+      // 1. Central Executive Conference Table + all 6 surrounding leather chairs
+      //    Table: x [-1.4, 1.4], z [-1.0, 3.0]; Chairs at x = ±1.75 (half-size ~0.36) -> [-2.12, 2.12] x [-1.05, 3.05]
+      addBox(-2.12, 2.12, -1.05, 3.05, 0.38, "conference_table");
+
+      // 2. Executive Suite Glass Partitions (x = ±3.7, z ∈ [-8.1, -4.3])
+      addBox(-3.76, -3.64, -8.1, -4.3, 0.36, "exec_glass_l");
+      addBox(3.64, 3.76, -8.1, -4.3, 0.36, "exec_glass_r");
+
+      // 3. Coffee Pantry Counter (10.1, -5.4, 1.18 x 3.28)
+      addBox(9.51, 10.69, -7.04, -3.76, 0.36, "pantry");
+
+      // 4. Document & Multifunction Printer Hub (-10.1, 5.5, 1.0 x 1.8)
+      addBox(-10.6, -9.6, 4.6, 6.4, 0.36, "printer");
+
+      // 5. PILARK Composite Product Showcase Cabinet (0, 8.2, 3.2 x 0.8)
+      addBox(-1.6, 1.6, 7.8, 8.6, 0.36, "showcase");
+
+      // 6. Architectural Potted Indoor Plants
+      [
+        [-10.1, -7.2], [10.1, -7.2], [-10.1, 8.4], [10.1, 8.4], [-3.8, -7.6], [3.8, -7.6],
+      ].forEach(([px, pz], idx) => {
+        addBox(px - 0.38, px + 0.38, pz - 0.38, pz + 0.38, 0.32, `plant_${idx}`);
+      });
+
+      // 7. All 8 Employee Desks + Swivel Chairs (exact world-rotated bounding boxes)
+      Object.entries(DESK_LAYOUT).forEach(([agentKey, cfg]) => {
+        const isExec = agentKey === "coo";
+        const w = isExec ? 2.8 : 2.15;
+        const d = isExec ? 1.15 : 0.95;
+        const localMinX = -w / 2;
+        const localMaxX = w / 2;
+        const localMinZ = cfg.chairZ - 0.28; // includes swivel chair backrest
+        const localMaxZ = 0.26 + d / 2;      // includes desk front modesty panel
+        const cos = Math.cos(cfg.rot);
+        const sin = Math.sin(cfg.rot);
+        const corners = [
+          [localMinX, localMinZ],
+          [localMaxX, localMinZ],
+          [localMinX, localMaxZ],
+          [localMaxX, localMaxZ],
+        ].map(([lx, lz]) => [cfg.x + lx * cos + lz * sin, cfg.z - lx * sin + lz * cos]);
+        const minX = Math.min(...corners.map((c) => c[0]));
+        const maxX = Math.max(...corners.map((c) => c[0]));
+        const minZ = Math.min(...corners.map((c) => c[1]));
+        const maxZ = Math.max(...corners.map((c) => c[1]));
+        addBox(minX, maxX, minZ, maxZ, 0.34, `desk_${agentKey}`);
+      });
+
+      // Bake binary walkability grid
+      const blocked = new Uint8Array(NAV.cols * NAV.rows);
+      for (let r = 0; r < NAV.rows; r++) {
+        const wz = NAV.minZ + r * NAV.cell;
+        for (let c = 0; c < NAV.cols; c++) {
+          const wx = NAV.minX + c * NAV.cell;
+          for (let i = 0; i < obstacles.length; i++) {
+            const o = obstacles[i];
+            if (wx >= o.minX && wx <= o.maxX && wz >= o.minZ && wz <= o.maxZ) {
+              blocked[r * NAV.cols + c] = 1;
+              break;
+            }
+          }
+        }
+      }
+
+      this.nav = NAV;
+      this.obstacles = obstacles;
+      this.navBlocked = blocked;
+    }
+
+    isPointBlocked(x, z, useRaw = false) {
+      if (!this.obstacles) return false;
+      if (x < this.nav.minX - 0.3 || x > this.nav.maxX + 0.3 || z < this.nav.minZ - 0.3 || z > this.nav.maxZ + 0.3) {
+        return true;
+      }
+      for (let i = 0; i < this.obstacles.length; i++) {
+        const o = this.obstacles[i];
+        if (useRaw) {
+          if (x >= o.rawMinX && x <= o.rawMaxX && z >= o.rawMinZ && z <= o.rawMaxZ) return true;
+        } else {
+          if (x >= o.minX && x <= o.maxX && z >= o.minZ && z <= o.maxZ) return true;
+        }
+      }
+      return false;
+    }
+
+    hasLineOfSight(x1, z1, x2, z2) {
+      const dist = Math.hypot(x2 - x1, z2 - z1);
+      if (dist < 0.05) return true;
+      const steps = Math.max(2, Math.ceil(dist / 0.12));
+      for (let i = 1; i < steps; i++) {
+        const t = i / steps;
+        if (this.isPointBlocked(x1 + (x2 - x1) * t, z1 + (z2 - z1) * t, false)) {
+          return false;
+        }
+      }
+      return true;
+    }
+
+    worldToGrid(x, z) {
+      const { minX, minZ, cell, cols, rows } = this.nav;
+      const c = Math.max(0, Math.min(cols - 1, Math.round((x - minX) / cell)));
+      const r = Math.max(0, Math.min(rows - 1, Math.round((z - minZ) / cell)));
+      return { c, r };
+    }
+
+    gridToWorld(c, r) {
+      return {
+        x: this.nav.minX + c * this.nav.cell,
+        z: this.nav.minZ + r * this.nav.cell,
+      };
+    }
+
+    findNearestWalkableCell(c0, r0) {
+      const { cols, rows } = this.nav;
+      if (!this.navBlocked[r0 * cols + c0]) return { c: c0, r: r0 };
+      let best = null;
+      let bestDist = Infinity;
+      for (let radius = 1; radius <= 8; radius++) {
+        for (let dr = -radius; dr <= radius; dr++) {
+          for (let dc = -radius; dc <= radius; dc++) {
+            if (Math.abs(dr) !== radius && Math.abs(dc) !== radius) continue;
+            const c = c0 + dc;
+            const r = r0 + dr;
+            if (c < 0 || c >= cols || r < 0 || r >= rows) continue;
+            if (!this.navBlocked[r * cols + c]) {
+              const d = dc * dc + dr * dr;
+              if (d < bestDist) {
+                bestDist = d;
+                best = { c, r };
+              }
+            }
+          }
+        }
+        if (best) return best;
+      }
+      return { c: c0, r: r0 };
+    }
+
+    findGridPath(fromVec, toX, toZ) {
+      const THREE = this.THREE;
+      if (!this.nav) return [new THREE.Vector3(toX, 0, toZ)];
+
+      // Fast path: straight unobstructed line of sight across open floor
+      if (!this.isPointBlocked(fromVec.x, fromVec.z) && !this.isPointBlocked(toX, toZ) && this.hasLineOfSight(fromVec.x, fromVec.z, toX, toZ)) {
+        return [new THREE.Vector3(toX, 0, toZ)];
+      }
+
+      const { cols, rows } = this.nav;
+      const total = cols * rows;
+      const startRaw = this.worldToGrid(fromVec.x, fromVec.z);
+      const goalRaw = this.worldToGrid(toX, toZ);
+      const start = this.findNearestWalkableCell(startRaw.c, startRaw.r);
+      const goal = this.findNearestWalkableCell(goalRaw.c, goalRaw.r);
+      const startIdx = start.r * cols + start.c;
+      const goalIdx = goal.r * cols + goal.c;
+
+      if (startIdx === goalIdx) {
+        return [new THREE.Vector3(toX, 0, toZ)];
+      }
+
+      // 8-directional A* with corner-cutting prevention
+      const gScore = new Float32Array(total);
+      const fScore = new Float32Array(total);
+      const cameFrom = new Int32Array(total);
+      const closed = new Uint8Array(total);
+      const inOpen = new Uint8Array(total);
+      gScore.fill(Infinity);
+      fScore.fill(Infinity);
+      cameFrom.fill(-1);
+
+      const heuristic = (c, r) => Math.hypot(c - goal.c, r - goal.r);
+      gScore[startIdx] = 0;
+      fScore[startIdx] = heuristic(start.c, start.r);
+      const open = [startIdx];
+      inOpen[startIdx] = 1;
+
+      const dirs = [
+        [1, 0, 1], [-1, 0, 1], [0, 1, 1], [0, -1, 1],
+        [1, 1, 1.4142], [-1, 1, 1.4142], [1, -1, 1.4142], [-1, -1, 1.4142],
+      ];
+
+      let found = false;
+      while (open.length > 0) {
+        let bestPos = 0;
+        let bestF = fScore[open[0]];
+        for (let i = 1; i < open.length; i++) {
+          const f = fScore[open[i]];
+          if (f < bestF) {
+            bestF = f;
+            bestPos = i;
+          }
+        }
+        const curr = open[bestPos];
+        open[bestPos] = open[open.length - 1];
+        open.pop();
+        inOpen[curr] = 0;
+
+        if (curr === goalIdx) {
+          found = true;
+          break;
+        }
+        closed[curr] = 1;
+
+        const cc = curr % cols;
+        const cr = (curr - cc) / cols;
+
+        for (let d = 0; d < dirs.length; d++) {
+          const [dc, dr, cost] = dirs[d];
+          const nc = cc + dc;
+          const nr = cr + dr;
+          if (nc < 0 || nc >= cols || nr < 0 || nr >= rows) continue;
+          const nIdx = nr * cols + nc;
+          if (closed[nIdx] || this.navBlocked[nIdx]) continue;
+          // Prevent squeezing diagonally through obstacle corners
+          if (dc !== 0 && dr !== 0) {
+            if (this.navBlocked[cr * cols + nc] || this.navBlocked[nr * cols + cc]) continue;
+          }
+          const tentativeG = gScore[curr] + cost;
+          if (tentativeG < gScore[nIdx]) {
+            cameFrom[nIdx] = curr;
+            gScore[nIdx] = tentativeG;
+            fScore[nIdx] = tentativeG + heuristic(nc, nr);
+            if (!inOpen[nIdx]) {
+              open.push(nIdx);
+              inOpen[nIdx] = 1;
+            }
+          }
+        }
+      }
+
+      if (!found) {
+        const safeGoal = this.gridToWorld(goal.c, goal.r);
+        return [new THREE.Vector3(safeGoal.x, 0, safeGoal.z)];
+      }
+
+      // Reconstruct world path
+      const rawPts = [];
+      let cur = goalIdx;
+      while (cur !== -1) {
+        const cc = cur % cols;
+        const cr = (cur - cc) / cols;
+        rawPts.push(this.gridToWorld(cc, cr));
+        cur = cameFrom[cur];
+      }
+      rawPts.reverse();
+      // Replace final cell center with exact requested target if it's walkable and visible
+      if (!this.isPointBlocked(toX, toZ) && rawPts.length > 0) {
+        const last = rawPts[rawPts.length - 1];
+        if (this.hasLineOfSight(last.x, last.z, toX, toZ)) {
+          rawPts[rawPts.length - 1] = { x: toX, z: toZ };
+        }
+      }
+
+      // Line-of-sight string-pulling smoother (removes zig-zags while guaranteeing 0 obstacle intersection!)
+      const smoothed = [];
+      let anchor = { x: fromVec.x, z: fromVec.z };
+      let i = 0;
+      while (i < rawPts.length) {
+        let furthest = i;
+        for (let j = rawPts.length - 1; j > i; j--) {
+          if (this.hasLineOfSight(anchor.x, anchor.z, rawPts[j].x, rawPts[j].z)) {
+            furthest = j;
+            break;
+          }
+        }
+        const nextPt = rawPts[furthest];
+        if (Math.hypot(nextPt.x - anchor.x, nextPt.z - anchor.z) > 0.08) {
+          smoothed.push(new THREE.Vector3(nextPt.x, 0, nextPt.z));
+          anchor = nextPt;
+        }
+        i = furthest + 1;
+      }
+
+      return smoothed.length > 0 ? smoothed : [new THREE.Vector3(toX, 0, toZ)];
+    }
+
+    isSpotOccupied(x, z, excludeAgentKey) {
+      for (const [k, other] of this.agentNodes.entries()) {
+        if (k === excludeAgentKey || other.behavior === "sitting_typing") continue;
+        const target = other.destPoint || other.human.root.position;
+        if (Math.hypot(target.x - x, target.z - z) < 0.85) return true;
+      }
+      return false;
+    }
+
+    resolveClearDestination(agentKey, destination) {
+      let tx = destination.x;
+      let tz = destination.z;
+      // Ensure requested destination is never inside a blocked furniture footprint
+      if (this.isPointBlocked(tx, tz)) {
+        const cell = this.findNearestWalkableCell(...Object.values(this.worldToGrid(tx, tz)));
+        const w = this.gridToWorld(cell.c, cell.r);
+        tx = w.x;
+        tz = w.z;
+      }
+      // If another employee already stands at or walks to this exact spot, step cleanly aside to a nearby walkable tile
+      if (this.isSpotOccupied(tx, tz, agentKey)) {
+        const offsets = [
+          [0, 0.95], [0, -0.95], [0.95, 0], [-0.95, 0],
+          [0.85, 0.85], [-0.85, 0.85], [0.85, -0.85], [-0.85, -0.85],
+        ];
+        for (const [ox, oz] of offsets) {
+          const cx = tx + ox;
+          const cz = tz + oz;
+          if (!this.isPointBlocked(cx, cz) && !this.isSpotOccupied(cx, cz, agentKey)) {
+            tx = cx;
+            tz = cz;
+            break;
+          }
+        }
+      }
+      return { x: tx, z: tz, faceX: destination.faceX ?? tx, faceZ: destination.faceZ ?? tz };
     }
 
     seedInitialOfficeLife() {
@@ -909,41 +1270,33 @@
       if (finNode) finNode.timer = 6.5;
     }
 
-    buildCorridorPath(fromVec, toX, toZ) {
-      const THREE = this.THREE;
-      // Route employees cleanly along the main open oak corridors (around the central conference table)
-      const pts = [];
-      const midCorridorX = Math.abs(fromVec.x) > 3.2 ? (fromVec.x < 0 ? -3.4 : 3.4) : fromVec.x;
-      const dstCorridorX = Math.abs(toX) > 3.2 ? (toX < 0 ? -3.4 : 3.4) : toX;
-
-      if (Math.hypot(fromVec.x - midCorridorX, fromVec.z - fromVec.z) > 0.4) {
-        pts.push(new THREE.Vector3(midCorridorX, 0, fromVec.z));
-      }
-      // If crossing from West to East or vice versa, walk smoothly around the north or south of meeting table
-      if ((midCorridorX < -1.5 && dstCorridorX > 1.5) || (midCorridorX > 1.5 && dstCorridorX < -1.5)) {
-        const crossZ = (fromVec.z + toZ) * 0.5 < 1.0 ? -2.8 : 4.4;
-        pts.push(new THREE.Vector3(midCorridorX, 0, crossZ));
-        pts.push(new THREE.Vector3(dstCorridorX, 0, crossZ));
-      } else if (Math.abs(midCorridorX - dstCorridorX) > 0.4) {
-        pts.push(new THREE.Vector3(dstCorridorX, 0, toZ));
-      }
-      pts.push(new THREE.Vector3(toX, 0, toZ));
-      return pts;
-    }
-
     sendEmployeeTo(agentKey, destination, label, dwellSeconds = 7) {
       const node = this.agentNodes.get(agentKey);
       if (!node || node.status === "paused") return;
       const THREE = this.THREE;
-      const startPos = node.behavior === "sitting_typing" ? node.standWorld.clone() : node.human.root.position.clone();
+      const dest = this.resolveClearDestination(agentKey, destination);
+      const curPos = node.human.root.position.clone();
       const path = [];
-      if (node.behavior === "sitting_typing") path.push(node.standWorld.clone());
-      path.push(...this.buildCorridorPath(startPos, destination.x, destination.z));
+      let routeStart = curPos;
+
+      // If seated (or currently inside own desk pocket), step smoothly sideways out of chair & around desk first!
+      if (node.behavior === "sitting_typing" || this.isPointBlocked(curPos.x, curPos.z)) {
+        const distToSeat = Math.hypot(curPos.x - node.seatWorld.x, curPos.z - node.seatWorld.z);
+        const distToStep = Math.hypot(curPos.x - node.sideStepWorld.x, curPos.z - node.sideStepWorld.z);
+        if (node.behavior === "sitting_typing" || distToSeat < distToStep + 0.5) {
+          path.push(node.sideStepWorld.clone());
+        }
+        path.push(node.sideFrontWorld.clone());
+        routeStart = node.sideFrontWorld.clone();
+      }
+
+      path.push(...this.findGridPath(routeStart, dest.x, dest.z));
 
       node.behavior = "walking";
       node.waypoints = path;
+      node.destPoint = { x: dest.x, z: dest.z };
       node.actionLabel = label || destination.label || "Walking";
-      node.targetFace = new THREE.Vector3(destination.faceX ?? destination.x, 0, destination.faceZ ?? destination.z);
+      node.targetFace = new THREE.Vector3(dest.faceX, 0, dest.faceZ);
       node.dwellDuration = dwellSeconds;
       node.pendingReturnToDesk = false;
       this.refreshBadgeText(agentKey);
@@ -952,10 +1305,25 @@
     sendEmployeeBackToDesk(agentKey) {
       const node = this.agentNodes.get(agentKey);
       if (!node) return;
-      const path = this.buildCorridorPath(node.human.root.position, node.standWorld.x, node.standWorld.z);
-      path.push(node.seatWorld.clone());
+      const curPos = node.human.root.position.clone();
+      const path = [];
+
+      // If already in own desk pocket near seat/sideStep, just finish stepping into seat without cutting through desk
+      if (this.isPointBlocked(curPos.x, curPos.z)) {
+        const distToSeat = Math.hypot(curPos.x - node.seatWorld.x, curPos.z - node.seatWorld.z);
+        if (distToSeat > 0.45) {
+          path.push(node.sideStepWorld.clone());
+        }
+        path.push(node.seatWorld.clone());
+      } else {
+        path.push(...this.findGridPath(curPos, node.sideFrontWorld.x, node.sideFrontWorld.z));
+        path.push(node.sideStepWorld.clone());
+        path.push(node.seatWorld.clone());
+      }
+
       node.behavior = "walking";
       node.waypoints = path;
+      node.destPoint = null;
       node.actionLabel = "Returning to Desk";
       node.pendingReturnToDesk = true;
       this.refreshBadgeText(agentKey);
@@ -964,37 +1332,39 @@
     pickNextAutonomousAction(node) {
       if (node.status === "paused") return;
       const key = node.agentKey;
-      // Pick role-appropriate realistic corporate movement!
+      // Pick role-appropriate realistic corporate movement — all coordinates cleanly outside furniture!
       const optionsByRole = {
         coo: [
           { dest: OFFICE_POINTS.meeting_n, label: "Leading Briefing" },
-          { dest: { x: -4.1, z: -2.0, faceX: -6.5, faceZ: -2.0 }, label: "Syncing with Sales" },
-          { dest: { x: 4.1,  z: 2.6,  faceX: 6.5,  faceZ: 2.6 },  label: "Reviewing Supply Chain" },
+          { dest: { x: -4.6, z: -2.0, faceX: -6.5, faceZ: -2.0 }, label: "Syncing with Sales" },
+          { dest: { x: 4.6,  z: 2.6,  faceX: 6.5,  faceZ: 2.6 },  label: "Reviewing Supply Chain" },
+          { dest: { x: -4.75, z: -5.2, faceX: -6.5, faceZ: -5.6 }, label: "Brand Review w/ MAYA" },
         ],
         sales: [
           { dest: OFFICE_POINTS.meeting_w, label: "Pipeline Review" },
           { dest: OFFICE_POINTS.exec_visit, label: "Reporting to COO" },
           { dest: OFFICE_POINTS.showcase, label: "Product Spec Check" },
-          { dest: { x: 4.1, z: -2.0, faceX: 6.5, faceZ: -2.0 }, label: "Lead Handoff w/ CS" },
+          { dest: { x: 4.6, z: -2.0, faceX: 6.5, faceZ: -2.0 }, label: "Lead Handoff w/ CS" },
         ],
         cs: [
-          { dest: { x: -4.1, z: -2.0, faceX: -6.5, faceZ: -2.0 }, label: "Handoff Hot Lead" },
+          { dest: { x: -4.6, z: -2.0, faceX: -6.5, faceZ: -2.0 }, label: "Handoff Hot Lead" },
           { dest: OFFICE_POINTS.pantry, label: "Coffee Break" },
           { dest: OFFICE_POINTS.meeting_e, label: "CS SLA Sync" },
+          { dest: OFFICE_POINTS.meeting_ne, label: "Client Escalation Sync" },
         ],
         finance: [
           { dest: OFFICE_POINTS.printer, label: "Auditing Invoices" },
           { dest: OFFICE_POINTS.exec_visit, label: "Odoo Report to COO" },
-          { dest: OFFICE_POINTS.meeting_w, label: "Finance Sync" },
+          { dest: OFFICE_POINTS.meeting_sw, label: "Finance Sync" },
         ],
         ops: [
           { dest: OFFICE_POINTS.showcase, label: "Stock Inspection" },
-          { dest: { x: -4.1, z: 2.6, faceX: -6.5, faceZ: 2.6 }, label: "PO Sync w/ Finance" },
+          { dest: { x: -4.6, z: 2.6, faceX: -6.5, faceZ: 2.6 }, label: "PO Sync w/ Finance" },
           { dest: OFFICE_POINTS.meeting_e, label: "Warehouse Sync" },
         ],
         admin_ga: [
           { dest: OFFICE_POINTS.printer, label: "Filing Letters" },
-          { dest: OFFICE_POINTS.exec_visit, label: "Delivering Letter" },
+          { dest: OFFICE_POINTS.exec_visit_w, label: "Delivering Letter" },
           { dest: OFFICE_POINTS.pantry, label: "Coffee Break" },
         ],
         content_rd: [
@@ -1002,9 +1372,19 @@
           { dest: OFFICE_POINTS.meeting_s, label: "R&D Gantt Review" },
           { dest: OFFICE_POINTS.pantry, label: "Coffee Break" },
         ],
+        social_brand: [
+          { dest: OFFICE_POINTS.showcase, label: "Shooting Product Visual" },
+          { dest: OFFICE_POINTS.meeting_nw, label: "Campaign Creative Sync" },
+          { dest: OFFICE_POINTS.exec_visit_w, label: "Brand Pitch to COO" },
+          { dest: { x: 5.2, z: 4.6, faceX: 5.2, faceZ: 6.4 }, label: "Content Sync w/ R&D" },
+          { dest: OFFICE_POINTS.pantry, label: "Coffee Break" },
+        ],
       };
       const list = optionsByRole[key] || [{ dest: OFFICE_POINTS.meeting_s, label: "Team Sync" }];
-      const pick = list[Math.floor(Math.random() * list.length)];
+      // Prefer destinations not currently occupied by another colleague
+      const freeList = list.filter((opt) => !this.isSpotOccupied(opt.dest.x, opt.dest.z, key));
+      const pool = freeList.length > 0 ? freeList : list;
+      const pick = pool[Math.floor(Math.random() * pool.length)];
       this.sendEmployeeTo(key, pick.dest, pick.label, 6 + Math.random() * 5);
     }
 
