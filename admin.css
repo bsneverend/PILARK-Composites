@@ -2137,9 +2137,21 @@ html,body{max-width:100%;overflow-x:clip;-webkit-text-size-adjust:100%}
     padding:0!important;
   }
   .odoo-director .odoo-actions input{
+    display:block!important;
     width:100%!important;
     min-width:0!important;
+    max-width:100%!important;
     box-sizing:border-box!important;
+    overflow:hidden!important;
+    -webkit-appearance:none!important;
+    appearance:none!important;
+    padding:0 10px!important;
+    font-size:14px!important;
+    line-height:38px!important;
+    text-align:center!important;
+  }
+  .odoo-director .odoo-actions input::-webkit-date-and-time-value{
+    text-align:center!important;
   }
   .odoo-director .odoo-actions .odoo-submit-btn{
     grid-column:1 / -1!important;
@@ -2177,11 +2189,22 @@ html,body{max-width:100%;overflow-x:clip;-webkit-text-size-adjust:100%}
   .login-card h1{
     font-size:2.1rem;
   }
-  /* Prevent iOS Safari auto-zoom on form field focus */
-  input:not([type="checkbox"]):not([type="radio"]):not([type="file"]),
+  /* Prevent iOS Safari auto-zoom on text/select focus; clamp native date pickers so they never overlap */
+  input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):not([type="date"]),
   select,
   textarea{
     font-size:16px!important;
+  }
+  input[type="date"]{
+    display:block!important;
+    width:100%!important;
+    max-width:100%!important;
+    min-width:0!important;
+    box-sizing:border-box!important;
+    overflow:hidden!important;
+    -webkit-appearance:none!important;
+    appearance:none!important;
+    font-size:14px!important;
   }
   .primary-btn,.save-btn{
     min-height:44px;
