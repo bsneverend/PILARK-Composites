@@ -18,7 +18,15 @@ import {
   runAgentTask,
 } from "../_shared/ai-office-engine.ts";
 import { PROACTIVE_JOB_PROMPTS } from "../_shared/ai-office-jobs.ts";
-import { getSocialConnectorStatus, publishPostSimultaneous } from "../_shared/social-connectors.ts";
+import {
+  buildTikTokAuthorizeUrl,
+  exchangeTikTokOAuthCode,
+  fetchTikTokCreatorInfo,
+  fetchTikTokPublishStatus,
+  getSocialConnectorStatusAsync,
+  publishPostSimultaneous,
+  publishToTikTok,
+} from "../_shared/social-connectors.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -248,7 +256,99 @@ Deno.serve(async (req: Request) => {
     }
 
     if (action === "social_status") {
-      return jsonResponse({ ok: true, connectors: getSocialConnectorStatus() });
+      const connectors = await getSocialConnectorStatusAsync(adminDb);
+      return jsonResponse({ ok: true, connectors });
+    }
+
+    if (action === "tiktok_oauth_start") {
+      const redirectUri = String(body?.redirect_uri || "https://pilarkomposit.com/admin.html").trim();
+      const state = String(body?.state || `pilark_tt_${Date.now()}`).trim();
+      const built = buildTikTokAuthorizeUrl(redirectUri, state);
+      if (!built.ok) return jsonResponse({ ok: false, error: built.error }, 400);
+      return jsonResponse({ ok: true, authorize_url: built.url, state, redirect_uri: redirectUri });
+    }
+
+    if (action === "tiktok_oauth_exchange") {
+      if (!canApproveForAgent(auth.permissions, "social_brand")) {
+        return jsonResponse({ error: "Permission required to connect TikTok." }, 403);
+      }
+      const code = String(body?.code || "").trim();
+      const redirectUri = String(body?.redirect_uri || "https://pilarkomposit.com/admin.html").trim();
+      if (!code) return jsonResponse({ error: "OAuth code is required." }, 400);
+
+      const out = await exchangeTikTokOAuthCode(adminDb, code, redirectUri);
+      const connectors = await getSocialConnectorStatusAsync(adminDb);
+      if (out.ok) {
+        await adminDb.from("ai_office_activity_logs").insert({
+          agent_key: "social_brand",
+          event_type: "tool_executed",
+          cms_module: "social",
+          severity: "success",
+          title: `TikTok Connected: @${out.creator?.username || "pilark.composites"}`,
+          detail: `Login Kit OAuth berhasil terhubung & token auto-refresh aktif.`,
+          payload: { creator: out.creator },
+        });
+      }
+      return jsonResponse({ ...out, connectors }, out.ok ? 200 : 400);
+    }
+
+    if (action === "tiktok_creator_info") {
+      const out = await fetchTikTokCreatorInfo(adminDb);
+      const connectors = await getSocialConnectorStatusAsync(adminDb);
+      return jsonResponse({ ...out, connectors }, out.ok ? 200 : 400);
+    }
+
+    if (action === "tiktok_direct_post") {
+      if (!canApproveForAgent(auth.permissions, "social_brand")) {
+        return jsonResponse({ error: "Permission required to publish to TikTok." }, 403);
+      }
+      const videoUrl = String(body?.video_url || "").trim();
+      const title = String(body?.title || "PILARK Composites").trim().slice(0, 2000);
+      const privacyLevel = String(body?.privacy_level || "").trim();
+      const postMode = body?.post_mode === "MEDIA_UPLOAD" ? "MEDIA_UPLOAD" : "DIRECT_POST";
+      if (!videoUrl) return jsonResponse({ error: "video_url is required." }, 400);
+      if (postMode === "DIRECT_POST" && !privacyLevel) {
+        return jsonResponse({ error: "Pilih Privacy Level terlebih dahulu sesuai aturan TikTok." }, 400);
+      }
+
+      const out = await publishToTikTok(
+        {
+          content_type: "video_short",
+          title,
+          caption_tiktok: title,
+          media_urls: [videoUrl],
+        },
+        adminDb,
+        {
+          title,
+          privacy_level: privacyLevel || "SELF_ONLY",
+          disable_comment: body?.allow_comment !== true,
+          disable_duet: body?.allow_duet !== true,
+          disable_stitch: body?.allow_stitch !== true,
+          brand_organic_toggle: body?.brand_organic === true,
+          brand_content_toggle: body?.brand_content === true,
+          post_mode: postMode,
+        },
+      );
+
+      await adminDb.from("ai_office_activity_logs").insert({
+        agent_key: "social_brand",
+        event_type: "tool_executed",
+        cms_module: "social",
+        severity: out.ok ? "success" : "warning",
+        title: `TikTok Direct Post: ${out.status}`,
+        detail: `${title.slice(0, 80)} → ${out.detail || out.status}`,
+        payload: out,
+      });
+
+      return jsonResponse(out, out.ok ? 200 : 400);
+    }
+
+    if (action === "tiktok_publish_status") {
+      const publishId = String(body?.publish_id || "").trim();
+      if (!publishId) return jsonResponse({ error: "publish_id is required." }, 400);
+      const out = await fetchTikTokPublishStatus(adminDb, publishId);
+      return jsonResponse(out, out.ok ? 200 : 400);
     }
 
     if (action === "social_publish_now") {
@@ -260,7 +360,7 @@ Deno.serve(async (req: Request) => {
       const { data: post } = await adminDb.from("social_media_posts").select("*").eq("id", postId).maybeSingle();
       if (!post) return jsonResponse({ error: "Post not found." }, 404);
 
-      const out = await publishPostSimultaneous(post as Record<string, unknown>);
+      const out = await publishPostSimultaneous(post as Record<string, unknown>, adminDb);
       await adminDb
         .from("social_media_posts")
         .update({
@@ -281,7 +381,8 @@ Deno.serve(async (req: Request) => {
         detail: `${post.title} → ${Object.entries(out.results).map(([k, v]) => `${k}:${v.status}`).join(", ")}`,
         payload: out.results,
       });
-      return jsonResponse({ ok: true, post_id: postId, status: out.overallStatus, results: out.results, connectors: getSocialConnectorStatus() });
+      const connectors = await getSocialConnectorStatusAsync(adminDb);
+      return jsonResponse({ ok: true, post_id: postId, status: out.overallStatus, results: out.results, connectors });
     }
 
     if (action === "social_simulate_comment") {

@@ -60,7 +60,7 @@ async function checkJobNeedsAi(
         if (isStory && cfg?.auto_publish_stories === false) continue;
         if (!isStory && cfg?.auto_publish_videos === false) continue;
 
-        const out = await publishPostSimultaneous(post);
+        const out = await publishPostSimultaneous(post, adminDb);
         await adminDb
           .from("social_media_posts")
           .update({

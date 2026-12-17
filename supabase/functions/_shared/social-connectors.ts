@@ -12,6 +12,12 @@ export interface PlatformStatus {
   platform: "youtube" | "instagram" | "tiktok";
   handle: string;
   connected: boolean;
+  oauth_ready?: boolean;
+  creator?: {
+    username?: string;
+    nickname?: string;
+    avatar_url?: string;
+  };
   missing_secrets: string[];
   capabilities: string[];
 }
@@ -35,6 +41,17 @@ export interface IncomingComment {
   comment_text: string;
 }
 
+export interface TikTokPublishOptions {
+  privacy_level?: string;
+  disable_comment?: boolean;
+  disable_duet?: boolean;
+  disable_stitch?: boolean;
+  brand_content_toggle?: boolean;
+  brand_organic_toggle?: boolean;
+  post_mode?: "DIRECT_POST" | "MEDIA_UPLOAD";
+  title?: string;
+}
+
 export function getSocialConnectorStatus(): Record<"youtube" | "instagram" | "tiktok", PlatformStatus> {
   const ytMissing: string[] = [];
   if (!Deno.env.get("YOUTUBE_CLIENT_ID")) ytMissing.push("YOUTUBE_CLIENT_ID");
@@ -45,8 +62,13 @@ export function getSocialConnectorStatus(): Record<"youtube" | "instagram" | "ti
   if (!Deno.env.get("META_IG_ACCESS_TOKEN")) igMissing.push("META_IG_ACCESS_TOKEN");
   if (!Deno.env.get("META_IG_USER_ID")) igMissing.push("META_IG_USER_ID");
 
+  const ttClientKey = Boolean(Deno.env.get("TIKTOK_CLIENT_KEY"));
+  const ttClientSecret = Boolean(Deno.env.get("TIKTOK_CLIENT_SECRET"));
+  const ttEnvToken = Boolean(Deno.env.get("TIKTOK_ACCESS_TOKEN"));
+  const ttOauthReady = ttClientKey && ttClientSecret;
   const ttMissing: string[] = [];
-  if (!Deno.env.get("TIKTOK_ACCESS_TOKEN")) ttMissing.push("TIKTOK_ACCESS_TOKEN");
+  if (!ttEnvToken && !ttClientKey) ttMissing.push("TIKTOK_CLIENT_KEY");
+  if (!ttEnvToken && !ttClientSecret) ttMissing.push("TIKTOK_CLIENT_SECRET");
 
   return {
     youtube: {
@@ -66,11 +88,40 @@ export function getSocialConnectorStatus(): Record<"youtube" | "instagram" | "ti
     tiktok: {
       platform: "tiktok",
       handle: "@pilark.composites",
-      connected: ttMissing.length === 0,
+      connected: ttEnvToken,
+      oauth_ready: ttOauthReady,
       missing_secrets: ttMissing,
-      capabilities: ["TikTok Video Direct Post (PULL_FROM_URL)", "TikTok Photo Mode Carousel"],
+      capabilities: ["TikTok Login Kit", "Direct Post Video (PULL_FROM_URL)", "Photo Mode Carousel"],
     },
   };
+}
+
+// deno-lint-ignore no-explicit-any
+export async function getSocialConnectorStatusAsync(adminDb?: any): Promise<Record<"youtube" | "instagram" | "tiktok", PlatformStatus>> {
+  const base = getSocialConnectorStatus();
+  if (!adminDb) return base;
+  try {
+    const { data } = await adminDb
+      .from("social_oauth_tokens")
+      .select("access_token, refresh_token, creator_username, creator_nickname, creator_avatar_url, expires_at")
+      .eq("platform", "tiktok")
+      .maybeSingle();
+    if (data && (data.access_token || data.refresh_token)) {
+      base.tiktok.connected = true;
+      base.tiktok.missing_secrets = [];
+      if (data.creator_username) {
+        base.tiktok.handle = data.creator_username.startsWith("@") ? data.creator_username : `@${data.creator_username}`;
+      }
+      base.tiktok.creator = {
+        username: data.creator_username || undefined,
+        nickname: data.creator_nickname || undefined,
+        avatar_url: data.creator_avatar_url || undefined,
+      };
+    }
+  } catch {
+    // Keep env-based fallback status
+  }
+  return base;
 }
 
 // ---------------------------------------------------------------------------
@@ -334,45 +385,297 @@ async function publishToInstagram(post: Record<string, unknown>, isStory = false
 }
 
 // ---------------------------------------------------------------------------
-// TIKTOK CONTENT POSTING API v2
+// TIKTOK LOGIN KIT + CONTENT POSTING API v2 (AUTO-REFRESH TOKEN)
 // ---------------------------------------------------------------------------
-async function publishToTikTok(post: Record<string, unknown>): Promise<PublishResult> {
-  const status = getSocialConnectorStatus().tiktok;
-  if (!status.connected) {
+export function buildTikTokAuthorizeUrl(redirectUri: string, state: string): { ok: boolean; url?: string; error?: string } {
+  const clientKey = Deno.env.get("TIKTOK_CLIENT_KEY") || "";
+  if (!clientKey) {
+    return { ok: false, error: "Secret TIKTOK_CLIENT_KEY belum disimpan di Supabase Secrets." };
+  }
+  const params = new URLSearchParams({
+    client_key: clientKey,
+    scope: "user.info.basic,video.publish,video.upload",
+    response_type: "code",
+    redirect_uri: redirectUri,
+    state,
+  });
+  return { ok: true, url: `https://www.tiktok.com/v2/auth/authorize/?${params.toString()}` };
+}
+
+// deno-lint-ignore no-explicit-any
+export async function getValidTikTokToken(adminDb?: any): Promise<{ ok: boolean; token?: string; error?: string }> {
+  const clientKey = Deno.env.get("TIKTOK_CLIENT_KEY") || "";
+  const clientSecret = Deno.env.get("TIKTOK_CLIENT_SECRET") || "";
+
+  if (adminDb) {
+    try {
+      const { data: row } = await adminDb
+        .from("social_oauth_tokens")
+        .select("*")
+        .eq("platform", "tiktok")
+        .maybeSingle();
+
+      if (row?.access_token) {
+        const expMs = row.expires_at ? new Date(row.expires_at).getTime() : 0;
+        const needsRefresh = expMs > 0 && Date.now() >= expMs - 5 * 60 * 1000;
+        if (!needsRefresh) {
+          return { ok: true, token: String(row.access_token) };
+        }
+        if (row.refresh_token && clientKey && clientSecret) {
+          const rf = await fetch("https://open.tiktokapis.com/v2/oauth/token/", {
+            method: "POST",
+            headers: { "Content-Type": "application/x-www-form-urlencoded" },
+            body: new URLSearchParams({
+              client_key: clientKey,
+              client_secret: clientSecret,
+              grant_type: "refresh_token",
+              refresh_token: String(row.refresh_token),
+            }),
+            signal: AbortSignal.timeout(15000),
+          });
+          const rd = await rf.json().catch(() => ({}));
+          if (rf.ok && rd.access_token) {
+            const nextExp = new Date(Date.now() + Number(rd.expires_in || 86400) * 1000).toISOString();
+            const nextRefExp = rd.refresh_expires_in
+              ? new Date(Date.now() + Number(rd.refresh_expires_in) * 1000).toISOString()
+              : row.refresh_expires_at;
+            await adminDb
+              .from("social_oauth_tokens")
+              .update({
+                access_token: String(rd.access_token),
+                refresh_token: String(rd.refresh_token || row.refresh_token),
+                expires_at: nextExp,
+                refresh_expires_at: nextRefExp,
+                scope: String(rd.scope || row.scope || ""),
+                updated_at: new Date().toISOString(),
+              })
+              .eq("platform", "tiktok");
+            return { ok: true, token: String(rd.access_token) };
+          }
+          return { ok: false, error: rd?.error_description || rd?.error || `TikTok refresh HTTP ${rf.status}` };
+        }
+        return { ok: true, token: String(row.access_token) };
+      }
+    } catch {
+      // Fall through to env token
+    }
+  }
+
+  const envToken = Deno.env.get("TIKTOK_ACCESS_TOKEN") || "";
+  if (envToken) return { ok: true, token: envToken };
+  return { ok: false, error: "Belum terhubung ke TikTok. Klik 'Connect TikTok' di Social Media Hub." };
+}
+
+// deno-lint-ignore no-explicit-any
+export async function fetchTikTokCreatorInfo(adminDb?: any): Promise<{
+  ok: boolean;
+  creator_info?: Record<string, unknown>;
+  user?: Record<string, unknown>;
+  error?: string;
+}> {
+  const auth = await getValidTikTokToken(adminDb);
+  if (!auth.ok || !auth.token) return { ok: false, error: auth.error };
+
+  let user: Record<string, unknown> = {};
+  try {
+    const uRes = await fetch("https://open.tiktokapis.com/v2/user/info/?fields=open_id,display_name,avatar_url,username", {
+      headers: { Authorization: `Bearer ${auth.token}` },
+      signal: AbortSignal.timeout(12000),
+    });
+    const uData = await uRes.json().catch(() => ({}));
+    if (uRes.ok && uData?.data?.user) {
+      user = uData.data.user as Record<string, unknown>;
+    }
+  } catch {
+    // Non-fatal
+  }
+
+  const cRes = await fetch("https://open.tiktokapis.com/v2/post/publish/creator_info/query/", {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${auth.token}`,
+      "Content-Type": "application/json; charset=UTF-8",
+    },
+    body: JSON.stringify({}),
+    signal: AbortSignal.timeout(15000),
+  });
+  const cData = await cRes.json().catch(() => ({}));
+  if (!cRes.ok || (cData?.error?.code && cData.error.code !== "ok")) {
+    return {
+      ok: false,
+      user,
+      error: cData?.error?.message || `TikTok creator_info HTTP ${cRes.status}`,
+    };
+  }
+  const info = (cData?.data || {}) as Record<string, unknown>;
+
+  if (adminDb) {
+    try {
+      await adminDb
+        .from("social_oauth_tokens")
+        .update({
+          creator_username: String(info.creator_username || user.username || ""),
+          creator_nickname: String(info.creator_nickname || user.display_name || ""),
+          creator_avatar_url: String(info.creator_avatar_url || user.avatar_url || ""),
+          creator_info: info,
+          updated_at: new Date().toISOString(),
+        })
+        .eq("platform", "tiktok");
+    } catch {
+      // Ignore cache update error
+    }
+  }
+
+  return { ok: true, creator_info: info, user };
+}
+
+// deno-lint-ignore no-explicit-any
+export async function exchangeTikTokOAuthCode(
+  adminDb: any,
+  code: string,
+  redirectUri: string,
+): Promise<{ ok: boolean; creator?: Record<string, unknown>; creator_info?: Record<string, unknown>; error?: string }> {
+  const clientKey = Deno.env.get("TIKTOK_CLIENT_KEY") || "";
+  const clientSecret = Deno.env.get("TIKTOK_CLIENT_SECRET") || "";
+  if (!clientKey || !clientSecret) {
+    return { ok: false, error: "Secret TIKTOK_CLIENT_KEY / TIKTOK_CLIENT_SECRET belum ada di Supabase Secrets." };
+  }
+
+  const res = await fetch("https://open.tiktokapis.com/v2/oauth/token/", {
+    method: "POST",
+    headers: { "Content-Type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({
+      client_key: clientKey,
+      client_secret: clientSecret,
+      code,
+      grant_type: "authorization_code",
+      redirect_uri: redirectUri,
+    }),
+    signal: AbortSignal.timeout(18000),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok || !data?.access_token) {
+    return { ok: false, error: data?.error_description || data?.error || `TikTok OAuth HTTP ${res.status}` };
+  }
+
+  const expiresAt = new Date(Date.now() + Number(data.expires_in || 86400) * 1000).toISOString();
+  const refreshExpiresAt = data.refresh_expires_in
+    ? new Date(Date.now() + Number(data.refresh_expires_in) * 1000).toISOString()
+    : null;
+
+  await adminDb.from("social_oauth_tokens").upsert(
+    {
+      platform: "tiktok",
+      access_token: String(data.access_token),
+      refresh_token: data.refresh_token ? String(data.refresh_token) : null,
+      expires_at: expiresAt,
+      refresh_expires_at: refreshExpiresAt,
+      open_id: data.open_id ? String(data.open_id) : null,
+      scope: data.scope ? String(data.scope) : null,
+      updated_at: new Date().toISOString(),
+    },
+    { onConflict: "platform" },
+  );
+
+  const info = await fetchTikTokCreatorInfo(adminDb);
+  return {
+    ok: true,
+    creator: {
+      open_id: data.open_id,
+      username: info.creator_info?.creator_username || info.user?.username || "pilark.composites",
+      nickname: info.creator_info?.creator_nickname || info.user?.display_name || "PILARK Composites",
+      avatar_url: info.creator_info?.creator_avatar_url || info.user?.avatar_url || "",
+      scope: data.scope || "",
+    },
+    creator_info: info.creator_info || {},
+  };
+}
+
+// deno-lint-ignore no-explicit-any
+export async function fetchTikTokPublishStatus(
+  adminDb: any,
+  publishId: string,
+): Promise<{ ok: boolean; status?: string; fail_reason?: string; public_post_ids?: string[]; error?: string }> {
+  const auth = await getValidTikTokToken(adminDb);
+  if (!auth.ok || !auth.token) return { ok: false, error: auth.error };
+
+  const r = await fetch("https://open.tiktokapis.com/v2/post/publish/status/fetch/", {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${auth.token}`,
+      "Content-Type": "application/json; charset=UTF-8",
+    },
+    body: JSON.stringify({ publish_id: publishId }),
+    signal: AbortSignal.timeout(15000),
+  });
+  const d = await r.json().catch(() => ({}));
+  if (!r.ok || (d?.error?.code && d.error.code !== "ok")) {
+    return { ok: false, error: d?.error?.message || `TikTok status HTTP ${r.status}` };
+  }
+  return {
+    ok: true,
+    status: String(d?.data?.status || "PROCESSING_DOWNLOAD"),
+    fail_reason: d?.data?.fail_reason ? String(d.data.fail_reason) : undefined,
+    public_post_ids: Array.isArray(d?.data?.publicaly_available_post_id) ? d.data.publicaly_available_post_id.map(String) : undefined,
+  };
+}
+
+// deno-lint-ignore no-explicit-any
+export async function publishToTikTok(
+  post: Record<string, unknown>,
+  adminDb?: any,
+  opts?: TikTokPublishOptions,
+): Promise<PublishResult> {
+  const auth = await getValidTikTokToken(adminDb);
+  if (!auth.ok || !auth.token) {
+    const st = getSocialConnectorStatus().tiktok;
     return {
       ok: false,
       status: "awaiting_credentials",
-      missing_secrets: status.missing_secrets,
-      detail: `Siap publish TikTok — tambahkan secret ${status.missing_secrets.join(", ")} di Supabase.`,
+      missing_secrets: st.missing_secrets,
+      detail: auth.error || `Siap publish TikTok — tambahkan TIKTOK_CLIENT_KEY & TIKTOK_CLIENT_SECRET lalu klik Connect TikTok.`,
     };
   }
-  const token = Deno.env.get("TIKTOK_ACCESS_TOKEN")!;
+  const token = auth.token;
   const mediaUrls = Array.isArray(post.media_urls) ? post.media_urls.map(String) : [];
   if (!mediaUrls.length) return { ok: false, status: "error", detail: "media_urls kosong." };
 
-  const title = String(post.caption_tiktok || post.title || "PILARK Composites").slice(0, 2000);
+  const title = String(opts?.title || post.caption_tiktok || post.title || "PILARK Composites").slice(0, 2000);
+  const privacyLevel = String(opts?.privacy_level || "PUBLIC_TO_EVERYONE");
+  const disableComment = opts?.disable_comment === true;
+  const disableDuet = opts?.disable_duet === true;
+  const disableStitch = opts?.disable_stitch === true;
+  const postMode = opts?.post_mode || "DIRECT_POST";
 
   try {
     if (post.content_type === "video_short") {
-      const r = await fetch("https://open.tiktokapis.com/v2/post/publish/video/init/", {
+      const endpoint =
+        postMode === "MEDIA_UPLOAD"
+          ? "https://open.tiktokapis.com/v2/post/publish/inbox/video/init/"
+          : "https://open.tiktokapis.com/v2/post/publish/video/init/";
+
+      const postInfo: Record<string, unknown> = {
+        title,
+        privacy_level: privacyLevel,
+        disable_duet: disableDuet,
+        disable_comment: disableComment,
+        disable_stitch: disableStitch,
+      };
+      if (opts?.brand_content_toggle) postInfo.brand_content_toggle = true;
+      if (opts?.brand_organic_toggle) postInfo.brand_organic_toggle = true;
+
+      const reqBody =
+        postMode === "MEDIA_UPLOAD"
+          ? { source_info: { source: "PULL_FROM_URL", video_url: mediaUrls[0] } }
+          : { post_info: postInfo, source_info: { source: "PULL_FROM_URL", video_url: mediaUrls[0] } };
+
+      const r = await fetch(endpoint, {
         method: "POST",
         headers: {
           Authorization: `Bearer ${token}`,
           "Content-Type": "application/json; charset=UTF-8",
         },
-        body: JSON.stringify({
-          post_info: {
-            title,
-            privacy_level: "PUBLIC_TO_EVERYONE",
-            disable_duet: false,
-            disable_comment: false,
-            disable_stitch: false,
-          },
-          source_info: {
-            source: "PULL_FROM_URL",
-            video_url: mediaUrls[0],
-          },
-        }),
+        body: JSON.stringify(reqBody),
         signal: AbortSignal.timeout(25000),
       });
       const d = await r.json().catch(() => ({}));
@@ -384,7 +687,10 @@ async function publishToTikTok(post: Record<string, unknown>): Promise<PublishRe
         status: "published",
         external_id: String(d?.data?.publish_id || "tiktok_submitted"),
         url: "https://www.tiktok.com/@pilark.composites",
-        detail: "Video berhasil dikirim ke TikTok @pilark.composites (Direct Post).",
+        detail:
+          postMode === "MEDIA_UPLOAD"
+            ? "Video dikirim ke TikTok Inbox Draft (@pilark.composites)."
+            : `Video berhasil dikirim ke TikTok (${privacyLevel}).`,
       };
     }
 
@@ -399,15 +705,16 @@ async function publishToTikTok(post: Record<string, unknown>): Promise<PublishRe
           post_info: {
             title: String(post.title || "PILARK Composites").slice(0, 90),
             description: title,
-            privacy_level: "PUBLIC_TO_EVERYONE",
+            privacy_level: privacyLevel,
             auto_add_music: true,
+            disable_comment: disableComment,
           },
           source_info: {
             source: "PULL_FROM_URL",
             photo_cover_index: 0,
             photo_images: mediaUrls.slice(0, 10),
           },
-          post_mode: "DIRECT_POST",
+          post_mode: postMode,
           media_type: "PHOTO",
         }),
         signal: AbortSignal.timeout(25000),
@@ -431,8 +738,11 @@ async function publishToTikTok(post: Record<string, unknown>): Promise<PublishRe
   }
 }
 
+// deno-lint-ignore no-explicit-any
 export async function publishPostSimultaneous(
   post: Record<string, unknown>,
+  adminDb?: any,
+  tiktokOpts?: TikTokPublishOptions,
 ): Promise<{ overallStatus: string; results: Record<string, PublishResult> }> {
   const platforms: string[] = Array.isArray(post.platforms) ? post.platforms.map(String) : [];
   const results: Record<string, PublishResult> = {};
@@ -445,7 +755,7 @@ export async function publishPostSimultaneous(
     } else if (plat === "instagram_story") {
       results.instagram_story = await publishToInstagram(post, true);
     } else if (plat === "tiktok") {
-      results.tiktok = await publishToTikTok(post);
+      results.tiktok = await publishToTikTok(post, adminDb, tiktokOpts);
     }
   });
   await Promise.all(jobs);

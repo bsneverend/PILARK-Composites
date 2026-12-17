@@ -1762,29 +1762,117 @@
       const conn = state.socialConnectors || {
         youtube: { platform: "youtube", handle: "@PilarKomposit", connected: false, missing_secrets: ["YOUTUBE_CLIENT_ID", "YOUTUBE_CLIENT_SECRET", "YOUTUBE_REFRESH_TOKEN"], capabilities: ["YouTube Shorts", "Comment Auto-Reply"] },
         instagram: { platform: "instagram", handle: "@pilarkomposit", connected: false, missing_secrets: ["META_IG_ACCESS_TOKEN", "META_IG_USER_ID"], capabilities: ["Reels", "Carousel", "IG Stories", "Comments"] },
-        tiktok: { platform: "tiktok", handle: "@pilark.composites", connected: false, missing_secrets: ["TIKTOK_ACCESS_TOKEN"], capabilities: ["Direct Post Video", "Photo Mode"] },
+        tiktok: { platform: "tiktok", handle: "@pilark.composites", connected: false, oauth_ready: false, missing_secrets: ["TIKTOK_CLIENT_KEY", "TIKTOK_CLIENT_SECRET"], capabilities: ["TikTok Login Kit", "Direct Post Video", "Photo Mode"] },
       };
       const items = [
         { k: "youtube", name: "YouTube Data API v3", badge: "#dc2626", ...conn.youtube },
         { k: "instagram", name: "Instagram Graph API", badge: "#db2777", ...conn.instagram },
         { k: "tiktok", name: "TikTok Posting API v2", badge: "#0f172a", ...conn.tiktok },
       ];
-      connHost.innerHTML = items
-        .map(
-          (it) => `<div style="border:1px solid ${it.connected ? "#86efac" : "#fde68a"};background:${it.connected ? "#f0fdf4" : "#fffbeb"};border-radius:12px;padding:12px">
-            <div style="display:flex;justify-content:space-between;align-items:center;gap:8px">
-              <strong style="font-size:.82rem;color:#0f172a">${esc(it.name)}</strong>
-              <span style="font-size:.7rem;font-weight:800;padding:2px 8px;border-radius:999px;background:${it.connected ? "#16a34a" : "#d97706"};color:#fff">${it.connected ? "LIVE CONNECTED" : "NEED API TOKEN"}</span>
+      connHost.innerHTML =
+        items
+          .map((it) => {
+            const isTt = it.k === "tiktok";
+            const creatorLine =
+              isTt && it.creator?.nickname
+                ? `<div style="display:flex;align-items:center;gap:8px;margin-top:6px">
+                    ${it.creator.avatar_url ? `<img src="${esc(it.creator.avatar_url)}" alt="" style="width:24px;height:24px;border-radius:999px;object-fit:cover;border:1px solid #cbd5e1">` : ""}
+                    <span style="font-size:.73rem;font-weight:700;color:#0f172a">${esc(it.creator.nickname)} (${esc(it.handle)})</span>
+                  </div>`
+                : "";
+            const ttActions = isTt
+              ? `<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px">
+                  <button type="button" id="voTikTokConnectBtn" class="vo-social-copy-btn" style="background:#0f172a;color:#fff;border-color:#0f172a;font-size:.72rem;padding:5px 10px">${it.connected ? "↻ Reconnect TikTok" : "🎵 Connect TikTok (Login Kit)"}</button>
+                  <button type="button" id="voTikTokStudioToggleBtn" class="vo-social-copy-btn" style="font-size:.72rem;padding:5px 10px">🎬 Direct Post Studio</button>
+                </div>`
+              : "";
+            return `<div style="border:1px solid ${it.connected ? "#86efac" : "#fde68a"};background:${it.connected ? "#f0fdf4" : "#fffbeb"};border-radius:12px;padding:12px">
+              <div style="display:flex;justify-content:space-between;align-items:center;gap:8px">
+                <strong style="font-size:.82rem;color:#0f172a">${esc(it.name)}</strong>
+                <span style="font-size:.7rem;font-weight:800;padding:2px 8px;border-radius:999px;background:${it.connected ? "#16a34a" : "#d97706"};color:#fff">${it.connected ? "LIVE CONNECTED" : it.oauth_ready ? "READY TO CONNECT" : "NEED API TOKEN"}</span>
+              </div>
+              <div style="font-size:.75rem;color:#475569;margin-top:4px"><b>${esc(it.handle)}</b> · ${(it.capabilities || []).join(" · ")}</div>
+              ${creatorLine}
+              ${
+                it.connected
+                  ? `<div style="font-size:.72rem;color:#15803d;margin-top:6px;font-weight:700">✓ Auto-publish &amp; sync berjalan otomatis sesuai jadwal WIB.</div>`
+                  : it.oauth_ready
+                    ? `<div style="font-size:.71rem;color:#0369a1;margin-top:6px;font-weight:700">✓ Client Key siap — klik "Connect TikTok" untuk otorisasi akun @pilark.composites.</div>`
+                    : `<div style="font-size:.7rem;color:#92400e;margin-top:6px">Tambahkan secret Supabase: <code style="font-size:.68rem">${esc((it.missing_secrets || []).join(", "))}</code></div>`
+              }
+              ${ttActions}
+            </div>`;
+          })
+          .join("") +
+        `<div id="voTikTokStudioPanel" style="grid-column:1 / -1;border:1px solid #cbd5e1;background:#ffffff;border-radius:14px;padding:16px;display:${state.tiktokStudioOpen ? "block" : "none"}">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;border-bottom:1px solid #e2e8f0;padding-bottom:10px;margin-bottom:12px">
+            <div>
+              <strong style="font-size:.9rem;color:#0f172a">🎵 TikTok Direct Post &amp; Inbox Studio (Content Posting API v2)</strong>
+              <div id="voTtCreatorBanner" style="font-size:.75rem;color:#475569;margin-top:3px">Memuat info kreator TikTok...</div>
             </div>
-            <div style="font-size:.75rem;color:#475569;margin-top:4px"><b>${esc(it.handle)}</b> · ${(it.capabilities || []).join(" · ")}</div>
-            ${
-              it.connected
-                ? `<div style="font-size:.72rem;color:#15803d;margin-top:6px;font-weight:700">✓ Auto-publish &amp; sync berjalan otomatis sesuai jadwal WIB.</div>`
-                : `<div style="font-size:.7rem;color:#92400e;margin-top:6px">Tambahkan secret Supabase: <code style="font-size:.68rem">${esc((it.missing_secrets || []).join(", "))}</code></div>`
-            }
-          </div>`
-        )
-        .join("");
+            <button type="button" id="voTtRefreshCreatorBtn" class="vo-social-copy-btn" style="font-size:.72rem;padding:5px 10px">↻ Refresh Creator Info</button>
+          </div>
+          <div style="display:grid;grid-template-columns:minmax(210px,240px) 1fr;gap:16px;align-items:start">
+            <div>
+              <video id="voTtVideoPreview" controls playsinline muted style="width:100%;aspect-ratio:9/16;border-radius:12px;background:#020617;object-fit:cover;border:1px solid #cbd5e1" src="https://pilarkomposit.com/assets/social/videos/video-01-frp-sheet-pile.mp4"></video>
+              <div style="font-size:.7rem;color:#64748b;margin-top:6px;text-align:center">Preview Video Master (1080×1920 · pilarkomposit.com)</div>
+            </div>
+            <form id="voTtDirectPostForm" style="display:flex;flex-direction:column;gap:10px">
+              <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
+                <label style="font-size:.74rem;font-weight:700;color:#334155">Pilih Video PILARK
+                  <select id="voTtVideoSelect" style="width:100%;margin-top:4px;padding:7px 9px;border:1px solid #cbd5e1;border-radius:8px;font-size:.78rem">
+                    <option value="https://pilarkomposit.com/assets/social/videos/video-01-frp-sheet-pile.mp4" data-caption="O-LINE FRP Sheet Pile PILARK Composites — Anti-Karat, Ringan & Material Aman Anti-UV untuk Tanggul Laut & Infrastruktur Indonesia! #PILARKComposites #FRPSheetPile #InfrastrukturIndonesia #TeknikSipil">O-LINE FRP Sheet Pile (3D HDR · 61s)</option>
+                    <option value="https://pilarkomposit.com/assets/social/videos/video-02-frp-cable-tray.mp4" data-caption="O-LINE FRP Cable Ladder PILARK Composites — Non-Konduktif (0V Dielektrik), Anti-Karat untuk Gardu Induk & Industri! #PILARKComposites #FRPCableLadder #MEPIndonesia #ListrikIndustri">O-LINE FRP Cable Ladder (3D HDR · 64s)</option>
+                  </select>
+                </label>
+                <label style="font-size:.74rem;font-weight:700;color:#334155">Mode Posting (Scope)
+                  <select id="voTtPostMode" style="width:100%;margin-top:4px;padding:7px 9px;border:1px solid #cbd5e1;border-radius:8px;font-size:.78rem">
+                    <option value="DIRECT_POST">Direct Post (video.publish)</option>
+                    <option value="MEDIA_UPLOAD">Send to TikTok Draft Inbox (video.upload)</option>
+                  </select>
+                </label>
+              </div>
+              <label style="font-size:.74rem;font-weight:700;color:#334155">Caption / Title TikTok
+                <textarea id="voTtCaption" rows="3" maxlength="2000" style="width:100%;margin-top:4px;padding:8px;border:1px solid #cbd5e1;border-radius:8px;font-size:.78rem;resize:vertical">O-LINE FRP Sheet Pile PILARK Composites — Anti-Karat, Ringan &amp; Material Aman Anti-UV untuk Tanggul Laut &amp; Infrastruktur Indonesia! #PILARKComposites #FRPSheetPile #InfrastrukturIndonesia #TeknikSipil</textarea>
+              </label>
+              <label id="voTtPrivacyWrap" style="font-size:.74rem;font-weight:700;color:#334155">Who can watch this video (Privacy Level) *
+                <select id="voTtPrivacy" required style="width:100%;margin-top:4px;padding:7px 9px;border:1px solid #cbd5e1;border-radius:8px;font-size:.78rem">
+                  <option value="">-- Select privacy level --</option>
+                  <option value="SELF_ONLY">Only me (Private / Sandbox)</option>
+                  <option value="MUTUAL_FOLLOW_FRIENDS">Friends (Mutual followers)</option>
+                  <option value="PUBLIC_TO_EVERYONE">Everyone (Public)</option>
+                </select>
+              </label>
+              <div id="voTtInteractWrap" style="border:1px solid #e2e8f0;border-radius:10px;padding:10px;background:#f8fafc">
+                <div style="font-size:.74rem;font-weight:700;color:#334155;margin-bottom:6px">Allow users to:</div>
+                <div style="display:flex;gap:14px;flex-wrap:wrap;font-size:.76rem;color:#0f172a">
+                  <label style="display:inline-flex;align-items:center;gap:5px"><input type="checkbox" id="voTtAllowComment"> Comment</label>
+                  <label style="display:inline-flex;align-items:center;gap:5px"><input type="checkbox" id="voTtAllowDuet"> Duet</label>
+                  <label style="display:inline-flex;align-items:center;gap:5px"><input type="checkbox" id="voTtAllowStitch"> Stitch</label>
+                </div>
+              </div>
+              <div id="voTtCommercialWrap" style="border:1px solid #e2e8f0;border-radius:10px;padding:10px;background:#f8fafc">
+                <label style="display:flex;align-items:center;gap:8px;font-size:.75rem;font-weight:700;color:#334155;cursor:pointer">
+                  <input type="checkbox" id="voTtCommercialToggle"> Disclose video content (Commercial content)
+                </label>
+                <div id="voTtCommercialOpts" style="display:none;margin-top:8px;padding-left:18px;display:none;flex-direction:column;gap:5px;font-size:.74rem;color:#334155">
+                  <label style="display:inline-flex;align-items:center;gap:6px"><input type="checkbox" id="voTtBrandOrganic"> Your brand — promoting yourself or your own business ("Promotional content")</label>
+                  <label style="display:inline-flex;align-items:center;gap:6px"><input type="checkbox" id="voTtBrandContent"> Branded content — promoting another brand or third party ("Paid partnership")</label>
+                  <div id="voTtCommercialNote" style="font-size:.71rem;color:#0369a1"></div>
+                </div>
+              </div>
+              <div id="voTtDeclaration" style="font-size:.72rem;color:#475569;background:#f1f5f9;padding:8px 10px;border-radius:8px">
+                By posting, you agree to TikTok's <a href="https://www.tiktok.com/legal/page/global/music-usage-confirmation/en" target="_blank" rel="noopener" style="color:#0284c7;text-decoration:underline">Music Usage Confirmation</a>.
+              </div>
+              <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
+                <button type="submit" id="voTtSubmitBtn" class="vo-social-copy-btn" style="background:#e11d48;color:#fff;border-color:#e11d48;font-weight:800;padding:8px 16px">🚀 Publish to TikTok</button>
+                <span id="voTtPublishResult" style="font-size:.75rem;font-weight:700;color:#334155"></span>
+              </div>
+            </form>
+          </div>
+        </div>`;
+
+      bindTikTokStudioEvents();
     }
 
     const posts = state.socialPosts || [];
@@ -2308,6 +2396,253 @@
     });
   }
 
+  async function loadTikTokCreatorInfo() {
+    const banner = $("voTtCreatorBanner");
+    if (!banner || !client()) return;
+    banner.textContent = "Memuat info kreator TikTok (creator_info/query)...";
+    try {
+      const { data, error } = await client().functions.invoke("ai-office-agent", {
+        body: { action: "tiktok_creator_info" },
+      });
+      if (error) throw error;
+      if (data?.connectors) state.socialConnectors = data.connectors;
+      const info = data?.creator_info || {};
+      if (!data?.ok) {
+        banner.innerHTML = `<span style="color:#b45309">ℹ ${esc(data?.error || "Hubungkan akun TikTok dulu lewat tombol Connect TikTok.")}</span>`;
+        return;
+      }
+      const nick = info.creator_nickname || data?.user?.display_name || "PILARK Composites";
+      const uname = info.creator_username || data?.user?.username || "pilark.composites";
+      const maxSec = info.max_video_post_duration_sec ? `${info.max_video_post_duration_sec}s max` : "";
+      banner.innerHTML = `<span style="display:inline-flex;align-items:center;gap:8px;color:#15803d;font-weight:700">
+        ${info.creator_avatar_url ? `<img src="${esc(info.creator_avatar_url)}" alt="" style="width:22px;height:22px;border-radius:999px;object-fit:cover">` : ""}
+        <span>Posting as: ${esc(nick)} (@${esc(uname)}) ${maxSec ? `· ${esc(maxSec)}` : ""}</span>
+      </span>`;
+
+      const privSel = $("voTtPrivacy");
+      if (privSel && Array.isArray(info.privacy_level_options) && info.privacy_level_options.length) {
+        const labels = {
+          PUBLIC_TO_EVERYONE: "Everyone (Public)",
+          MUTUAL_FOLLOW_FRIENDS: "Friends (Mutual followers)",
+          FOLLOWER_OF_CREATOR: "Followers",
+          SELF_ONLY: "Only me (Private / Sandbox)",
+        };
+        privSel.innerHTML =
+          `<option value="">-- Select privacy level --</option>` +
+          info.privacy_level_options.map((p) => `<option value="${esc(p)}">${esc(labels[p] || p)}</option>`).join("");
+      }
+      const cCb = $("voTtAllowComment");
+      const dCb = $("voTtAllowDuet");
+      const sCb = $("voTtAllowStitch");
+      if (cCb) { cCb.disabled = Boolean(info.comment_disabled); if (cCb.disabled) cCb.checked = false; }
+      if (dCb) { dCb.disabled = Boolean(info.duet_disabled); if (dCb.disabled) dCb.checked = false; }
+      if (sCb) { sCb.disabled = Boolean(info.stitch_disabled); if (sCb.disabled) sCb.checked = false; }
+    } catch (err) {
+      banner.innerHTML = `<span style="color:#b45309">ℹ ${esc(err?.message || err)}</span>`;
+    }
+  }
+
+  function bindTikTokStudioEvents() {
+    $("voTikTokConnectBtn")?.addEventListener("click", async (e) => {
+      const btn = e.currentTarget;
+      btn.disabled = true;
+      btn.textContent = "⏳ Menghubungkan TikTok...";
+      try {
+        const redirectUri = `${window.location.origin}/admin.html`;
+        const st = `pilark_tt_${Date.now()}`;
+        const { data, error } = await client().functions.invoke("ai-office-agent", {
+          body: { action: "tiktok_oauth_start", redirect_uri: redirectUri, state: st },
+        });
+        if (error) throw error;
+        if (!data?.ok || !data?.authorize_url) {
+          setStatus(data?.error || "Tambahkan TIKTOK_CLIENT_KEY & TIKTOK_CLIENT_SECRET di Supabase Secrets dulu.", "error");
+          btn.disabled = false;
+          btn.textContent = "🎵 Connect TikTok (Login Kit)";
+          return;
+        }
+        window.location.href = data.authorize_url;
+      } catch (err) {
+        setStatus("Gagal memulai TikTok OAuth: " + (err?.message || err), "error");
+        btn.disabled = false;
+        btn.textContent = "🎵 Connect TikTok (Login Kit)";
+      }
+    });
+
+    $("voTikTokStudioToggleBtn")?.addEventListener("click", () => {
+      state.tiktokStudioOpen = !state.tiktokStudioOpen;
+      const panel = $("voTikTokStudioPanel");
+      if (panel) panel.style.display = state.tiktokStudioOpen ? "block" : "none";
+      if (state.tiktokStudioOpen) loadTikTokCreatorInfo();
+    });
+
+    $("voTtRefreshCreatorBtn")?.addEventListener("click", () => loadTikTokCreatorInfo());
+
+    $("voTtVideoSelect")?.addEventListener("change", (e) => {
+      const sel = e.currentTarget;
+      const opt = sel.options[sel.selectedIndex];
+      const vid = $("voTtVideoPreview");
+      if (vid) vid.src = sel.value;
+      const cap = $("voTtCaption");
+      if (cap && opt?.dataset?.caption) cap.value = opt.dataset.caption;
+    });
+
+    $("voTtPostMode")?.addEventListener("change", (e) => {
+      const isInbox = e.currentTarget.value === "MEDIA_UPLOAD";
+      if ($("voTtPrivacyWrap")) $("voTtPrivacyWrap").style.display = isInbox ? "none" : "block";
+      if ($("voTtInteractWrap")) $("voTtInteractWrap").style.display = isInbox ? "none" : "block";
+      if ($("voTtCommercialWrap")) $("voTtCommercialWrap").style.display = isInbox ? "none" : "block";
+      if ($("voTtPrivacy")) $("voTtPrivacy").required = !isInbox;
+    });
+
+    const updateCommercialUi = () => {
+      const on = Boolean($("voTtCommercialToggle")?.checked);
+      const opts = $("voTtCommercialOpts");
+      const org = Boolean($("voTtBrandOrganic")?.checked);
+      const branded = Boolean($("voTtBrandContent")?.checked);
+      const note = $("voTtCommercialNote");
+      const decl = $("voTtDeclaration");
+      const priv = $("voTtPrivacy");
+      if (opts) opts.style.display = on ? "flex" : "none";
+      if (priv) {
+        const selfOpt = Array.from(priv.options).find((o) => o.value === "SELF_ONLY");
+        if (selfOpt) {
+          selfOpt.disabled = on && branded;
+          if (on && branded && priv.value === "SELF_ONLY") priv.value = "";
+        }
+      }
+      if (note) {
+        if (!on) note.textContent = "";
+        else if (branded) note.textContent = "Your photo/video will be labeled as 'Paid partnership'. Branded content cannot be set to Private (Only me).";
+        else if (org) note.textContent = "Your photo/video will be labeled as 'Promotional content'.";
+        else note.textContent = "Select at least one option ('Your brand' or 'Branded content') to disclose commercial content.";
+      }
+      if (decl) {
+        decl.innerHTML =
+          on && branded
+            ? `By posting, you agree to TikTok's <a href="https://www.tiktok.com/legal/page/global/bc-policy/en" target="_blank" rel="noopener" style="color:#0284c7;text-decoration:underline">Branded Content Policy</a> and <a href="https://www.tiktok.com/legal/page/global/music-usage-confirmation/en" target="_blank" rel="noopener" style="color:#0284c7;text-decoration:underline">Music Usage Confirmation</a>.`
+            : `By posting, you agree to TikTok's <a href="https://www.tiktok.com/legal/page/global/music-usage-confirmation/en" target="_blank" rel="noopener" style="color:#0284c7;text-decoration:underline">Music Usage Confirmation</a>.`;
+      }
+    };
+    $("voTtCommercialToggle")?.addEventListener("change", updateCommercialUi);
+    $("voTtBrandOrganic")?.addEventListener("change", updateCommercialUi);
+    $("voTtBrandContent")?.addEventListener("change", updateCommercialUi);
+
+    $("voTtDirectPostForm")?.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const postMode = $("voTtPostMode")?.value || "DIRECT_POST";
+      const privacy = $("voTtPrivacy")?.value || "";
+      const commercialOn = Boolean($("voTtCommercialToggle")?.checked);
+      const brandOrg = Boolean($("voTtBrandOrganic")?.checked);
+      const brandContent = Boolean($("voTtBrandContent")?.checked);
+      const outEl = $("voTtPublishResult");
+      const btn = $("voTtSubmitBtn");
+
+      if (postMode === "DIRECT_POST" && !privacy) {
+        if (outEl) outEl.innerHTML = `<span style="color:#dc2626">⚠ Pilih Privacy Level terlebih dahulu.</span>`;
+        return;
+      }
+      if (postMode === "DIRECT_POST" && commercialOn && !brandOrg && !brandContent) {
+        if (outEl) outEl.innerHTML = `<span style="color:#dc2626">⚠ Pilih "Your brand" atau "Branded content" untuk konten komersial.</span>`;
+        return;
+      }
+
+      if (btn) { btn.disabled = true; btn.textContent = "⏳ Mengirim ke TikTok..."; }
+      if (outEl) outEl.innerHTML = `<span style="color:#0369a1">⏳ Initializing TikTok Content Posting API...</span>`;
+
+      try {
+        const { data, error } = await client().functions.invoke("ai-office-agent", {
+          body: {
+            action: "tiktok_direct_post",
+            video_url: $("voTtVideoSelect")?.value,
+            title: $("voTtCaption")?.value,
+            privacy_level: privacy,
+            post_mode: postMode,
+            allow_comment: Boolean($("voTtAllowComment")?.checked),
+            allow_duet: Boolean($("voTtAllowDuet")?.checked),
+            allow_stitch: Boolean($("voTtAllowStitch")?.checked),
+            brand_organic: commercialOn && brandOrg,
+            brand_content: commercialOn && brandContent,
+          },
+        });
+        if (error) throw error;
+        if (!data?.ok) {
+          if (outEl) outEl.innerHTML = `<span style="color:#dc2626">✖ ${esc(data?.detail || data?.error || "Gagal kirim ke TikTok")}</span>`;
+          return;
+        }
+        const pubId = data.external_id || "";
+        if (outEl) outEl.innerHTML = `<span style="color:#0369a1">⏳ Uploaded (ID: ${esc(pubId)}) — memeriksa status pemrosesan TikTok...</span>`;
+
+        // Poll TikTok publish status up to 10 times so reviewers see live PROCESSING -> PUBLISH_COMPLETE
+        for (let i = 0; i < 10 && pubId; i++) {
+          await new Promise((r) => setTimeout(r, 3000));
+          const { data: st } = await client().functions.invoke("ai-office-agent", {
+            body: { action: "tiktok_publish_status", publish_id: pubId },
+          });
+          if (!st?.ok) break;
+          const s = String(st.status || "");
+          if (s === "PUBLISH_COMPLETE" || s === "SEND_TO_USER_INBOX") {
+            if (outEl) {
+              outEl.innerHTML = `<span style="color:#16a34a">✅ ${esc(s)} — Video telah berhasil diterima TikTok!</span>`;
+            }
+            setStatus(`TikTok publish sukses: ${s}`, "success");
+            break;
+          }
+          if (s === "FAILED") {
+            if (outEl) outEl.innerHTML = `<span style="color:#dc2626">✖ FAILED: ${esc(st.fail_reason || "Unknown")}</span>`;
+            break;
+          }
+          if (outEl) outEl.innerHTML = `<span style="color:#0369a1">⏳ TikTok Status: ${esc(s)}...</span>`;
+        }
+      } catch (err) {
+        if (outEl) outEl.innerHTML = `<span style="color:#dc2626">✖ ${esc(err?.message || err)}</span>`;
+      } finally {
+        if (btn) { btn.disabled = false; btn.textContent = "🚀 Publish to TikTok"; }
+      }
+    });
+  }
+
+  async function handleTikTokOAuthReturn() {
+    const params = new URLSearchParams(window.location.search);
+    const code = params.get("code");
+    const st = params.get("state") || "";
+    const err = params.get("error");
+    if (!st.startsWith("pilark_tt_") && !code) return;
+    if (!st.startsWith("pilark_tt_")) return;
+
+    // Clean OAuth parameters from URL bar cleanly
+    window.history.replaceState({}, document.title, window.location.pathname);
+    showTab("social");
+    state.tiktokStudioOpen = true;
+
+    if (err) {
+      setStatus(`Otorisasi TikTok dibatalkan: ${params.get("error_description") || err}`, "error");
+      return;
+    }
+    if (!code || !client()) return;
+
+    setStatus("Menyelesaikan otorisasi TikTok Login Kit...", "");
+    try {
+      const { data, error } = await client().functions.invoke("ai-office-agent", {
+        body: {
+          action: "tiktok_oauth_exchange",
+          code,
+          redirect_uri: `${window.location.origin}/admin.html`,
+        },
+      });
+      if (error) throw error;
+      if (!data?.ok) {
+        setStatus("Gagal menghubungkan TikTok: " + (data?.error || "Unknown error"), "error");
+        return;
+      }
+      if (data.connectors) state.socialConnectors = data.connectors;
+      setStatus(`✓ TikTok @${data.creator?.username || "pilark.composites"} berhasil terhubung via Login Kit!`, "success");
+      renderMayaAutopilot();
+      await loadTikTokCreatorInfo();
+    } catch (ex) {
+      setStatus("Gagal tukar token TikTok: " + (ex?.message || ex), "error");
+    }
+  }
+
   window.initVirtualOffice = async function () {
     if (!state.initialized) {
       state.initialized = true;
@@ -2317,6 +2652,7 @@
     await loadOverview();
     ensure3D();
     subscribeRealtime();
+    await handleTikTokOAuthReturn();
     if (state.activeTab === "command") await loadThreadMessages();
     if (state.activeTab === "social") renderSocialStudio();
   };
