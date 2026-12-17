@@ -2,12 +2,13 @@
 const ODOO_FN='https://seelqcgjfuuwurslwtgf.supabase.co/functions/v1/odoo-transaction-input';
 const EXPENSE_SYNC_FN='https://seelqcgjfuuwurslwtgf.supabase.co/functions/v1/odoo-expense-sync';
 const SCAN_FN='https://seelqcgjfuuwurslwtgf.supabase.co/functions/v1/odoo-receipt-scan';
-let initialized=false,masters={accounts:[],journals:[],partners:[],employees:[],expense_products:[],role_accounts:{}},currentReceipt=null,currentDraftId=null,editingTransaction=null,expenseSyncTimer=null;
+let initialized=false,masters={accounts:[],journals:[],partners:[],employees:[],expense_products:[],role_accounts:{}},currentReceipt=null,currentStoredReceipt=null,currentDraftId=null,editingTransaction=null,expenseSyncTimer=null,activeExpenseTab='input',waDirectoryRows=[],waHistoryRows=[];
 
 const $=id=>document.getElementById(id);
 const money=n=>new Intl.NumberFormat('id-ID',{style:'currency',currency:'IDR',maximumFractionDigits:0}).format(Number(n||0));
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#039;'}[c]));
 const iso=d=>{const y=d.getFullYear(),m=String(d.getMonth()+1).padStart(2,'0'),day=String(d.getDate()).padStart(2,'0');return y+'-'+m+'-'+day};
+const normWaPhone=v=>{const d=String(v||'').replace(/\D+/g,'');return d.startsWith('0')&&d.length>=9&&d.length<=14?'62'+d.slice(1):d};
 function status(id,msg,ok=false){const el=$(id);if(!el)return;el.textContent=msg||'';el.classList.toggle('ok',!!ok);el.classList.toggle('bad',!!msg&&!ok)}
 async function session(){const {data,error}=await window.PILARK_CMS.client.auth.getSession();if(error)throw error;if(!data?.session)throw new Error('Your CMS session has expired.');return data.session}
 async function callOdoo(path,options={}){
@@ -38,17 +39,28 @@ function chooseAutomaticJournal(){
  return scored[0]?.j||null;
 }
 function fillPartners(){
- const p=$('transactionInputPartner'); if(!p)return;
- const current=p.value;
- p.innerHTML='<option value="">Select beneficiary / partner…</option>'+masters.partners.map(x=>'<option value="'+x.id+'">'+esc(x.name||('Partner '+x.id))+'</option>').join('');
- if(current && masters.partners.some(x=>String(x.id)===String(current)))p.value=current;
+ const p=$('transactionInputPartner'); if(p){
+  const current=p.value;
+  p.innerHTML='<option value="">Select beneficiary / partner…</option>'+masters.partners.map(x=>'<option value="'+x.id+'">'+esc(x.name||('Partner '+x.id))+'</option>').join('');
+  if(current && masters.partners.some(x=>String(x.id)===String(current)))p.value=current;
+ }
+ const dp=$('waEmpDirOdooPartner'); if(dp){
+  const cur=dp.value;
+  dp.innerHTML='<option value="">Optional — select Odoo partner…</option>'+masters.partners.map(x=>'<option value="'+x.id+'">'+esc(x.name||('Partner '+x.id))+'</option>').join('');
+  if(cur && masters.partners.some(x=>String(x.id)===String(cur)))dp.value=cur;
+ }
 }
 function fillExpenseMasters(){
- const e=$('transactionInputEmployee'),p=$('transactionInputProduct');
+ const e=$('transactionInputEmployee'),p=$('transactionInputProduct'),de=$('waEmpDirOdooEmp');
  if(e){
   const current=e.value;
   e.innerHTML='<option value="">Select Odoo employee…</option>'+masters.employees.map(x=>'<option value="'+x.id+'">'+esc(x.name||('Employee '+x.id))+'</option>').join('');
   if(current && masters.employees.some(x=>String(x.id)===String(current)))e.value=current;
+ }
+ if(de){
+  const cur=de.value;
+  de.innerHTML='<option value="">Optional — select Odoo employee…</option>'+masters.employees.map(x=>'<option value="'+x.id+'">'+esc(x.name||('Employee '+x.id))+'</option>').join('');
+  if(cur && masters.employees.some(x=>String(x.id)===String(cur)))de.value=cur;
  }
  if(p){
   const current=p.value;
@@ -195,15 +207,23 @@ async function syncExpenseStatuses(){
 async function loadRecent(skipSync=false){
  const body=$('transactionInputBody');if(!body)return;
  if(!skipSync)await syncExpenseStatuses();
- const {data,error}=await window.PILARK_CMS.client.from('odoo_transaction_inputs').select('*').order('created_at',{ascending:false}).limit(20);
+ const {data,error}=await window.PILARK_CMS.client.from('odoo_transaction_inputs').select('*').order('created_at',{ascending:false}).limit(30);
  if(error){body.innerHTML='<tr><td colspan="8">Unable to load transaction inputs.</td></tr>';return}
  body.innerHTML=(data||[]).map(x=>{
   const odooState=x.odoo_expense_state||x.status;
+  const isWa=x.ai_extracted_data&&x.ai_extracted_data.source==='whatsapp_reimburse';
+  const waPill=isWa?'<span class="wa-source-pill">Via WA</span>':'';
   const canEdit=String(x.status||'').toLowerCase()==='posted'&&Number(x.odoo_move_id)>0&&!Number(x.odoo_expense_id);
-  const action=canEdit?'<button type="button" class="accounting-small-btn transaction-edit-btn" data-edit-transaction="'+esc(x.id)+'">Edit & Correct</button>':Number(x.odoo_expense_id)?'<span class="field-help">Managed in Odoo</span>':'—';
-  return '<tr><td>'+esc(x.transaction_date||'')+'</td><td>'+esc(x.input_type==='reimbursement'?'Reimbursement':'Payment Request')+'</td><td>'+esc(x.reference||'—')+'</td><td>'+esc(x.description||'—')+'</td><td class="num">'+money(x.amount)+'</td><td><span class="accounting-status-badge '+expenseStatusClass(odooState)+'">'+esc(Number(x.odoo_expense_id)?expenseStatusLabel(odooState):x.status)+'</span></td><td>'+(x.odoo_expense_id?'Expense #'+esc(String(x.odoo_expense_id)):(x.odoo_move_id?'Journal #'+esc(String(x.odoo_move_id)):'—'))+'</td><td>'+action+'</td></tr>'
+  const canReviewDraft=!Number(x.odoo_expense_id)&&!Number(x.odoo_move_id)&&['draft','error'].includes(String(x.status||'').toLowerCase());
+  const action=canEdit
+   ?'<button type="button" class="accounting-small-btn transaction-edit-btn" data-edit-transaction="'+esc(x.id)+'">Edit & Correct</button>'
+   :canReviewDraft
+    ?'<button type="button" class="accounting-small-btn transaction-edit-btn" data-review-draft="'+esc(x.id)+'">Review & Send →</button>'
+    :Number(x.odoo_expense_id)?'<span class="field-help">Managed in Odoo</span>':'—';
+  return '<tr><td>'+esc(x.transaction_date||'')+'</td><td>'+esc(x.input_type==='reimbursement'?'Reimbursement':'Payment Request')+waPill+'</td><td>'+esc(x.reference||'—')+'</td><td>'+esc(x.description||'—')+'</td><td class="num">'+money(x.amount)+'</td><td><span class="accounting-status-badge '+expenseStatusClass(odooState)+'">'+esc(Number(x.odoo_expense_id)?expenseStatusLabel(odooState):x.status)+'</span></td><td>'+(x.odoo_expense_id?'Expense #'+esc(String(x.odoo_expense_id)):(x.odoo_move_id?'Journal #'+esc(String(x.odoo_move_id)):'—'))+'</td><td>'+action+'</td></tr>'
  }).join('')||'<tr><td colspan="8">No transaction inputs yet.</td></tr>';
  body.querySelectorAll('[data-edit-transaction]').forEach(btn=>btn.addEventListener('click',()=>editTransaction(btn.dataset.editTransaction)));
+ body.querySelectorAll('[data-review-draft]').forEach(btn=>btn.addEventListener('click',()=>loadDraftForReview(btn.dataset.reviewDraft)));
 }
 async function editTransaction(id){
  try{
@@ -327,14 +347,86 @@ async function scanReceipt(){
  }catch(e){status('transactionScanStatus',e?.message||String(e))}
  finally{$('transactionScanBtn').disabled=false}
 }
+function updateStoredReceiptUI(){
+ const bar=$('transactionStoredReceiptBar'),lbl=$('transactionStoredReceiptLabel');
+ if(!bar)return;
+ if(currentStoredReceipt&&currentStoredReceipt.path){
+  bar.hidden=false;
+  if(lbl)lbl.textContent='Attached WA receipt: '+(currentStoredReceipt.name||'Receipt');
+ }else{
+  bar.hidden=true;
+ }
+}
+async function openStoredReceipt(path){
+ if(!path)return;
+ try{
+  const {data,error}=await window.PILARK_CMS.client.storage.from('accounting-ai').createSignedUrl(path,600);
+  if(error||!data?.signedUrl)throw error||new Error('Could not generate signed URL.');
+  window.open(data.signedUrl,'_blank','noopener');
+ }catch(e){
+  alert('Gagal membuka file struk: '+(e?.message||String(e)));
+ }
+}
+async function downloadStoredReceiptAsBase64(stored){
+ if(!stored?.path)return null;
+ const {data,error}=await window.PILARK_CMS.client.storage.from('accounting-ai').download(stored.path);
+ if(error||!data)return null;
+ return await new Promise((resolve,reject)=>{
+  const r=new FileReader();
+  r.onload=()=>resolve({base64:String(r.result||''),name:stored.name||'Receipt',mime:data.type||'application/octet-stream'});
+  r.onerror=reject;
+  r.readAsDataURL(data);
+ });
+}
+async function loadDraftForReview(id){
+ try{
+  const {data,error}=await window.PILARK_CMS.client.from('odoo_transaction_inputs').select('*').eq('id',id).single();
+  if(error||!data)throw error||new Error('Draft tidak ditemukan.');
+  switchExpenseTab('input');
+  editingTransaction=null;
+  currentDraftId=data.id;
+  currentReceipt=null;
+  currentStoredReceipt=data.receipt_path?{path:data.receipt_path,name:data.receipt_name||'WA Receipt'}:null;
+  $('transactionInputType').value=data.input_type||'reimbursement';
+  $('transactionInputDate').value=data.transaction_date||iso(new Date());
+  $('transactionInputAmount').value=Number(data.amount||0);
+  $('transactionInputReference').value=data.reference||'';
+  $('transactionInputDescription').value=data.description||'';
+  $('transactionInputRequester').value=data.requester_name||data.submitted_by_name||'';
+  $('transactionInputSubmitterRole').value=data.submitted_by_role||'employee';
+  $('transactionInputBeneficiaryRole').value=data.beneficiary_role||'employee';
+  $('transactionReceiptName').textContent=currentStoredReceipt?('Stored: '+currentStoredReceipt.name):'No file selected';
+  fillMasters();
+  const savedPartnerId=data.beneficiary_partner_id||data.partner_id||'';
+  const savedPartnerName=data.beneficiary_name||data.partner_name||data.requester_name||'';
+  const matchedPartner=masters.partners.find(p=>savedPartnerId&&String(p.id)===String(savedPartnerId))||masters.partners.find(p=>savedPartnerName&&(norm(p.name)===norm(savedPartnerName)||norm(p.name).includes(norm(savedPartnerName))||norm(savedPartnerName).includes(norm(p.name))));
+  if(matchedPartner)$('transactionInputPartner').value=String(matchedPartner.id);
+  const savedEmpId=data.expense_employee_id||'';
+  const matchedEmp=masters.employees.find(e=>savedEmpId&&String(e.id)===String(savedEmpId))||masters.employees.find(e=>savedPartnerName&&(norm(e.name)===norm(savedPartnerName)||norm(e.name).includes(norm(savedPartnerName))||norm(savedPartnerName).includes(norm(e.name))));
+  if(matchedEmp)$('transactionInputEmployee').value=String(matchedEmp.id);
+  if(data.expense_product_id){
+   $('transactionInputProduct').value=String(data.expense_product_id);
+  }else if(data.ai_extracted_data&&typeof data.ai_extracted_data==='object'){
+   autoSelectAccountsFromReceipt(data.ai_extracted_data);
+  }
+  updateStoredReceiptUI();
+  applyBeneficiaryRule();
+  renderPreview();
+  $('transactionInputForm').scrollIntoView({behavior:'smooth',block:'start'});
+  status('transactionInputStatus','Draft reimburse dimuat untuk direview. Periksa Odoo Employee, Expense Category, dan Nominal lalu klik "Send to Odoo Expenses →".',true);
+ }catch(e){
+  status('transactionInputStatus',e?.message||String(e));
+ }
+}
 async function saveDraft(){
  const type=$('transactionInputType').value,date=$('transactionInputDate').value,amount=Number($('transactionInputAmount').value||0),beneficiaryRole=$('transactionInputBeneficiaryRole').value,beneficiaryPartnerId=Number($('transactionInputPartner').value||0),employeeId=Number($('transactionInputEmployee').value||0),productId=Number($('transactionInputProduct').value||0);
  if(!date||!amount||!employeeId||!productId)throw new Error('Please complete date, Odoo employee, expense category and amount.');
  if(!beneficiaryPartnerId)throw new Error('Please select the beneficiary / partner.');
  if(beneficiaryRole==='vendor')throw new Error('Vendor / supplier payments should be handled through Odoo Purchase / Vendor Bills, not Expenses.');
- const receiptPath=currentReceipt?await uploadReceipt():null;
+ const receiptPath=currentReceipt?await uploadReceipt():(currentStoredReceipt?.path||null);
+ const receiptName=currentReceipt?.name||(currentStoredReceipt?.name||null);
  const s=await session(),partner=masters.partners.find(x=>String(x.id)===String(beneficiaryPartnerId)),employee=masters.employees.find(x=>String(x.id)===String(employeeId));
- const payload={input_type:type,status:'draft',transaction_date:date,reference:$('transactionInputReference').value||null,description:$('transactionInputDescription').value||null,requester_name:$('transactionInputRequester').value||null,partner_name:partner?.name||null,partner_id:beneficiaryPartnerId,amount,currency_code:'IDR',journal_id:null,debit_account_id:null,credit_account_id:null,rule_code:'ODOO_EXPENSE_'+beneficiaryRole.toUpperCase(),rule_explanation:$('transactionInputRuleText').textContent,receipt_path:receiptPath,receipt_name:currentReceipt?.name||null,created_by:s.user.id,submitted_by_name:s.user.user_metadata?.full_name||s.user.user_metadata?.name||s.user.email||null,submitted_by_role:$('transactionInputSubmitterRole').value,beneficiary_role:beneficiaryRole,beneficiary_name:partner?.name||null,beneficiary_partner_id:beneficiaryPartnerId,beneficiary_account_id:null,expense_product_id:productId,expense_employee_id:employeeId};
+ const payload={input_type:type,status:'draft',transaction_date:date,reference:$('transactionInputReference').value||null,description:$('transactionInputDescription').value||null,requester_name:$('transactionInputRequester').value||null,partner_name:partner?.name||null,partner_id:beneficiaryPartnerId,amount,currency_code:'IDR',journal_id:null,debit_account_id:null,credit_account_id:null,rule_code:'ODOO_EXPENSE_'+beneficiaryRole.toUpperCase(),rule_explanation:$('transactionInputRuleText').textContent,receipt_path:receiptPath,receipt_name:receiptName,created_by:s.user.id,submitted_by_name:$('transactionInputRequester').value||s.user.user_metadata?.full_name||s.user.user_metadata?.name||s.user.email||null,submitted_by_role:$('transactionInputSubmitterRole').value,beneficiary_role:beneficiaryRole,beneficiary_name:partner?.name||null,beneficiary_partner_id:beneficiaryPartnerId,beneficiary_account_id:null,expense_product_id:productId,expense_employee_id:employeeId};
  let q;
  if(currentDraftId)q=await window.PILARK_CMS.client.from('odoo_transaction_inputs').update(payload).eq('id',currentDraftId).select().single();
  else q=await window.PILARK_CMS.client.from('odoo_transaction_inputs').insert(payload).select().single();
@@ -349,7 +441,15 @@ async function postTransaction(){
  status('transactionInputStatus','Sending expense to Odoo Expenses…',true);
  $('transactionPost').disabled=true;$('transactionSaveDraft').disabled=true;
  try{
-  const attachment=currentReceipt?await fileToBase64(currentReceipt):null;
+  let attachment=null,attachmentName='Receipt',attachmentMime='application/octet-stream';
+  if(currentReceipt){
+   attachment=await fileToBase64(currentReceipt);
+   attachmentName=currentReceipt.name||'Receipt';
+   attachmentMime=currentReceipt.type||'application/octet-stream';
+  }else if(currentStoredReceipt?.path){
+   const dl=await downloadStoredReceiptAsBase64(currentStoredReceipt);
+   if(dl){attachment=dl.base64;attachmentName=dl.name;attachmentMime=dl.mime;}
+  }
   const created=await callOdoo('',{method:'POST',body:JSON.stringify({
    action:'create_expense',
    date:$('transactionInputDate').value,
@@ -360,8 +460,8 @@ async function postTransaction(){
    name:$('transactionInputDescription').value||'Expense',
    description:$('transactionInputDescription').value,
    attachment_base64:attachment,
-   attachment_name:currentReceipt?.name||'Receipt',
-   attachment_mime:currentReceipt?.type||'application/octet-stream'
+   attachment_name:attachmentName,
+   attachment_mime:attachmentMime
   })});
   const expense=created.expense||{};
   const expenseState=String(expense.state||'draft').toLowerCase();
@@ -377,8 +477,8 @@ async function postTransaction(){
   if(upd.error)throw new Error('Odoo Expense was created, but the CMS record update failed: '+upd.error.message);
   if(created.attachment_error){
    status('transactionInputStatus','Expense '+(expense.id||'')+' was created in Odoo Draft, but the receipt could not be attached: '+created.attachment_error+'. The expense ID has been saved so this transaction will not be duplicated. Please report this message to the administrator.',false);
-  }else if(currentReceipt && created.attachment_id){
-   status('transactionInputStatus','Sent to Odoo successfully. Expense '+(expense.id||'')+' is Draft / Akan Diajukan, and receipt “'+(currentReceipt.name||'Receipt')+'” is attached and verified in Odoo. Submit, approve, post and reimburse from Odoo.',true);
+  }else if(attachment && created.attachment_id){
+   status('transactionInputStatus','Sent to Odoo successfully. Expense '+(expense.id||'')+' is Draft / Akan Diajukan, and receipt “'+attachmentName+'” is attached and verified in Odoo. Submit, approve, post and reimburse from Odoo.',true);
   }else{
    status('transactionInputStatus','Sent to Odoo Expenses successfully. Expense '+(expense.id||'')+' is now Draft / Akan Diajukan. Submit, approve, post and reimburse it from Odoo.',true);
   }
@@ -386,13 +486,260 @@ async function postTransaction(){
  }finally{$('transactionPost').disabled=false;$('transactionSaveDraft').disabled=false}
 }
 function resetForm(){
- $('transactionInputForm').reset();currentReceipt=null;currentDraftId=null;editingTransaction=null;
+ $('transactionInputForm').reset();currentReceipt=null;currentStoredReceipt=null;currentDraftId=null;editingTransaction=null;
  $('transactionInputForm').classList.remove('transaction-edit-mode');$('transactionSaveDraft').textContent='Save Draft';$('transactionPost').textContent='Send to Odoo Expenses →';$('transactionScanBtn').disabled=false; $('transactionInputPartner').innerHTML='<option value="">Select beneficiary / partner…</option>'; $('transactionInputRequester').value='';
  const now=new Date();$('transactionInputDate').value=iso(now);$('transactionReceiptName').textContent='No file selected';
+ updateStoredReceiptUI();
  fillMasters();updateRule();status('transactionScanStatus','');status('transactionInputStatus','');
 }
+
+// ============================================================================
+// SUB-TABS: EXPENSE INPUT | WA REIMBURSE HISTORY | EMPLOYEE WA DIRECTORY
+// ============================================================================
+function switchExpenseTab(tab){
+ activeExpenseTab=['input','wa-history','wa-directory'].includes(tab)?tab:'input';
+ document.querySelectorAll('#expenseSubtabs [data-expense-tab]').forEach(btn=>{
+  const on=btn.dataset.expenseTab===activeExpenseTab;
+  btn.classList.toggle('active',on);
+  btn.setAttribute('aria-selected',String(on));
+ });
+ if($('expenseTabInput'))$('expenseTabInput').hidden=activeExpenseTab!=='input';
+ if($('expenseTabWaHistory'))$('expenseTabWaHistory').hidden=activeExpenseTab!=='wa-history';
+ if($('expenseTabWaDirectory'))$('expenseTabWaDirectory').hidden=activeExpenseTab!=='wa-directory';
+ if(activeExpenseTab==='wa-history')loadWaReimburseHistory();
+ if(activeExpenseTab==='wa-directory')loadWaEmployeeDirectory();
+}
+
+function waReimbStatusLabel(st){
+ const map={
+  draft_created:'Draft Created',
+  replied:'Clara Replied',
+  note_attached:'Note Attached',
+  needs_receipt:'Needs Receipt',
+  processing:'Processing OCR…',
+  received:'Received',
+  error:'Error'
+ };
+ return map[String(st||'').toLowerCase()]||st||'—';
+}
+
+function renderWaReimburseHistory(){
+ const body=$('waReimbHistoryBody');if(!body)return;
+ const empFilter=$('waReimbFilterEmp')?.value||'';
+ const stFilter=$('waReimbFilterStatus')?.value||'';
+ const rows=waHistoryRows.filter(r=>{
+  if(empFilter&&String(r.wa_phone)!==empFilter)return false;
+  if(stFilter&&String(r.processing_status)!==stFilter)return false;
+  return true;
+ });
+ body.innerHTML=rows.map(r=>{
+  const isIn=r.direction==='inbound';
+  const ext=r.extracted_data&&typeof r.extracted_data==='object'?r.extracted_data:{};
+  const amt=Number(ext.total_amount||0);
+  const extSummary=isIn&&(amt>0||ext.vendor_name)
+   ?('<b>'+(amt>0?money(amt):'—')+'</b>'+(ext.vendor_name?'<br><small>'+esc(ext.vendor_name)+'</small>':''))
+   :'—';
+  const receiptCell=r.receipt_path
+   ?'<button type="button" class="wa-dir-btn is-primary" data-open-receipt="'+esc(r.receipt_path)+'">View Struk ↗</button>'
+   :(r.message_type&&r.message_type!=='text'?'<span class="field-help">'+esc(r.message_type)+'</span>':'—');
+  const actionCell=r.transaction_input_id
+   ?'<button type="button" class="wa-dir-btn is-primary" data-open-wa-draft="'+esc(r.transaction_input_id)+'">Review Draft →</button>'
+   :'—';
+  const when=r.created_at?new Date(r.created_at).toLocaleString('id-ID',{dateStyle:'short',timeStyle:'short'}):'—';
+  return '<tr>'+
+   '<td><small>'+esc(when)+'</small></td>'+
+   '<td><strong>'+esc(r.employee_name||'Employee')+'</strong><br><small>+'+esc(r.wa_phone||'')+'</small></td>'+
+   '<td><span class="wa-log-dir '+(isIn?'inbound':'outbound')+'">'+(isIn?'Karyawan → Clara':'Clara → Karyawan')+'</span></td>'+
+   '<td><div class="wa-log-msg">'+esc(r.caption_or_text||(r.receipt_name?'[Lampiran: '+r.receipt_name+']':'—'))+'</div></td>'+
+   '<td>'+receiptCell+'</td>'+
+   '<td class="num">'+extSummary+'</td>'+
+   '<td><span class="accounting-status-badge '+esc(r.processing_status||'received')+'">'+esc(waReimbStatusLabel(r.processing_status))+'</span>'+(r.error_message?'<br><small style="color:#b91c1c">'+esc(r.error_message)+'</small>':'')+'</td>'+
+   '<td>'+actionCell+'</td>'+
+   '</tr>';
+ }).join('')||'<tr><td colspan="8">Belum ada riwayat reimburse WhatsApp karyawan. Tambahkan karyawan di tab "Employee WA Directory" lalu kirim foto struk ke +62 856-0797-6800.</td></tr>';
+
+ body.querySelectorAll('[data-open-receipt]').forEach(b=>b.addEventListener('click',()=>openStoredReceipt(b.dataset.openReceipt)));
+ body.querySelectorAll('[data-open-wa-draft]').forEach(b=>b.addEventListener('click',()=>loadDraftForReview(b.dataset.openWaDraft)));
+}
+
+async function loadWaReimburseHistory(){
+ const body=$('waReimbHistoryBody');
+ try{
+  const {data,error}=await window.PILARK_CMS.client
+   .from('employee_reimbursement_wa_logs')
+   .select('*')
+   .order('created_at',{ascending:false})
+   .limit(120);
+  if(error)throw error;
+  waHistoryRows=data||[];
+  const inboundCount=waHistoryRows.filter(x=>x.direction==='inbound').length;
+  if($('waReimbHistoryCount'))$('waReimbHistoryCount').textContent=String(inboundCount);
+  const sel=$('waReimbFilterEmp');
+  if(sel){
+   const cur=sel.value;
+   const seen=new Map();
+   waHistoryRows.forEach(r=>{if(r.wa_phone&&!seen.has(r.wa_phone))seen.set(r.wa_phone,r.employee_name||r.wa_phone)});
+   sel.innerHTML='<option value="">All Employees</option>'+Array.from(seen.entries()).map(([ph,nm])=>'<option value="'+esc(ph)+'">'+esc(nm)+' (+'+esc(ph)+')</option>').join('');
+   if(cur&&seen.has(cur))sel.value=cur;
+  }
+  renderWaReimburseHistory();
+ }catch(e){
+  if(body)body.innerHTML='<tr><td colspan="8">Gagal memuat riwayat WA reimburse: '+esc(e?.message||String(e))+'</td></tr>';
+ }
+}
+
+function resetWaEmpDirForm(){
+ $('waEmpDirForm')?.reset();
+ if($('waEmpDirId'))$('waEmpDirId').value='';
+ if($('waEmpDirActive'))$('waEmpDirActive').checked=true;
+ if($('waEmpDirFormTitle'))$('waEmpDirFormTitle').textContent='Add Employee WhatsApp';
+ if($('waEmpDirSaveBtn'))$('waEmpDirSaveBtn').textContent='Save Employee →';
+ if($('waEmpDirCancelBtn'))$('waEmpDirCancelBtn').hidden=true;
+ status('waEmpDirStatus','');
+}
+
+function editWaEmployee(id){
+ const row=waDirectoryRows.find(x=>x.id===id);
+ if(!row)return;
+ $('waEmpDirId').value=row.id;
+ $('waEmpDirName').value=row.employee_name||'';
+ $('waEmpDirPhone').value=row.wa_phone||'';
+ $('waEmpDirDept').value=row.department||'';
+ $('waEmpDirRole').value=row.role_type||'employee';
+ $('waEmpDirOdooEmp').value=row.odoo_employee_id?String(row.odoo_employee_id):'';
+ $('waEmpDirOdooPartner').value=row.odoo_partner_id?String(row.odoo_partner_id):'';
+ $('waEmpDirNotes').value=row.notes||'';
+ $('waEmpDirActive').checked=row.is_active!==false;
+ $('waEmpDirFormTitle').textContent='Edit Employee: '+row.employee_name;
+ $('waEmpDirSaveBtn').textContent='Update Employee →';
+ $('waEmpDirCancelBtn').hidden=false;
+ status('waEmpDirStatus','');
+ $('waEmpDirForm')?.scrollIntoView({behavior:'smooth',block:'start'});
+}
+
+async function toggleWaEmployeeActive(id,nextActive){
+ try{
+  const {error}=await window.PILARK_CMS.client
+   .from('employee_whatsapp_directory')
+   .update({is_active:nextActive,updated_at:new Date().toISOString()})
+   .eq('id',id);
+  if(error)throw error;
+  await loadWaEmployeeDirectory();
+ }catch(e){
+  status('waEmpDirStatus','Gagal mengubah status: '+(e?.message||String(e)));
+ }
+}
+
+async function deleteWaEmployee(id){
+ const row=waDirectoryRows.find(x=>x.id===id);
+ if(!confirm('Hapus '+(row?.employee_name||'karyawan ini')+' dari Employee WA Directory? Riwayat reimburse sebelumnya tetap tersimpan.'))return;
+ try{
+  const {error}=await window.PILARK_CMS.client.from('employee_whatsapp_directory').delete().eq('id',id);
+  if(error)throw error;
+  if($('waEmpDirId')?.value===id)resetWaEmpDirForm();
+  await loadWaEmployeeDirectory();
+ }catch(e){
+  status('waEmpDirStatus','Gagal menghapus karyawan: '+(e?.message||String(e)));
+ }
+}
+
+async function loadWaEmployeeDirectory(){
+ const body=$('waEmpDirBody');
+ try{
+  const {data,error}=await window.PILARK_CMS.client
+   .from('employee_whatsapp_directory')
+   .select('*')
+   .order('is_active',{ascending:false})
+   .order('employee_name',{ascending:true});
+  if(error)throw error;
+  waDirectoryRows=data||[];
+  const activeCount=waDirectoryRows.filter(x=>x.is_active).length;
+  if($('waEmpDirCount'))$('waEmpDirCount').textContent=String(activeCount);
+  if(!body)return;
+  body.innerHTML=waDirectoryRows.map(r=>{
+   const odooInfo=r.odoo_employee_name||r.odoo_partner_name
+    ?('<span>'+esc(r.odoo_employee_name||'—')+'</span>'+(r.odoo_partner_name?'<br><small>Partner: '+esc(r.odoo_partner_name)+'</small>':''))
+    :'<span class="field-help">Belum ditautkan</span>';
+   return '<tr>'+
+    '<td><strong>'+esc(r.employee_name)+'</strong>'+(r.notes?'<br><small>'+esc(r.notes)+'</small>':'')+'</td>'+
+    '<td>+'+esc(r.wa_phone)+'</td>'+
+    '<td>'+esc(r.department||'—')+'<br><small>'+esc(r.role_type||'employee')+'</small></td>'+
+    '<td>'+odooInfo+'</td>'+
+    '<td><span class="accounting-status-badge '+(r.is_active?'approved':'error')+'">'+(r.is_active?'Active':'Paused')+'</span></td>'+
+    '<td><div class="wa-dir-actions">'+
+      '<button type="button" class="wa-dir-btn is-primary" data-edit-emp="'+esc(r.id)+'">Edit</button>'+
+      '<button type="button" class="wa-dir-btn" data-toggle-emp="'+esc(r.id)+'" data-next-active="'+(r.is_active?'0':'1')+'">'+(r.is_active?'Pause':'Activate')+'</button>'+
+      '<button type="button" class="wa-dir-btn is-danger" data-del-emp="'+esc(r.id)+'">Delete</button>'+
+    '</div></td>'+
+    '</tr>';
+  }).join('')||'<tr><td colspan="6">Belum ada karyawan terdaftar. Tambahkan nama &amp; nomor WA karyawan di form sebelah kiri.</td></tr>';
+
+  body.querySelectorAll('[data-edit-emp]').forEach(b=>b.addEventListener('click',()=>editWaEmployee(b.dataset.editEmp)));
+  body.querySelectorAll('[data-toggle-emp]').forEach(b=>b.addEventListener('click',()=>toggleWaEmployeeActive(b.dataset.toggleEmp,b.dataset.nextActive==='1')));
+  body.querySelectorAll('[data-del-emp]').forEach(b=>b.addEventListener('click',()=>deleteWaEmployee(b.dataset.delEmp)));
+ }catch(e){
+  if(body)body.innerHTML='<tr><td colspan="6">Gagal memuat daftar karyawan: '+esc(e?.message||String(e))+'</td></tr>';
+ }
+}
+
+async function saveWaEmployee(e){
+ e.preventDefault();
+ const editId=($('waEmpDirId')?.value||'').trim();
+ const name=($('waEmpDirName')?.value||'').trim();
+ const phone=normWaPhone($('waEmpDirPhone')?.value||'');
+ const dept=($('waEmpDirDept')?.value||'').trim()||null;
+ const role=$('waEmpDirRole')?.value||'employee';
+ const odooEmpId=Number($('waEmpDirOdooEmp')?.value||0)||null;
+ const odooPartnerId=Number($('waEmpDirOdooPartner')?.value||0)||null;
+ const notes=($('waEmpDirNotes')?.value||'').trim()||null;
+ const isActive=$('waEmpDirActive')?.checked!==false;
+
+ if(!name){status('waEmpDirStatus','Nama karyawan wajib diisi.');return}
+ if(phone.length<9||phone.length>15){status('waEmpDirStatus','Nomor WhatsApp tidak valid (contoh: 081234567890 atau 6281234567890).');return}
+
+ const empObj=masters.employees.find(x=>String(x.id)===String(odooEmpId));
+ const partnerObj=masters.partners.find(x=>String(x.id)===String(odooPartnerId));
+ const btn=$('waEmpDirSaveBtn');
+ if(btn)btn.disabled=true;
+ status('waEmpDirStatus','Menyimpan data karyawan…',true);
+ try{
+  const s=await session();
+  const payload={
+   employee_name:name,
+   wa_phone:phone,
+   department:dept,
+   role_type:role,
+   odoo_employee_id:odooEmpId,
+   odoo_employee_name:empObj?.name||null,
+   odoo_partner_id:odooPartnerId,
+   odoo_partner_name:partnerObj?.name||null,
+   is_active:isActive,
+   notes,
+   updated_at:new Date().toISOString()
+  };
+  let res;
+  if(editId){
+   res=await window.PILARK_CMS.client.from('employee_whatsapp_directory').update(payload).eq('id',editId).select().single();
+  }else{
+   payload.created_by=s.user.id;
+   res=await window.PILARK_CMS.client.from('employee_whatsapp_directory').insert(payload).select().single();
+  }
+  if(res.error){
+   if(/duplicate|unique/i.test(res.error.message||''))throw new Error('Nomor WhatsApp +'+phone+' sudah terdaftar di Employee WA Directory.');
+   throw res.error;
+  }
+  resetWaEmpDirForm();
+  status('waEmpDirStatus',editId?'Data karyawan berhasil diperbarui.':'Karyawan +'+phone+' berhasil didaftarkan untuk Reimburse WhatsApp.',true);
+  await loadWaEmployeeDirectory();
+ }catch(err){
+  status('waEmpDirStatus',err?.message||String(err));
+ }finally{
+  if(btn)btn.disabled=false;
+ }
+}
+
 async function init(){
- if(initialized){await loadRecent();return}initialized=true;
+ if(initialized){await Promise.all([loadRecent(),loadWaEmployeeDirectory(),loadWaReimburseHistory()]);return}initialized=true;
  $('transactionInputDate').value=iso(new Date());
  $('transactionInputPartner').addEventListener('change',()=>{syncEmployeeFromPartner();renderPreview()});
  $('transactionInputEmployee').addEventListener('change',()=>{renderPreview()});
@@ -408,12 +755,35 @@ async function init(){
  $('transactionInputBeneficiaryRole').addEventListener('change',()=>{applyBeneficiaryRule()});
  $('transactionInputSubmitterRole').addEventListener('change',()=>{updateRule()});
  ['transactionInputAmount','transactionInputReference','transactionInputDescription'].forEach(id=>$(id)?.addEventListener('input',renderPreview));
- $('transactionReceipt').addEventListener('change',e=>{currentReceipt=e.target.files?.[0]||null;$('transactionReceiptName').textContent=currentReceipt?.name||'No file selected'});
+ $('transactionReceipt').addEventListener('change',e=>{currentReceipt=e.target.files?.[0]||null;if(currentReceipt){currentStoredReceipt=null;updateStoredReceiptUI();}$('transactionReceiptName').textContent=currentReceipt?.name||'No file selected'});
+ $('transactionViewStoredReceipt')?.addEventListener('click',()=>{if(currentStoredReceipt?.path)openStoredReceipt(currentStoredReceipt.path)});
  $('transactionScanBtn').addEventListener('click',scanReceipt);
  $('transactionSaveDraft').addEventListener('click',async()=>{if(editingTransaction){resetForm();status('transactionInputStatus','Edit cancelled. No changes were made.',true);await loadRecent();return}try{await saveDraft();status('transactionInputStatus','Draft saved.',true)}catch(e){status('transactionInputStatus',e?.message||String(e))}});
  $('transactionInputForm').addEventListener('submit',async e=>{e.preventDefault();try{await postTransaction()}catch(err){status('transactionInputStatus',err?.message||String(err));if(currentDraftId&&!editingTransaction)await window.PILARK_CMS.client.from('odoo_transaction_inputs').update({status:'error',error_message:err?.message||String(err)}).eq('id',currentDraftId);else if(editingTransaction&&/may now be in Draft|not posted/i.test(err?.message||String(err)))await window.PILARK_CMS.client.from('odoo_transaction_inputs').update({status:'error',odoo_state:'draft',error_message:err?.message||String(err)}).eq('id',currentDraftId);await loadRecent()}});
  $('transactionInputRefresh').addEventListener('click',async()=>{await loadMasters();await loadRecent()});
- const me=await session(); $('transactionInputRequester').value=me.user.user_metadata?.full_name||me.user.user_metadata?.name||me.user.email||''; await loadMasters();await loadRecent();updateRule();applyBeneficiaryRule();
+
+ // Sub-tab navigation & WA Reimbursement event listeners
+ document.querySelectorAll('#expenseSubtabs [data-expense-tab]').forEach(btn=>btn.addEventListener('click',()=>switchExpenseTab(btn.dataset.expenseTab)));
+ $('waReimbFilterEmp')?.addEventListener('change',renderWaReimburseHistory);
+ $('waReimbFilterStatus')?.addEventListener('change',renderWaReimburseHistory);
+ $('waReimbRefreshBtn')?.addEventListener('click',loadWaReimburseHistory);
+ $('waEmpDirForm')?.addEventListener('submit',saveWaEmployee);
+ $('waEmpDirCancelBtn')?.addEventListener('click',resetWaEmpDirForm);
+ $('waEmpDirRefreshBtn')?.addEventListener('click',loadWaEmployeeDirectory);
+ $('waEmpDirOdooEmp')?.addEventListener('change',()=>{
+  const empId=$('waEmpDirOdooEmp')?.value||'';
+  const emp=masters.employees.find(x=>String(x.id)===String(empId));
+  if(emp&&!$('waEmpDirName').value.trim())$('waEmpDirName').value=emp.name||'';
+  if(emp&&!$('waEmpDirOdooPartner').value){
+   const hit=masters.partners.find(p=>norm(p.name)===norm(emp.name)||norm(p.name).includes(norm(emp.name))||norm(emp.name).includes(norm(p.name)));
+   if(hit)$('waEmpDirOdooPartner').value=String(hit.id);
+  }
+ });
+
+ const me=await session(); $('transactionInputRequester').value=me.user.user_metadata?.full_name||me.user.user_metadata?.name||me.user.email||'';
+ await loadMasters();
+ await Promise.all([loadRecent(),loadWaEmployeeDirectory(),loadWaReimburseHistory()]);
+ updateRule();applyBeneficiaryRule();
  if(expenseSyncTimer)clearInterval(expenseSyncTimer);
  expenseSyncTimer=setInterval(async()=>{
    const changed=await syncExpenseStatuses();
@@ -421,6 +791,6 @@ async function init(){
  },10000);
 }
 window.initTransactionInput=init;
-window.transactionInputRefresh=async()=>{await loadMasters();await loadRecent()};
+window.transactionInputRefresh=async()=>{await loadMasters();await Promise.all([loadRecent(),loadWaEmployeeDirectory(),loadWaReimburseHistory()])};
 window.addEventListener('pilark:refresh-view',e=>{if(e.detail?.view==='transaction-input')init().then(()=>e.detail?.done?.()).catch(err=>e.detail?.done?.(err))});
 })();

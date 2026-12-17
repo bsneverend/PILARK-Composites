@@ -124,6 +124,64 @@ Deno.serve(async (req: Request) => {
             continue;
           }
 
+          // --- PRIORITY 2: Registered Employee Reimbursement WhatsApp Channel ---
+          // Routed exclusively into Finance -> Expense Center (WA Reimburse History), NOT customer WhatsApp Center!
+          const normalizedSender = normalizeWaPhone(waId);
+          const { data: regEmployee } = await db
+            .from("employee_whatsapp_directory")
+            .select("id, employee_name, wa_phone, role_type, odoo_employee_id, odoo_partner_id")
+            .eq("wa_phone", normalizedSender)
+            .eq("is_active", true)
+            .maybeSingle();
+
+          if (regEmployee?.id) {
+            const { data: reimbLog, error: reimbErr } = await db
+              .from("employee_reimbursement_wa_logs")
+              .upsert(
+                {
+                  employee_id: regEmployee.id,
+                  employee_name: regEmployee.employee_name,
+                  wa_phone: normalizedSender,
+                  wa_message_id: message.id ?? null,
+                  direction: "inbound",
+                  message_type: msgType,
+                  caption_or_text: text,
+                  media_id: mediaObj?.id ?? null,
+                  receipt_name: message.document?.filename ?? null,
+                  mime_type: mediaObj?.mime_type ?? null,
+                  processing_status: mediaObj?.id ? "processing" : "received",
+                },
+                { onConflict: "wa_message_id", ignoreDuplicates: true },
+              )
+              .select("id")
+              .maybeSingle();
+            if (reimbErr) throw reimbErr;
+
+            if (reimbLog?.id) {
+              const hookSecret = Deno.env.get("AI_OFFICE_WEBHOOK_SECRET") || "";
+              const triggerReimb = fetch(`${supabaseUrl}/functions/v1/whatsapp-employee-reimburse`, {
+                method: "POST",
+                headers: {
+                  "Content-Type": "application/json",
+                  ...(hookSecret ? { "x-ai-office-webhook-secret": hookSecret } : { Authorization: `Bearer ${serviceKey}` }),
+                },
+                body: JSON.stringify({
+                  log_id: reimbLog.id,
+                  employee_id: regEmployee.id,
+                  employee_name: regEmployee.employee_name,
+                  wa_phone: normalizedSender,
+                  message_type: msgType,
+                  media_id: mediaObj?.id ?? null,
+                  filename: message.document?.filename ?? null,
+                  mime_type: mediaObj?.mime_type ?? null,
+                  caption_or_text: text || "",
+                }),
+              }).catch((e) => console.error("Employee WA reimbursement trigger error:", e));
+              (globalThis as any).EdgeRuntime?.waitUntil?.(triggerReimb);
+            }
+            continue;
+          }
+
           const contact: any = contactByWaId.get(waId);
           const customerName = contact?.profile?.name ?? null;
           const messageTs = new Date(
