@@ -299,10 +299,8 @@ async function publishToInstagram(post: Record<string, unknown>, isStory = false
       const cd = await cr.json().catch(() => ({}));
       if (!cr.ok || !cd.id) return { ok: false, status: "error", detail: cd?.error?.message || `IG Story init HTTP ${cr.status}` };
       creationId = String(cd.id);
-      if (isVid) {
-        const w = await waitForIgContainer(creationId, token);
-        if (!w.ok) return { ok: false, status: "error", detail: w.error };
-      }
+      const w = await waitForIgContainer(creationId, token);
+      if (!w.ok) return { ok: false, status: "error", detail: w.error };
     } else if (post.content_type === "video_short") {
       const payload: Record<string, string> = {
         media_type: "REELS",
@@ -350,6 +348,8 @@ async function publishToInstagram(post: Record<string, unknown>, isStory = false
       const pdata = await pr.json().catch(() => ({}));
       if (!pr.ok || !pdata.id) return { ok: false, status: "error", detail: pdata?.error?.message || `IG Carousel parent HTTP ${pr.status}` };
       creationId = String(pdata.id);
+      const w = await waitForIgContainer(creationId, token);
+      if (!w.ok) return { ok: false, status: "error", detail: w.error };
     } else {
       const cr = await fetch(`https://graph.facebook.com/v21.0/${encodeURIComponent(igUserId)}/media`, {
         method: "POST",
