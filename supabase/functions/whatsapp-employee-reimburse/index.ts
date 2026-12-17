@@ -232,6 +232,218 @@ async function extractReceiptWithGemini(
   };
 }
 
+// ============================================================================
+// ODOO 20 JSON-2 AUTO-DRAFT HELPER (hr.expense + ir.attachment)
+// ============================================================================
+async function odooRpc(model: string, method: string, body: Record<string, unknown>): Promise<any> {
+  const base = (Deno.env.get("ODOO_URL") || "").replace(/\/$/, "");
+  const key = (Deno.env.get("ODOO_API_KEY") || "").trim();
+  const dbName = (Deno.env.get("ODOO_DB") || "").trim();
+  if (!base || !key) throw new Error("Odoo integration is not configured.");
+  const headers: Record<string, string> = {
+    Authorization: "bearer " + key,
+    "Content-Type": "application/json",
+    "User-Agent": "PILARK-WA-Reimburse/1.0",
+  };
+  if (dbName) headers["X-Odoo-Database"] = dbName;
+  const res = await fetch(`${base}/json/2/${model}/${method}`, {
+    method: "POST",
+    headers,
+    body: JSON.stringify(body),
+    signal: AbortSignal.timeout(25000),
+  });
+  const txt = await res.text();
+  let data: any;
+  try {
+    data = JSON.parse(txt);
+  } catch {
+    data = { raw: txt };
+  }
+  if (!res.ok) throw new Error(`Odoo ${res.status}: ${JSON.stringify(data).slice(0, 260)}`);
+  return data;
+}
+
+function odooRecords(x: any): any[] {
+  if (Array.isArray(x)) return x;
+  if (Array.isArray(x?.result)) return x.result;
+  if (Array.isArray(x?.data)) return x.data;
+  if (Array.isArray(x?.records)) return x.records;
+  if (x?.result && typeof x.result === "object") return [x.result];
+  if (x && typeof x === "object" && !("error" in x)) return [x];
+  return [];
+}
+
+async function odooSearchRead(
+  model: string,
+  domain: unknown[],
+  fields: string[],
+  limit = 100,
+  order = "id asc",
+): Promise<any[]> {
+  const res = await odooRpc(model, "search_read", { domain, fields, limit, order });
+  return odooRecords(res);
+}
+
+interface OdooExpenseMasters {
+  products: Array<{ id: number; name: string; default_code?: string }>;
+  expenseAccountId: number;
+  employeePayableAccountId: number;
+}
+
+async function loadOdooExpenseMasters(): Promise<OdooExpenseMasters> {
+  const [products, expAccs, empPayAccs] = await Promise.all([
+    odooSearchRead("product.product", [["can_be_expensed", "=", true]], ["id", "name", "default_code"], 100, "id asc"),
+    odooSearchRead("account.account", [["code", "=", "66110280"]], ["id", "code", "name"], 5, "id asc"),
+    odooSearchRead("account.account", [["code", "=", "21100013"]], ["id", "code", "name"], 5, "id asc"),
+  ]);
+  const expenseAccountId = Number(expAccs[0]?.id || 0);
+  const employeePayableAccountId = Number(empPayAccs[0]?.id || 0);
+  if (!products.length) throw new Error("No expensable Odoo product categories found.");
+  if (!expenseAccountId) throw new Error("Odoo account 66110280 not found.");
+  if (!employeePayableAccountId) throw new Error("Odoo account 21100013 not found.");
+  return {
+    products: products.map((p: any) => ({
+      id: Number(p.id),
+      name: String(p.name || ""),
+      default_code: p.default_code ? String(p.default_code) : undefined,
+    })),
+    expenseAccountId,
+    employeePayableAccountId,
+  };
+}
+
+function normStr(s: unknown): string {
+  return String(s ?? "").toLowerCase().replace(/[^a-z0-9\s_-]/g, " ");
+}
+
+function pickOdooProduct(
+  products: Array<{ id: number; name: string }>,
+  extracted: Record<string, unknown>,
+  description: string,
+): { id: number; name: string } {
+  const hay = normStr(
+    `${extracted.expense_category || ""} ${extracted.accounting_hint || ""} ${extracted.vendor_name || ""} ${description || ""}`,
+  );
+  const groups: string[][] = [
+    ["meal", "food", "dining", "restaurant", "resto", "cafe", "coffee", "bar", "lounge", "kitchen", "bistro", "pizza", "sate", "makan", "minum", "konsumsi", "jamuan", "catering", "entertainment", "beverage"],
+    ["travel", "transport", "perjalanan", "transportasi", "taxi", "taksi", "grab", "gojek", "bluebird", "kereta", "whoosh", "tiket", "flight", "pesawat", "tol", "parkir", "fuel", "bensin", "bbm", "solar", "mileage"],
+    ["hotel", "accommodation", "penginapan", "akomodasi", "mercure", "pullman", "volume hotel"],
+    ["office", "supplies", "stationery", "atk", "print", "cetak", "snapy", "kertas", "perlengkapan", "communication", "telp", "internet"],
+  ];
+
+  for (const group of groups) {
+    if (group.some((t) => hay.includes(t))) {
+      const hit = products.find((p) => group.some((t) => normStr(p.name).includes(t)));
+      if (hit) return hit;
+    }
+  }
+  const other = products.find((p) => /other|misc|lain|general|expense/i.test(p.name));
+  return other || products[0];
+}
+
+async function createOdooExpenseDraft(
+  masters: OdooExpenseMasters,
+  params: {
+    employeeId: number;
+    date: string;
+    amount: number;
+    name: string;
+    description: string;
+    extracted: Record<string, unknown>;
+    attachmentBase64?: string | null;
+    attachmentName?: string | null;
+    attachmentMime?: string | null;
+  },
+): Promise<{
+  ok: boolean;
+  expense_id?: number;
+  product_id?: number;
+  product_name?: string;
+  attachment_id?: number;
+  attachment_error?: string | null;
+  error?: string;
+}> {
+  if (!params.employeeId || params.amount <= 0) {
+    return { ok: false, error: "Valid Odoo employee_id and positive amount are required." };
+  }
+  const empRows = odooRecords(
+    await odooRpc("hr.employee", "read", {
+      ids: [params.employeeId],
+      fields: ["id", "name", "company_id", "work_contact_id"],
+    }),
+  );
+  const emp = empRows[0];
+  if (!emp) return { ok: false, error: `Odoo employee #${params.employeeId} not found.` };
+
+  const product = pickOdooProduct(masters.products, params.extracted, params.description);
+
+  // Align employee payable account to 21100013 Kewajiban Karyawan (PILARK accounting standard)
+  const employeePartnerId = Array.isArray(emp.work_contact_id)
+    ? Number(emp.work_contact_id[0])
+    : Number(emp.work_contact_id || 0);
+  if (employeePartnerId) {
+    await odooRpc("res.partner", "write", {
+      ids: [employeePartnerId],
+      vals: { property_account_payable_id: masters.employeePayableAccountId },
+    });
+  }
+
+  const vals: Record<string, unknown> = {
+    name: String(params.name || params.description || "Expense").slice(0, 255),
+    employee_id: params.employeeId,
+    product_id: product.id,
+    total_amount: params.amount,
+    date: params.date,
+    payment_mode: "own_account",
+    account_id: masters.expenseAccountId,
+    description: String(params.description || "").slice(0, 2000),
+  };
+
+  const created = await odooRpc("hr.expense", "create", { vals_list: [vals] });
+  const expenseId = Array.isArray(created) ? Number(created[0]) : Number(created);
+  if (!expenseId) return { ok: false, error: "Odoo did not return an expense ID." };
+
+  let attachmentId = 0;
+  let attachmentError: string | null = null;
+  if (params.attachmentBase64) {
+    try {
+      const rawB64 = String(params.attachmentBase64).replace(/^data:[^;]+;base64,/, "").replace(/\s/g, "");
+      if (rawB64) {
+        const a = await odooRpc("ir.attachment", "create", {
+          vals_list: [
+            {
+              name: String(params.attachmentName || "Receipt.jpg").slice(0, 255),
+              type: "binary",
+              raw: rawB64,
+              res_model: "hr.expense",
+              res_id: expenseId,
+              mimetype: String(params.attachmentMime || "image/jpeg").slice(0, 100),
+            },
+          ],
+        });
+        attachmentId = Array.isArray(a) ? Number(a[0]) : Number(a);
+        if (attachmentId) {
+          await odooRpc("hr.expense", "write", {
+            ids: [expenseId],
+            vals: { message_main_attachment_id: attachmentId },
+          });
+        }
+      }
+    } catch (e) {
+      attachmentError = e instanceof Error ? e.message : String(e);
+    }
+  }
+
+  return {
+    ok: true,
+    expense_id: expenseId,
+    product_id: product.id,
+    product_name: product.name,
+    attachment_id: attachmentId || undefined,
+    attachment_error: attachmentError,
+  };
+}
+
 Deno.serve(async (req: Request) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: WA_CORS_HEADERS });
   if (req.method !== "POST") return jsonResponse({ error: "Method not allowed" }, 405);
@@ -287,6 +499,101 @@ Deno.serve(async (req: Request) => {
         error_message: sendRes.ok ? null : sendRes.error || "WA send failed",
       });
       return jsonResponse({ ok: sendRes.ok, wamid: sendRes.wamid, error: sendRes.error || null });
+    }
+
+    if (action === "sync_wa_drafts_to_odoo") {
+      const limit = Math.min(Math.max(1, Number(body.limit || 30)), 50);
+      const { data: pendingRows, error: qErr } = await db
+        .from("odoo_transaction_inputs")
+        .select("*")
+        .is("odoo_expense_id", null)
+        .gt("amount", 0)
+        .filter("ai_extracted_data->>source", "eq", "whatsapp_reimburse")
+        .order("created_at", { ascending: true })
+        .limit(limit);
+      if (qErr) return jsonResponse({ ok: false, error: qErr.message }, 500);
+
+      if (!pendingRows || pendingRows.length === 0) {
+        return jsonResponse({ ok: true, synced: 0, results: [] });
+      }
+
+      const masters = await loadOdooExpenseMasters();
+      const results: Array<Record<string, unknown>> = [];
+
+      for (const row of pendingRows) {
+        try {
+          const empId = Number(row.expense_employee_id || 0);
+          if (!empId) {
+            results.push({ id: row.id, ok: false, error: "expense_employee_id missing" });
+            continue;
+          }
+          let attB64: string | null = null;
+          let attMime = "image/jpeg";
+          if (row.receipt_path) {
+            const dl = await db.storage.from("accounting-ai").download(row.receipt_path);
+            if (!dl.error && dl.data) {
+              const ab = await dl.data.arrayBuffer();
+              attB64 = encodeBase64(new Uint8Array(ab));
+              attMime = dl.data.type || "image/jpeg";
+            }
+          }
+          const extracted = row.ai_extracted_data && typeof row.ai_extracted_data === "object" ? row.ai_extracted_data : {};
+          const odooRes = await createOdooExpenseDraft(masters, {
+            employeeId: empId,
+            date: String(row.transaction_date || todayWibIso()).slice(0, 10),
+            amount: Number(row.amount || 0),
+            name: String(row.description || "Reimbursement").replace(/^\[Via WA\]\s*/i, ""),
+            description: String(row.description || "Reimbursement via WhatsApp"),
+            extracted,
+            attachmentBase64: attB64,
+            attachmentName: row.receipt_name || "Receipt.jpg",
+            attachmentMime: attMime,
+          });
+          if (!odooRes.ok || !odooRes.expense_id) {
+            await db
+              .from("odoo_transaction_inputs")
+              .update({ error_message: odooRes.error || "Odoo sync failed", updated_at: new Date().toISOString() })
+              .eq("id", row.id);
+            results.push({ id: row.id, ok: false, error: odooRes.error });
+            continue;
+          }
+          await db
+            .from("odoo_transaction_inputs")
+            .update({
+              status: "draft",
+              expense_product_id: odooRes.product_id || null,
+              odoo_expense_id: odooRes.expense_id,
+              odoo_expense_state: "draft",
+              odoo_state: "draft",
+              rule_code: `ODOO_EXPENSE_${String(row.beneficiary_role || "employee").toUpperCase()}`,
+              error_message: odooRes.attachment_error || null,
+              updated_at: new Date().toISOString(),
+            })
+            .eq("id", row.id);
+          results.push({
+            id: row.id,
+            ok: true,
+            odoo_expense_id: odooRes.expense_id,
+            product: odooRes.product_name,
+            attachment_id: odooRes.attachment_id || null,
+            amount: Number(row.amount || 0),
+          });
+        } catch (rowErr) {
+          results.push({
+            id: row.id,
+            ok: false,
+            error: rowErr instanceof Error ? rowErr.message : String(rowErr),
+          });
+        }
+      }
+
+      return jsonResponse({
+        ok: true,
+        total_processed: pendingRows.length,
+        synced: results.filter((r) => r.ok).length,
+        odoo_categories: masters.products,
+        results,
+      });
     }
 
     const logId = String(body.log_id || "").trim();
@@ -397,6 +704,57 @@ Deno.serve(async (req: Request) => {
         .single();
       if (txErr) throw new Error(`Expense Center insert failed: ${txErr.message}`);
 
+      // Automatically push into Odoo Expenses as Draft (with original receipt attached!)
+      let odooExpenseId: number | null = null;
+      let odooProductName: string | null = null;
+      let odooSyncError: string | null = null;
+      if (Number(emp.odoo_employee_id || 0) > 0 && totalAmount > 0) {
+        try {
+          const masters = await loadOdooExpenseMasters();
+          const odooRes = await createOdooExpenseDraft(masters, {
+            employeeId: Number(emp.odoo_employee_id),
+            date: txDate,
+            amount: totalAmount,
+            name: fullDescription.replace(/^\[Via WA\]\s*/i, ""),
+            description: fullDescription,
+            extracted,
+            attachmentBase64: b64,
+            attachmentName: receiptName,
+            attachmentMime: mimeType,
+          });
+          if (odooRes.ok && odooRes.expense_id) {
+            odooExpenseId = odooRes.expense_id;
+            odooProductName = odooRes.product_name || null;
+            await db
+              .from("odoo_transaction_inputs")
+              .update({
+                status: "draft",
+                expense_product_id: odooRes.product_id || null,
+                odoo_expense_id: odooRes.expense_id,
+                odoo_expense_state: "draft",
+                odoo_state: "draft",
+                rule_code: `ODOO_EXPENSE_${beneficiaryRole.toUpperCase()}`,
+                error_message: odooRes.attachment_error || null,
+                updated_at: new Date().toISOString(),
+              })
+              .eq("id", txRow.id);
+          } else {
+            odooSyncError = odooRes.error || "Odoo draft creation returned no ID";
+            await db
+              .from("odoo_transaction_inputs")
+              .update({ error_message: odooSyncError, updated_at: new Date().toISOString() })
+              .eq("id", txRow.id);
+          }
+        } catch (odooErr) {
+          odooSyncError = odooErr instanceof Error ? odooErr.message : String(odooErr);
+          console.warn("Auto Odoo Expense Draft creation failed (saved in Expense Center):", odooSyncError);
+          await db
+            .from("odoo_transaction_inputs")
+            .update({ error_message: odooSyncError, updated_at: new Date().toISOString() })
+            .eq("id", txRow.id);
+        }
+      }
+
       if (logId) {
         await db
           .from("employee_reimbursement_wa_logs")
@@ -411,21 +769,28 @@ Deno.serve(async (req: Request) => {
               transaction_date: txDate,
               total_amount: totalAmount,
               expense_category: category,
+              odoo_expense_id: odooExpenseId,
+              odoo_product_name: odooProductName,
             },
             processing_status: "draft_created",
-            error_message: null,
+            error_message: odooSyncError,
           })
           .eq("id", logId);
       }
 
+      const odooLine = odooExpenseId
+        ? `• Status Odoo: Draft Expense #${odooExpenseId}${odooProductName ? ` (${odooProductName})` : ""}\n`
+        : `• Status: Draft di Expense Center (menunggu review Finance)\n`;
+
       const replyText =
-        `Halo ${emp.employee_name}, terima kasih. Struk reimburse Anda sudah saya terima dan otomatis tercatat sebagai draft di Expense Center PILARK:\n\n` +
+        `Halo ${emp.employee_name}, terima kasih. Struk reimburse Anda sudah saya terima dan otomatis tercatat sebagai draft di ${odooExpenseId ? "Odoo Expenses & Expense Center" : "Expense Center"} PILARK:\n\n` +
         `• Tanggal: ${txDate}\n` +
         `• Merchant: ${vendorName || "Perlu verifikasi"}\n` +
         `• Nominal: ${totalAmount > 0 ? formatIdr(totalAmount) : "Belum terbaca (akan dicek Finance)"}\n` +
         `• Referensi: ${refCode}\n` +
+        odooLine +
         `• Keterangan: ${extractedDesc || caption || "Reimbursement"}\n\n` +
-        `Tim Finance & Accounting akan segera meninjau dan memproses pengajuan Anda. Jika ada tambahan keterangan atau koreksi nominal, silakan balas langsung di chat ini.\n\n` +
+        `Tim Finance & Accounting akan segera meninjau dan memproses pengajuan Anda di Odoo. Jika ada tambahan keterangan atau koreksi nominal, silakan balas langsung di chat ini.\n\n` +
         `Salam, Clara — Divisi Finance & Accounting PILARK Composites`;
 
       const sendRes = await sendEmployeeWaText(waPhone, replyText);
@@ -444,8 +809,9 @@ Deno.serve(async (req: Request) => {
 
       return jsonResponse({
         ok: true,
-        mode: "receipt_draft_created",
+        mode: odooExpenseId ? "odoo_draft_created" : "receipt_draft_created",
         transaction_input_id: txRow.id,
+        odoo_expense_id: odooExpenseId,
         amount: totalAmount,
       });
     }
