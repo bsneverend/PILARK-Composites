@@ -211,6 +211,88 @@
     return tex;
   }
 
+  function makeZoneSignTexture(THREE, title, subtitle, accentHex, iconType) {
+    const c = document.createElement("canvas");
+    c.width = 512;
+    c.height = 148;
+    const g = c.getContext("2d");
+
+    // Sleek dark architectural plaque
+    const bg = g.createLinearGradient(0, 0, 512, 148);
+    bg.addColorStop(0, "#091826");
+    bg.addColorStop(1, "#12293d");
+    g.fillStyle = bg;
+    g.fillRect(0, 0, 512, 148);
+
+    // Thin top & left accent bar
+    g.fillStyle = accentHex;
+    g.fillRect(0, 0, 12, 148);
+    g.fillStyle = "rgba(255,255,255,0.14)";
+    g.strokeStyle = "rgba(148,218,248,0.28)";
+    g.lineWidth = 3;
+    g.strokeRect(4, 4, 504, 140);
+
+    // Minimal crisp vector icon on left
+    g.save();
+    g.translate(64, 74);
+    g.strokeStyle = accentHex;
+    g.fillStyle = accentHex;
+    g.lineWidth = 5;
+    g.lineCap = "round";
+    g.lineJoin = "round";
+    if (iconType === "coffee") {
+      // Espresso cup + steam waves
+      g.strokeRect(-22, -6, 36, 30);
+      g.beginPath();
+      g.arc(14, 8, 9, -Math.PI / 2, Math.PI / 2);
+      g.stroke();
+      g.beginPath();
+      g.moveTo(-26, 28);
+      g.lineTo(22, 28);
+      g.stroke();
+      g.beginPath();
+      g.moveTo(-10, -16);
+      g.quadraticCurveTo(-15, -24, -10, -32);
+      g.moveTo(4, -16);
+      g.quadraticCurveTo(-1, -24, 4, -32);
+      g.stroke();
+    } else if (iconType === "printer") {
+      // Multifunction copier/printer silhouette
+      g.strokeRect(-18, -28, 36, 18);
+      g.strokeRect(-28, -10, 56, 26);
+      g.fillStyle = "#ffffff";
+      g.fillRect(-15, 6, 30, 22);
+      g.strokeRect(-15, 6, 30, 22);
+      g.fillStyle = accentHex;
+      g.fillRect(14, -4, 7, 7);
+    } else {
+      // Composite pipe / sample icon
+      g.beginPath();
+      g.arc(-8, 0, 18, 0, Math.PI * 2);
+      g.stroke();
+      g.beginPath();
+      g.arc(-8, 0, 8, 0, Math.PI * 2);
+      g.stroke();
+      g.strokeRect(12, -16, 16, 32);
+    }
+    g.restore();
+
+    // Crisp typography
+    g.fillStyle = "#ffffff";
+    g.font = "800 34px Inter, 'Space Grotesk', sans-serif";
+    g.textAlign = "left";
+    g.textBaseline = "middle";
+    g.fillText(title, 114, 58);
+
+    g.fillStyle = "#9ad3ee";
+    g.font = "700 20px Inter, sans-serif";
+    g.fillText(subtitle, 114, 102);
+
+    const tex = new THREE.CanvasTexture(c);
+    tex.encoding = THREE.sRGBEncoding;
+    return tex;
+  }
+
   class PilarkVirtualOffice3D {
     constructor(containerId, hudLayerId, callbacks = {}) {
       this.container = document.getElementById(containerId);
@@ -489,75 +571,392 @@
         this.scene.add(ch);
       });
 
-      // 5. Coffee Pantry Counter (North-East Corner)
-      const pantryCounter = new THREE.Mesh(
-        new THREE.BoxGeometry(1.1, 0.95, 3.2),
-        new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.4 })
-      );
-      pantryCounter.position.set(10.1, 0.48, -5.4);
-      pantryCounter.castShadow = true;
-      pantryCounter.receiveShadow = true;
-      this.scene.add(pantryCounter);
+      // 5. Executive Coffee Pantry & Barista Bar (North-East Corner, x ∈ [9.51, 10.69], z ∈ [-7.04, -3.76])
+      {
+        const pantryGroup = new THREE.Group();
+        const walnutMat = new THREE.MeshStandardMaterial({ color: 0x6b4423, roughness: 0.55 });
+        const matteDarkMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.45, metalness: 0.15 });
+        const quartzMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.22, metalness: 0.05 });
+        const chromeMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.18, metalness: 0.88 });
+        const brassMat = new THREE.MeshStandardMaterial({ color: 0xd9a05b, roughness: 0.28, metalness: 0.78 });
+        const ceramicWhite = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.25 });
 
-      const counterTop = new THREE.Mesh(
-        new THREE.BoxGeometry(1.18, 0.08, 3.28),
-        new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.3 })
-      );
-      counterTop.position.set(10.1, 0.99, -5.4);
-      this.scene.add(counterTop);
+        // Lower Pantry Cabinet (z ∈ [-7.0, -4.52]) — leaves south end free for tall Water Dispenser!
+        const cabBase = new THREE.Mesh(new THREE.BoxGeometry(1.06, 0.90, 2.48), walnutMat);
+        cabBase.position.set(10.1, 0.45, -5.76);
+        cabBase.castShadow = true;
+        cabBase.receiveShadow = true;
+        pantryGroup.add(cabBase);
 
-      // Espresso Machine & Water Dispenser
-      const coffeeMachine = new THREE.Mesh(
-        new THREE.BoxGeometry(0.42, 0.45, 0.45),
-        new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.25, metalness: 0.7 })
-      );
-      coffeeMachine.position.set(10.1, 1.25, -5.0);
-      coffeeMachine.castShadow = true;
-      this.scene.add(coffeeMachine);
+        // Cabinet door panels + brushed brass handles facing West (-x)
+        [-6.65, -6.05, -5.45, -4.85].forEach((dz, idx) => {
+          const doorMat = idx === 0
+            ? new THREE.MeshStandardMaterial({ color: 0xcbd5e1, roughness: 0.26, metalness: 0.72 }) // Mini-fridge door!
+            : matteDarkMat;
+          const door = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.78, 0.54), doorMat);
+          door.position.set(9.56, 0.46, dz);
+          pantryGroup.add(door);
 
-      // 6. Document & Multifunction Printer Hub (South-West Corner)
-      const printerCab = new THREE.Mesh(
-        new THREE.BoxGeometry(1.0, 0.92, 1.8),
-        new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.5 })
-      );
-      printerCab.position.set(-10.1, 0.46, 5.5);
-      printerCab.castShadow = true;
-      this.scene.add(printerCab);
+          const handle = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.24, 0.025), idx === 0 ? chromeMat : brassMat);
+          handle.position.set(9.53, 0.52, dz + 0.19);
+          pantryGroup.add(handle);
+        });
 
-      const printerTop = new THREE.Mesh(
-        new THREE.BoxGeometry(0.75, 0.42, 0.8),
-        new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.35 })
-      );
-      printerTop.position.set(-10.1, 1.13, 5.5);
-      printerTop.castShadow = true;
-      this.scene.add(printerTop);
+        // White Quartz Countertop
+        const counterTop = new THREE.Mesh(new THREE.BoxGeometry(1.14, 0.07, 2.56), quartzMat);
+        counterTop.position.set(10.1, 0.935, -5.76);
+        counterTop.castShadow = true;
+        counterTop.receiveShadow = true;
+        pantryGroup.add(counterTop);
 
-      // 7. PILARK Composite Product Showcase Cabinet (South Center)
-      const showcaseBase = new THREE.Mesh(
-        new THREE.BoxGeometry(3.2, 0.85, 0.8),
-        new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.4 })
-      );
-      showcaseBase.position.set(0, 0.425, 8.2);
-      showcaseBase.castShadow = true;
-      this.scene.add(showcaseBase);
+        // Architectural Backsplash Feature Wall + Floating Oak Shelf + Signage
+        const backsplash = new THREE.Mesh(
+          new THREE.BoxGeometry(0.10, 1.48, 3.24),
+          new THREE.MeshStandardMaterial({ color: 0x162433, roughness: 0.65 })
+        );
+        backsplash.position.set(10.63, 1.66, -5.4);
+        backsplash.castShadow = true;
+        pantryGroup.add(backsplash);
 
-      // Realistic miniature GRP Pipe & FRP Grating samples on the showcase!
-      const grpPipe = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.18, 0.18, 0.9, 20),
-        new THREE.MeshStandardMaterial({ color: 0x0284c7, roughness: 0.35 })
-      );
-      grpPipe.rotation.z = Math.PI / 2;
-      grpPipe.position.set(-0.75, 1.03, 8.2);
-      grpPipe.castShadow = true;
-      this.scene.add(grpPipe);
+        // Warm Oak Floating Shelf above counter
+        const upperShelf = new THREE.Mesh(new THREE.BoxGeometry(0.32, 0.055, 2.38), walnutMat);
+        upperShelf.position.set(10.42, 1.70, -5.74);
+        upperShelf.castShadow = true;
+        pantryGroup.add(upperShelf);
 
-      const frpGrating = new THREE.Mesh(
-        new THREE.BoxGeometry(0.75, 0.12, 0.55),
-        new THREE.MeshStandardMaterial({ color: 0x64748b, roughness: 0.5 })
-      );
-      frpGrating.position.set(0.65, 0.92, 8.2);
-      frpGrating.castShadow = true;
-      this.scene.add(frpGrating);
+        // Warm under-shelf LED accent strip
+        const ledStrip = new THREE.Mesh(
+          new THREE.BoxGeometry(0.04, 0.02, 2.26),
+          new THREE.MeshStandardMaterial({ color: 0xfef3c7, emissive: 0xf59e0b, emissiveIntensity: 1.1 })
+        );
+        ledStrip.position.set(10.44, 1.665, -5.74);
+        pantryGroup.add(ledStrip);
+
+        // Coffee/Tea Canisters & Ceramic Jars on Floating Shelf
+        [
+          [-6.45, 0xb45309, 0.24],
+          [-6.10, 0x0f766e, 0.20],
+          [-5.75, 0x3f2305, 0.26],
+          [-5.35, 0xf8fafc, 0.18],
+          [-5.02, 0xf8fafc, 0.18],
+        ].forEach(([jz, col, jh]) => {
+          const jar = new THREE.Mesh(
+            new THREE.CylinderGeometry(0.08, 0.08, jh, 12),
+            new THREE.MeshStandardMaterial({ color: col, roughness: 0.35 })
+          );
+          jar.position.set(10.42, 1.725 + jh / 2, jz);
+          jar.castShadow = true;
+          pantryGroup.add(jar);
+          const lid = new THREE.Mesh(new THREE.CylinderGeometry(0.084, 0.084, 0.03, 12), walnutMat);
+          lid.position.set(10.42, 1.725 + jh + 0.015, jz);
+          pantryGroup.add(lid);
+        });
+
+        // Crisp 3D Architectural Plaque: COFFEE PANTRY
+        const pantrySignTex = makeZoneSignTexture(THREE, "COFFEE PANTRY", "ESPRESSO BAR & LOUNGE", "#f59e0b", "coffee");
+        const pantrySign = new THREE.Mesh(
+          new THREE.PlaneGeometry(1.45, 0.42),
+          new THREE.MeshStandardMaterial({ map: pantrySignTex, roughness: 0.35, emissiveMap: pantrySignTex, emissive: 0xffffff, emissiveIntensity: 0.16 })
+        );
+        pantrySign.position.set(10.57, 2.16, -5.4);
+        pantrySign.rotation.y = -Math.PI / 2;
+        pantryGroup.add(pantrySign);
+
+        // Built-in Stainless Steel Sink & Curved Gooseneck Faucet (z = -6.32)
+        const sinkRim = new THREE.Mesh(new THREE.BoxGeometry(0.50, 0.03, 0.62), chromeMat);
+        sinkRim.position.set(10.05, 0.975, -6.32);
+        pantryGroup.add(sinkRim);
+        const sinkBasin = new THREE.Mesh(
+          new THREE.BoxGeometry(0.42, 0.035, 0.54),
+          new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.25, metalness: 0.7 })
+        );
+        sinkBasin.position.set(10.05, 0.98, -6.32);
+        pantryGroup.add(sinkBasin);
+        const faucetStem = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.022, 0.30, 10), chromeMat);
+        faucetStem.position.set(10.36, 1.12, -6.32);
+        pantryGroup.add(faucetStem);
+        const faucetNeck = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.03, 0.03), chromeMat);
+        faucetNeck.position.set(10.27, 1.26, -6.32);
+        pantryGroup.add(faucetNeck);
+        const faucetTip = new THREE.Mesh(new THREE.CylinderGeometry(0.016, 0.016, 0.07, 8), chromeMat);
+        faucetTip.position.set(10.19, 1.22, -6.32);
+        pantryGroup.add(faucetTip);
+
+        // Commercial Dual-Group Chrome & Matte-Black Espresso Machine (z = -5.22)
+        const espBody = new THREE.Mesh(new THREE.BoxGeometry(0.46, 0.44, 0.62), matteDarkMat);
+        espBody.position.set(10.16, 1.19, -5.22);
+        espBody.castShadow = true;
+        pantryGroup.add(espBody);
+        const espFront = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.36, 0.56), chromeMat);
+        espFront.position.set(9.92, 1.21, -5.22);
+        pantryGroup.add(espFront);
+        const espDrip = new THREE.Mesh(new THREE.BoxGeometry(0.24, 0.05, 0.56), chromeMat);
+        espDrip.position.set(9.84, 0.995, -5.22);
+        pantryGroup.add(espDrip);
+        // Bean hopper on top with dark roasted coffee beans
+        const hopper = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.11, 0.05, 0.22, 12),
+          new THREE.MeshStandardMaterial({ color: 0x3b1f0b, roughness: 0.3, transparent: true, opacity: 0.88 })
+        );
+        hopper.position.set(10.16, 1.52, -5.12);
+        pantryGroup.add(hopper);
+        // Glowing brew indicator LEDs
+        const brewLed = new THREE.Mesh(
+          new THREE.BoxGeometry(0.03, 0.04, 0.14),
+          new THREE.MeshStandardMaterial({ color: 0x38bdf8, emissive: 0x0ea5e9, emissiveIntensity: 1.4 })
+        );
+        brewLed.position.set(9.88, 1.34, -5.22);
+        pantryGroup.add(brewLed);
+        // Two white espresso mugs sitting on the drip tray
+        [-5.34, -5.10].forEach((mz) => {
+          const mug = new THREE.Mesh(new THREE.CylinderGeometry(0.045, 0.038, 0.09, 10), ceramicWhite);
+          mug.position.set(9.84, 1.065, mz);
+          pantryGroup.add(mug);
+        });
+
+        // Stacked Coffee Mugs & Glass Coffee Carafe (z = -5.75)
+        const carafe = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.08, 0.10, 0.20, 12),
+          new THREE.MeshStandardMaterial({ color: 0x2c1507, roughness: 0.15, metalness: 0.1 })
+        );
+        carafe.position.set(9.92, 1.07, -5.78);
+        pantryGroup.add(carafe);
+        [0, 0.095].forEach((my) => {
+          const cup = new THREE.Mesh(new THREE.CylinderGeometry(0.048, 0.042, 0.09, 10), ceramicWhite);
+          cup.position.set(9.82, 1.015 + my, -4.68);
+          pantryGroup.add(cup);
+        });
+
+        // Tall Standing Office Water Dispenser with 19L Blue Gallon Jug (South end: z = -4.12)
+        const dispBody = new THREE.Mesh(
+          new THREE.BoxGeometry(0.46, 1.04, 0.46),
+          new THREE.MeshStandardMaterial({ color: 0xf1f5f9, roughness: 0.32 })
+        );
+        dispBody.position.set(10.06, 0.52, -4.12);
+        dispBody.castShadow = true;
+        pantryGroup.add(dispBody);
+        const dispRecess = new THREE.Mesh(new THREE.BoxGeometry(0.14, 0.26, 0.30), matteDarkMat);
+        dispRecess.position.set(9.86, 0.80, -4.12);
+        pantryGroup.add(dispRecess);
+        // Hot (red) & Cold (blue) water taps
+        const hotTap = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.04, 0.04), new THREE.MeshStandardMaterial({ color: 0xef4444 }));
+        hotTap.position.set(9.81, 0.89, -4.19);
+        pantryGroup.add(hotTap);
+        const coldTap = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.04, 0.04), new THREE.MeshStandardMaterial({ color: 0x0284c7 }));
+        coldTap.position.set(9.81, 0.89, -4.05);
+        pantryGroup.add(coldTap);
+        // Translucent Sky-Blue 19L Water Gallon Jug on top!
+        const gallonMat = new THREE.MeshStandardMaterial({
+          color: 0x38bdf8,
+          roughness: 0.12,
+          metalness: 0.05,
+          transparent: true,
+          opacity: 0.72,
+        });
+        const gallonBody = new THREE.Mesh(new THREE.CylinderGeometry(0.165, 0.165, 0.44, 16), gallonMat);
+        gallonBody.position.set(10.06, 1.30, -4.12);
+        gallonBody.castShadow = true;
+        pantryGroup.add(gallonBody);
+        const gallonShoulder = new THREE.Mesh(new THREE.CylinderGeometry(0.165, 0.08, 0.10, 16), gallonMat);
+        gallonShoulder.position.set(10.06, 1.06, -4.12);
+        pantryGroup.add(gallonShoulder);
+
+        this.scene.add(pantryGroup);
+      }
+
+      // 6. Enterprise Multifunction Printer & Document Hub (South-West Corner, x ∈ [-10.6, -9.6], z ∈ [4.6, 6.4])
+      {
+        const printGroup = new THREE.Group();
+        const copierWhite = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.38 });
+        const copierSlate = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.42, metalness: 0.2 });
+        const copierTrim = new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.35, metalness: 0.45 });
+        const paperWhite = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.85 });
+        const oakMat = new THREE.MeshStandardMaterial({ color: 0xb68d5c, roughness: 0.55 });
+
+        // Standing Enterprise A3 Multifunction Photocopier / Laser Printer (z = 5.10)
+        const baseUnit = new THREE.Mesh(new THREE.BoxGeometry(0.76, 0.76, 0.84), copierWhite);
+        baseUnit.position.set(-10.12, 0.38, 5.10);
+        baseUnit.castShadow = true;
+        baseUnit.receiveShadow = true;
+        printGroup.add(baseUnit);
+
+        // 3 Stacked Front Paper Tray Drawers facing East (+x)
+        [0.16, 0.38, 0.60].forEach((ty) => {
+          const drawer = new THREE.Mesh(new THREE.BoxGeometry(0.04, 0.18, 0.72), new THREE.MeshStandardMaterial({ color: 0xe2e8f0, roughness: 0.45 }));
+          drawer.position.set(-9.73, ty, 5.10);
+          printGroup.add(drawer);
+          const grip = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.04, 0.24), copierTrim);
+          grip.position.set(-9.70, ty + 0.03, 5.10);
+          printGroup.add(grip);
+        });
+
+        // Recessed Dark Output Tray Bay + Freshly Printed White Paper Stack!
+        const outputBay = new THREE.Mesh(new THREE.BoxGeometry(0.72, 0.24, 0.80), copierSlate);
+        outputBay.position.set(-10.12, 0.88, 5.10);
+        printGroup.add(outputBay);
+        const printedStack = new THREE.Mesh(new THREE.BoxGeometry(0.38, 0.04, 0.46), paperWhite);
+        printedStack.position.set(-9.88, 0.79, 5.06);
+        printGroup.add(printedStack);
+        // Folding side paper exit tray
+        const sideExitTray = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.025, 0.44), copierTrim);
+        sideExitTray.position.set(-9.64, 0.80, 5.10);
+        sideExitTray.rotation.z = -0.18;
+        printGroup.add(sideExitTray);
+
+        // Upper Scanner Bed & Automatic Document Feeder (ADF) Lid
+        const scannerBed = new THREE.Mesh(new THREE.BoxGeometry(0.78, 0.14, 0.86), copierWhite);
+        scannerBed.position.set(-10.12, 1.07, 5.10);
+        scannerBed.castShadow = true;
+        printGroup.add(scannerBed);
+        const adfTop = new THREE.Mesh(new THREE.BoxGeometry(0.68, 0.11, 0.74), copierSlate);
+        adfTop.position.set(-10.16, 1.19, 5.10);
+        adfTop.castShadow = true;
+        printGroup.add(adfTop);
+        const adfPaper = new THREE.Mesh(new THREE.BoxGeometry(0.28, 0.02, 0.34), paperWhite);
+        adfPaper.position.set(-10.02, 1.25, 5.10);
+        printGroup.add(adfPaper);
+
+        // Angled Glowing Cyan Touchscreen Control Panel (facing East +x!)
+        const panelHousing = new THREE.Mesh(new THREE.BoxGeometry(0.16, 0.06, 0.36), copierSlate);
+        panelHousing.position.set(-9.68, 1.13, 4.86);
+        panelHousing.rotation.z = -0.48;
+        printGroup.add(panelHousing);
+        const touchScreen = new THREE.Mesh(
+          new THREE.BoxGeometry(0.11, 0.015, 0.24),
+          new THREE.MeshStandardMaterial({ color: 0x38bdf8, emissive: 0x0284c7, emissiveIntensity: 1.2 })
+        );
+        touchScreen.position.set(-9.67, 1.16, 4.88);
+        touchScreen.rotation.z = -0.48;
+        printGroup.add(touchScreen);
+        const startBtn = new THREE.Mesh(
+          new THREE.CylinderGeometry(0.022, 0.022, 0.02, 10),
+          new THREE.MeshStandardMaterial({ color: 0x22c55e, emissive: 0x16a34a, emissiveIntensity: 0.9 })
+        );
+        startBtn.position.set(-9.67, 1.16, 4.72);
+        startBtn.rotation.z = -0.48;
+        printGroup.add(startBtn);
+
+        // Adjacent Document Filing Credenza (z = 6.00) with Ring Binders & A4 Paper Reams
+        const credenza = new THREE.Mesh(new THREE.BoxGeometry(0.76, 0.84, 0.76), copierSlate);
+        credenza.position.set(-10.12, 0.42, 6.00);
+        credenza.castShadow = true;
+        printGroup.add(credenza);
+        const credenzaTop = new THREE.Mesh(new THREE.BoxGeometry(0.80, 0.06, 0.80), oakMat);
+        credenzaTop.position.set(-10.12, 0.87, 6.00);
+        printGroup.add(credenzaTop);
+
+        // Vertical Row of Colorful Corporate Ordner / Ring Binders
+        const binderColors = [0x0284c7, 0x0369a1, 0x0f172a, 0xd97706, 0x059669, 0xe11d48];
+        binderColors.forEach((col, bi) => {
+          const binder = new THREE.Mesh(
+            new THREE.BoxGeometry(0.28, 0.34, 0.065),
+            new THREE.MeshStandardMaterial({ color: col, roughness: 0.55 })
+          );
+          binder.position.set(-10.22, 1.07, 5.74 + bi * 0.082);
+          binder.castShadow = true;
+          printGroup.add(binder);
+        });
+
+        // Two Stacked A4 Copy Paper Reams on Front of Credenza
+        [0.935, 1.00].forEach((py, pi) => {
+          const ream = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.06, 0.34), paperWhite);
+          ream.position.set(-9.88, py, 6.04);
+          ream.rotation.y = pi * 0.06;
+          ream.castShadow = true;
+          printGroup.add(ream);
+        });
+
+        // Crisp 3D Wall Plaque on West Wall: PRINT & DOC HUB
+        const printSignTex = makeZoneSignTexture(THREE, "PRINT & DOC HUB", "A3 COPIER · ARCHIVE", "#38bdf8", "printer");
+        const printSign = new THREE.Mesh(
+          new THREE.PlaneGeometry(1.45, 0.42),
+          new THREE.MeshStandardMaterial({ map: printSignTex, roughness: 0.35, emissiveMap: printSignTex, emissive: 0xffffff, emissiveIntensity: 0.16 })
+        );
+        printSign.position.set(-10.97, 2.02, 5.5);
+        printSign.rotation.y = Math.PI / 2;
+        printGroup.add(printSign);
+
+        this.scene.add(printGroup);
+      }
+
+      // 7. PILARK Composite Product Showcase Gallery (South Center, x ∈ [-1.6, 1.6], z ∈ [7.8, 8.6])
+      {
+        const showcaseGroup = new THREE.Group();
+        const showcaseBase = new THREE.Mesh(
+          new THREE.BoxGeometry(3.2, 0.84, 0.8),
+          new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.35 })
+        );
+        showcaseBase.position.set(0, 0.42, 8.2);
+        showcaseBase.castShadow = true;
+        showcaseBase.receiveShadow = true;
+        showcaseGroup.add(showcaseBase);
+
+        // Dark architectural plinth & brushed top rim
+        const plinth = new THREE.Mesh(
+          new THREE.BoxGeometry(3.24, 0.10, 0.84),
+          new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.4 })
+        );
+        plinth.position.set(0, 0.05, 8.2);
+        showcaseGroup.add(plinth);
+        const topTrim = new THREE.Mesh(
+          new THREE.BoxGeometry(3.24, 0.05, 0.84),
+          new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.3, metalness: 0.35 })
+        );
+        topTrim.position.set(0, 0.865, 8.2);
+        showcaseGroup.add(topTrim);
+
+        // Front PILARK Composite Sample Gallery Plaque (facing North -z toward office)
+        const galSignTex = makeZoneSignTexture(THREE, "PILARK COMPOSITES", "GRP PIPE · FRP GRATING · TANK", "#08a6e8", "sample");
+        const galSign = new THREE.Mesh(
+          new THREE.PlaneGeometry(1.5, 0.42),
+          new THREE.MeshStandardMaterial({ map: galSignTex, roughness: 0.35 })
+        );
+        galSign.position.set(0, 0.46, 7.79);
+        galSign.rotation.y = Math.PI;
+        showcaseGroup.add(galSign);
+
+        // Sample 1: Flanged PILARK Blue GRP Industrial Pipe
+        const pipeMat = new THREE.MeshStandardMaterial({ color: 0x0284c7, roughness: 0.3, metalness: 0.15 });
+        const grpPipe = new THREE.Mesh(new THREE.CylinderGeometry(0.16, 0.16, 0.86, 20), pipeMat);
+        grpPipe.rotation.z = Math.PI / 2;
+        grpPipe.position.set(-0.92, 1.07, 8.2);
+        grpPipe.castShadow = true;
+        showcaseGroup.add(grpPipe);
+        [-1.33, -0.51].forEach((fx) => {
+          const flange = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.22, 0.045, 20), pipeMat);
+          flange.rotation.z = Math.PI / 2;
+          flange.position.set(fx, 1.07, 8.2);
+          showcaseGroup.add(flange);
+        });
+
+        // Sample 2: Cross-Hatched FRP Molded Grating Panel (with real grid bars!)
+        const grateMat = new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.45 });
+        for (let gx = -0.28; gx <= 0.29; gx += 0.14) {
+          const bar = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.09, 0.52), grateMat);
+          bar.position.set(0.05 + gx, 0.94, 8.2);
+          showcaseGroup.add(bar);
+        }
+        for (let gz = -0.24; gz <= 0.25; gz += 0.12) {
+          const bar = new THREE.Mesh(new THREE.BoxGeometry(0.60, 0.09, 0.03), grateMat);
+          bar.position.set(0.05, 0.94, 8.2 + gz);
+          showcaseGroup.add(bar);
+        }
+
+        // Sample 3: Miniature Vertical FRP Chemical Storage Tank Model
+        const tankMat = new THREE.MeshStandardMaterial({ color: 0xe0f2fe, roughness: 0.28, metalness: 0.12 });
+        const tankCyl = new THREE.Mesh(new THREE.CylinderGeometry(0.20, 0.20, 0.38, 18), tankMat);
+        tankCyl.position.set(0.98, 1.09, 8.2);
+        tankCyl.castShadow = true;
+        showcaseGroup.add(tankCyl);
+        const tankDome = new THREE.Mesh(new THREE.SphereGeometry(0.20, 16, 10, 0, Math.PI * 2, 0, Math.PI / 2), tankMat);
+        tankDome.position.set(0.98, 1.28, 8.2);
+        showcaseGroup.add(tankDome);
+        const tankBand = new THREE.Mesh(new THREE.CylinderGeometry(0.206, 0.206, 0.06, 18), pipeMat);
+        tankBand.position.set(0.98, 1.12, 8.2);
+        showcaseGroup.add(tankBand);
+
+        this.scene.add(showcaseGroup);
+      }
 
       // 8. Architectural Potted Indoor Plants (Ficus / Monstera)
       const plants = [
