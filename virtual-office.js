@@ -1487,12 +1487,12 @@
     },
     {
       id: "vid03",
-      title: "Pasang Pipa Raksasa Tanpa Bongkar Jalan! O-LINE GRP Jacking Pipe (3D HDR)",
-      meta: "MP4 1080×1920 · 68 dtk · 30fps 3D HDR Underground Microtunneling + Mid-roll Like/Subscribe · VO + SFX (-15 LUFS)",
+      title: "Bedah Sambungan GRP Jacking Pipe: Steel Collar vs GRP Coupling & O-Ring (74 dtk)",
+      meta: "MP4 1080×1920 · 74 dtk · 30fps Official PILARK-05 · Steel Collar, GRP Coupling, Spigot O-Ring & GRP vs RCP",
       file: "assets/social/videos/video-03-grp-jacking-pipe.mp4",
       poster: "assets/social/covers/3d-03-grp-jacking-pipe.jpg",
-      igCaption: "Gimana cara pasang pipa saluran air raksasa di bawah jalan raya padat TANPA membongkar aspal? 🚧🛠️\n\nKenalan dengan Hero Model infrastruktur kami: O-LINE GRP Jacking Pipe dari PILARK Composites (ISO 25780 / SNI 6378):\n✅ Metode trenchless (Microtunneling MTBM & Thrust Boring) — lalu lintas di atas tetap lancar\n✅ Kuat tekan aksial 90 N/mm² (Safety Factor 3.5) · Diameter ID 300–1.500 mm · SN 32.000–200.000\n✅ Dinding dalam super halus (Hazen-Williams C=150) & sambungan kedap O-Ring EPDM ganda / Coupling SS316\n✅ Tersedia konfigurasi GRP, GRP + HDPE Liner & GRP + PVC Liner\n\n📘 Unduh Brosur & Datasheet GRP Jacking Pipe 2026 di link bio (pilarkomposit.com/links.html) atau email support@pilarkomposit.com! 👇\n\n#GRPJackingPipe #Microtunneling #Trenchless #OLINE #TeknikSipil #InfrastrukturIndonesia #ISO25780 #PILARKComposites",
-      ttCaption: "Pasang pipa raksasa di bawah jalan raya TANPA bongkar aspal! 🤯 Ini O-LINE GRP Jacking Pipe PILARK (ISO 25780) — kuat tekan 90 N/mm², ID 300–1.500 mm, anti-karat & sambungan kedap air! 👇 #grpjackingpipe #microtunneling #tekniksipil #infrastruktur #pilark",
+      igCaption: "Apa yang menahan air di sambungan pipa bawah tanah tanpa bongkar jalan? 🚧💧\n\nTonton bedah detail sambungan Hero Model O-LINE GRP Jacking Pipe dari PILARK Composites (ISO 25780 / SNI 6378):\n✅ Pilihan selongsong rata (flush joint): Steel Collar (SS304/SS316/SS316Ti) atau GRP Coupling senada pipa\n✅ Sistem satu sambungan dua sisi: satu sisi direkatkan permanen, sisi spigot dilengkapi karet O-Ring EPDM kedap air\n✅ Permukaan dalam GRP super halus (Hazen-Williams C=150) dibandingkan beton bertulang RCP\n✅ Kuat tekan aksial 90 N/mm² · ID 300–1.500 mm · SN 32.000–200.000\n\n📘 Unduh Brosur & Datasheet GRP Jacking Pipe 2026 di link bio (pilarkomposit.com/links.html) atau email support@pilarkomposit.com! 👇\n\n#GRPJackingPipe #SteelCollar #GRPCoupling #Microtunneling #Trenchless #OLINE #ISO25780 #PILARKComposites",
+      ttCaption: "Apa yang menahan air di sambungan GRP Jacking Pipe? 💧 Lihat bedah detail Steel Collar vs GRP Coupling, ujung spigot O-Ring kedap air & perbandingan permukaan dalam GRP vs beton RCP! 👇 #grpjackingpipe #microtunneling #tekniksipil #infrastruktur #pilark",
     },
   ];
 
@@ -1709,7 +1709,7 @@
     if (gridHost) {
       gridHost.innerHTML = [1, 2, 3, 4, 5, 6]
         .map((n) => {
-          const p = `${deck.dir}/slide-0${n}.png?v=20261217-jacking11`;
+          const p = `${deck.dir}/slide-0${n}.png?v=20261217-jacking12`;
           return `<article class="vo-slide-card">
             <a href="${esc(p)}" target="_blank" rel="noopener"><img src="${esc(p)}" alt="Slide ${n}" loading="lazy"></a>
             <span>Slide ${n} / 6</span>
@@ -2129,7 +2129,7 @@
           ? new Date(p.scheduled_at).toLocaleString("id-ID", { timeZone: "Asia/Jakarta", day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" }) + " WIB"
           : "—";
         mergedStories.push({
-          path: mediaUrl ? `${mediaUrl}${mediaUrl.includes("?") ? "&" : "?"}v=20261217-jacking11` : "",
+          path: mediaUrl ? `${mediaUrl}${mediaUrl.includes("?") ? "&" : "?"}v=20261217-jacking12` : "",
           label: `${p.post_code || "STR"} · ${p.title || "IG Story"}`,
           sub: `${schedWib} · ${p.status || "scheduled"}`,
           status: p.status || "scheduled",
@@ -2140,7 +2140,7 @@
       SOCIAL_STORIES.forEach((s) => {
         if (!seenSt.has(s.path)) {
           mergedStories.push({
-            path: `${s.path}?v=20261217-jacking11`,
+            path: `${s.path}?v=20261217-jacking12`,
             label: s.label,
             sub: "Editorial 9:16 Ready",
             status: "ready",
