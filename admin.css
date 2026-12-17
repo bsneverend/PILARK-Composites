@@ -1910,6 +1910,7 @@ html,body{max-width:100%;overflow-x:clip;-webkit-text-size-adjust:100%}
     right:0!important;
     width:100%!important;
     min-width:0!important;
+    max-width:none!important;
     height:auto!important;
     min-height:0!important;
     max-height:100dvh!important;
@@ -2364,4 +2365,60 @@ html,body{max-width:100%;overflow-x:clip;-webkit-text-size-adjust:100%}
     font-size:1.35rem!important;
   }
 }
+
+/* ============================================================================
+   iPhone / Phone Landscape Polish (wide but short viewport <= 520px height)
+   Compact full-width dark topbar + crisp multi-column KPIs & spacious content
+   ============================================================================ */
+@media (max-height:520px) and (orientation:landscape){
+  #adminApp:not([hidden]) > .sidebar{
+    width:100%!important;
+    min-width:0!important;
+    max-width:none!important;
+    padding:8px max(18px,env(safe-area-inset-right,18px)) 8px max(18px,env(safe-area-inset-left,18px))!important;
+  }
+  #adminApp:not([hidden]) > .sidebar .admin-logo{
+    padding:2px 0!important;
+  }
+  #adminApp:not([hidden]) > .sidebar .admin-logo img{
+    width:112px!important;
+  }
+  #adminApp:not([hidden]) > .sidebar .mobile-nav-toggle{
+    top:6px!important;
+    right:max(18px,env(safe-area-inset-right,18px))!important;
+    width:38px!important;
+    height:38px!important;
+  }
+  #adminApp:not([hidden]) > .admin-main{
+    padding:62px max(18px,env(safe-area-inset-right,18px)) 24px max(18px,env(safe-area-inset-left,18px))!important;
+  }
+  .topbar{
+    margin-bottom:8px!important;
+  }
+  .topbar h1{
+    font-size:1.32rem!important;
+  }
+  .sales-metrics,.purchase-metrics,.inventory-metrics,.research-metrics,.ledger-summary-grid{
+    grid-template-columns:repeat(4,minmax(0,1fr))!important;
+    gap:10px!important;
+  }
+  .odoo-director .odoo-kpis{
+    grid-template-columns:repeat(3,minmax(0,1fr))!important;
+    gap:10px!important;
+  }
+  .odoo-director .odoo-actions{
+    display:flex!important;
+    flex-wrap:wrap!important;
+    align-items:center!important;
+  }
+  .odoo-director .odoo-actions input{
+    flex:0 1 160px!important;
+    width:auto!important;
+  }
+  .odoo-director .odoo-actions .odoo-submit-btn{
+    width:auto!important;
+    min-height:38px!important;
+  }
+}
+
 
