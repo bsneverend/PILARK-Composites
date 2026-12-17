@@ -1485,6 +1485,15 @@
       igCaption: "Di gardu induk listrik, pembangkit & pabrik kimia, jalur kabel besi menyimpan 2 risiko besar: cepat berkarat akibat uap asam DAN bisa menghantarkan listrik! ⚡🏭\n\nUpgrade jalur kabel industri Anda ke O-LINE FRP Cable Ladder dari PILARK Composites:\n🔹 Tidak menghantarkan listrik (aman dari risiko setrum meski kabel terkelupas)\n🔹 Profil pultrusion serat kaca kontinu tahan uap asam + tahan rambat api\n🔹 Jauh lebih ringan dari baja — pemasangan cepat & beban penyangga lebih hemat\n\nCek tabel beban & katalog lengkap 2026 di link bio (pilarkomposit.com/links.html) atau email support@pilarkomposit.com! 👇\n\n#FRPCableTray #CableLadder #OLINE #TeknikElektro #MEP #PowerPlant #GarduInduk #K3Listrik #PILARK",
       ttCaption: "Kabel terkelupas kena tray besi bisa bikin seluruh rangka nyetrum! ⚡ Ini alasan gardu & pabrik modern pakai O-LINE FRP Cable Ladder PILARK—tidak menghantarkan listrik, anti-karat & ringan dipasang! 👇 #cabletray #teknikelektro #pabrik #engineering #pilark",
     },
+    {
+      id: "vid03",
+      title: "Pasang Pipa Raksasa Tanpa Bongkar Jalan! O-LINE GRP Jacking Pipe (3D HDR)",
+      meta: "MP4 1080×1920 · 68 dtk · 30fps 3D HDR Underground Microtunneling + Mid-roll Like/Subscribe · VO + SFX (-15 LUFS)",
+      file: "assets/social/videos/video-03-grp-jacking-pipe.mp4",
+      poster: "assets/social/covers/3d-03-grp-jacking-pipe.jpg",
+      igCaption: "Gimana cara pasang pipa saluran air raksasa di bawah jalan raya padat TANPA membongkar aspal? 🚧🛠️\n\nKenalan dengan Hero Model infrastruktur kami: O-LINE GRP Jacking Pipe dari PILARK Composites (ISO 25780 / SNI 6378):\n✅ Metode trenchless (Microtunneling MTBM & Thrust Boring) — lalu lintas di atas tetap lancar\n✅ Kuat tekan aksial 90 N/mm² (Safety Factor 3.5) · Diameter ID 300–1.500 mm · SN 32.000–200.000\n✅ Dinding dalam super halus (Hazen-Williams C=150) & sambungan kedap O-Ring EPDM ganda / Coupling SS316\n✅ Tersedia konfigurasi GRP, GRP + HDPE Liner & GRP + PVC Liner\n\n📘 Unduh Brosur & Datasheet GRP Jacking Pipe 2026 di link bio (pilarkomposit.com/links.html) atau email support@pilarkomposit.com! 👇\n\n#GRPJackingPipe #Microtunneling #Trenchless #OLINE #TeknikSipil #InfrastrukturIndonesia #ISO25780 #PILARKComposites",
+      ttCaption: "Pasang pipa raksasa di bawah jalan raya TANPA bongkar aspal! 🤯 Ini O-LINE GRP Jacking Pipe PILARK (ISO 25780) — kuat tekan 90 N/mm², ID 300–1.500 mm, anti-karat & sambungan kedap air! 👇 #grpjackingpipe #microtunneling #tekniksipil #infrastruktur #pilark",
+    },
   ];
 
   const SOCIAL_CAROUSELS = {
@@ -1498,19 +1507,25 @@
       title: "Carousel 2 (Pinned Kanan) — Kenapa Proyek Beralih ke GFRP?",
       sub: "6 Slide PNG (1080×1350) · Perbandingan data nyata Baja/Beton vs Komposit GFRP",
       dir: "assets/social/carousels/deck-02-why-gfrp",
-      caption: "Kenapa semakin banyak kontraktor, konsultan & pemilik proyek beralih dari baja dan beton konvensional ke GFRP? ⚡🏗️\n\nGeser sampai slide 4 untuk melihat data nyatanya:\n✅ GFRP Rebar 76% lebih ringan dari besi ulir & anti karat\n✅ Pipa GRP 82% lebih ringan dari beton RCP\n✅ GRP Jacking Pipe teruji menahan gaya dorong hingga 306 ton\n\nSave postingan ini untuk referensi presentasi & tender proyek Anda! Katalog lengkap 2026 ada di link bio (pilarkomposit.com/links.html).\n\n#WhyGFRP #GFRPRebar #GRPJackingPipe #MaterialKomposit #TeknikSipil #KonstruksiModern #PILARK",
+      caption: "Kenapa semakin banyak kontraktor, konsultan & pemilik proyek beralih dari baja dan beton konvensional ke GFRP? ⚡🏗️\n\nSave postingan ini untuk referensi presentasi & tender proyek Anda! Katalog lengkap 2026 ada di link bio (pilarkomposit.com/links.html).\n\n#WhyGFRP #GFRPRebar #GRPJackingPipe #MaterialKomposit #TeknikSipil #KonstruksiModern #PILARK",
     },
     deck3: {
       title: "Carousel 3 — Cara Kerja IPAL Komunal O-MAX Gedung Bertingkat",
-      sub: "6 Slide PNG (1080×1350) · Edukasi 4 Kompartemen Biofilter R1–R4 dengan ilustrasi 3D cutaway",
+      sub: "6 Slide PNG (1080×1350) · Edukasi 4 Kompartemen Biofilter R1–R4 dengan tangki biru solid asli PILARK",
       dir: "assets/social/carousels/deck-03-ipal-omax",
       caption: "Pernah penasaran bagaimana air limbah dari ratusan toilet & wastafel di hotel, rumah sakit, dan gedung perkantoran diolah sebelum dibuang? 🏢💧\n\nGeser untuk melihat 4 kompartemen terintegrasi O-MAX FRP IPAL Komunal dari PILARK Composites:\n🔹 R1 — Pengendapan Awal\n🔹 R2 — Anaerobic Biofilter\n🔹 R3 — Aerobic Biofilter (Aerasi & Nitrifikasi)\n🔹 R4 — Pengendapan Akhir, Anoksik & Resirkulasi\n\nButuh desain kapasitas IPAL untuk proyek gedung Anda? Hubungi support@pilarkomposit.com atau klik link di bio!\n\n#IPALKomunal #OMAX #PengolahanAirLimbah #TeknikLingkungan #MEP #ArsitekturIndonesia #PILARK",
     },
     deck4: {
-      title: "Carousel 4 (Produk Baru) — FRP Sheet Pile vs Turap Baja",
+      title: "Carousel 4 — O-LINE FRP Sheet Pile vs Turap Baja",
       sub: "6 Slide PNG (1080×1350) · Solusi dinding penahan pantai, sungai & rawa anti korosi air laut",
       dir: "assets/social/carousels/deck-04-sheet-piling",
-      caption: "Turap baja di area pantai, muara sungai, dan dermaga sering keropos karena zona splash air laut? 🌊🚧\n\nGeser untuk melihat perbandingan head-to-head Steel Sheet Pile vs FRP Sheet Pile PILARK:\n✅ 100% tahan korosi air laut, tanah asam & sinar UV\n✅ Ringan & mudah dimobilisasi ke area sempit/rawa\n✅ Profil interlocking pultrusion presisi & minim perawatan\n\nKetik \"SHEET PILE\" di komentar atau klik link bio (pilarkomposit.com/links.html) untuk spesifikasi teknisnya!\n\n#FRPSheetPile #SheetPile #InfrastrukturPantai #NormalisasiSungai #TeknikSipil #PILARKComposites",
+      caption: "Turap baja di area pantai, muara sungai, dan dermaga sering keropos karena zona splash air laut? 🌊🚧\n\nGeser untuk melihat keunggulan O-LINE FRP Sheet Pile PILARK:\n✅ Tahan korosi air laut & menggunakan material yang aman terhadap sinar UV\n✅ Ringan & mudah dimobilisasi ke area sempit/rawa\n✅ Profil interlocking pultrusion presisi & minim perawatan\n\nKetik \"SHEET PILE\" di komentar atau klik link bio (pilarkomposit.com/links.html) untuk spesifikasi teknisnya!\n\n#FRPSheetPile #SheetPile #InfrastrukturPantai #NormalisasiSungai #TeknikSipil #PILARKComposites",
+    },
+    deck5: {
+      title: "Carousel 5 (Hero Model) — O-LINE GRP Jacking Pipe (ISO 25780)",
+      sub: "6 Slide PNG (1080×1350 · Konsep A) · Pipa komposit filament winding tanpa bongkar jalan",
+      dir: "assets/social/carousels/deck-05-grp-jacking-pipe",
+      caption: "Pasang saluran pipa raksasa di bawah jalan raya, rel kereta & sungai TANPA bongkar jalan! 🚧✨\n\nGeser untuk mengenal Hero Model infrastruktur kami — O-LINE GRP Jacking Pipe dari PILARK Composites (ISO 25780 / SNI 6378):\n🔹 3 Konfigurasi Material: GRP, GRP + HDPE Liner, dan GRP + PVC Liner\n🔹 Sambungan kedap air: O-Ring EPDM ganda & Coupling SS304/SS316/SS316Ti/GRP\n🔹 Dinding dalam super halus (Hazen-Williams C = 150 / Manning n = 0.009)\n🔹 Kuat tekan aksial 90 N/mm² (Safety Factor 3.5) · ID 300–1.500 mm · SN 32.000–200.000\n\n📘 Unduh Brosur & Datasheet GRP Jacking Pipe 2026 di link bio (pilarkomposit.com/links.html) atau email support@pilarkomposit.com!\n\n#GRPJackingPipe #Microtunneling #Trenchless #OLINE #ISO25780 #SNI6378 #InfrastrukturIndonesia #PILARKComposites",
     },
   };
 
@@ -1521,6 +1536,7 @@
     { label: "04 · Edukasi 3D", path: "assets/social/stories/story-04-edukasi3d.png" },
     { label: "05 · Proyek", path: "assets/social/stories/story-05-proyek.png" },
     { label: "06 · Katalog", path: "assets/social/stories/story-06-katalog.png" },
+    { label: "07 · Hero Jacking Pipe", path: "assets/social/stories/story-07-jacking-pipe.png" },
   ];
 
   let activeCarouselKey = "deck1";
@@ -1693,7 +1709,7 @@
     if (gridHost) {
       gridHost.innerHTML = [1, 2, 3, 4, 5, 6]
         .map((n) => {
-          const p = `${deck.dir}/slide-0${n}.png?v=20261217-uniform10`;
+          const p = `${deck.dir}/slide-0${n}.png?v=20261217-jacking11`;
           return `<article class="vo-slide-card">
             <a href="${esc(p)}" target="_blank" rel="noopener"><img src="${esc(p)}" alt="Slide ${n}" loading="lazy"></a>
             <span>Slide ${n} / 6</span>
@@ -1829,6 +1845,7 @@
                   <select id="voTtVideoSelect" style="width:100%;margin-top:4px;padding:7px 9px;border:1px solid #cbd5e1;border-radius:8px;font-size:.78rem">
                     <option value="https://pilarkomposit.com/assets/social/videos/video-01-frp-sheet-pile.mp4" data-caption="O-LINE FRP Sheet Pile PILARK Composites — Anti-Karat, Ringan & Material Aman Anti-UV untuk Tanggul Laut & Infrastruktur Indonesia! #PILARKComposites #FRPSheetPile #InfrastrukturIndonesia #TeknikSipil">O-LINE FRP Sheet Pile (3D HDR · 61s)</option>
                     <option value="https://pilarkomposit.com/assets/social/videos/video-02-frp-cable-tray.mp4" data-caption="O-LINE FRP Cable Ladder PILARK Composites — Tidak Menghantarkan Listrik (Aman Listrik) & Anti-Karat untuk Gardu Induk dan Industri! #PILARKComposites #FRPCableLadder #MEPIndonesia #ListrikIndustri">O-LINE FRP Cable Ladder (3D HDR · 64s)</option>
+                    <option value="https://pilarkomposit.com/assets/social/videos/video-03-grp-jacking-pipe.mp4" data-caption="O-LINE GRP Jacking Pipe PILARK Composites (ISO 25780 / SNI 6378) — Pasang Pipa Bawah Tanah Tanpa Bongkar Jalan! Kuat Tekan 90 N/mm², ID 300–1.500 mm, SN 32.000–200.000! #PILARKComposites #GRPJackingPipe #Microtunneling #InfrastrukturIndonesia">O-LINE GRP Jacking Pipe (3D HDR · 68s ★ Hero)</option>
                   </select>
                 </label>
                 <label style="font-size:.74rem;font-weight:700;color:#334155">Mode Posting (Scope)
@@ -2112,7 +2129,7 @@
           ? new Date(p.scheduled_at).toLocaleString("id-ID", { timeZone: "Asia/Jakarta", day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" }) + " WIB"
           : "—";
         mergedStories.push({
-          path: mediaUrl ? `${mediaUrl}${mediaUrl.includes("?") ? "&" : "?"}v=20261217-uniform10` : "",
+          path: mediaUrl ? `${mediaUrl}${mediaUrl.includes("?") ? "&" : "?"}v=20261217-jacking11` : "",
           label: `${p.post_code || "STR"} · ${p.title || "IG Story"}`,
           sub: `${schedWib} · ${p.status || "scheduled"}`,
           status: p.status || "scheduled",
@@ -2123,7 +2140,7 @@
       SOCIAL_STORIES.forEach((s) => {
         if (!seenSt.has(s.path)) {
           mergedStories.push({
-            path: `${s.path}?v=20261217-uniform10`,
+            path: `${s.path}?v=20261217-jacking11`,
             label: s.label,
             sub: "Editorial 9:16 Ready",
             status: "ready",
