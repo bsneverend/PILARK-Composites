@@ -1,0 +1,922 @@
+/* ============================================================================
+   PILARK AI Digital Office — Full-Screen Spatial Glassmorphic HUD (/office/)
+   All floating panels start translucent glass and morph smoothly to solid
+   as the cursor approaches (proximity field) or when clicked/tapped.
+   ============================================================================ */
+
+:root {
+  --office-cyan: #08a6e8;
+  --office-cyan-glow: rgba(8, 166, 232, 0.42);
+  --office-navy: #07131d;
+  --office-ease: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+html,
+body.office-spatial-body {
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: #07131d;
+  font-family: "Inter", system-ui, -apple-system, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+/* 100vw x 100dvh Permanent Full-Screen 3D Corporate Office Stage */
+.office-world-stage {
+  position: fixed;
+  inset: 0;
+  width: 100vw;
+  height: 100dvh;
+  z-index: 1;
+  background: radial-gradient(circle at 50% 25%, #163042 0%, #07131d 82%);
+  overflow: hidden;
+}
+
+.office-world-stage .vo3d-canvas-host,
+.office-world-stage .vo3d-hud-layer {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+/* Enhance floating 3D employee nameplates slightly on full-screen stage */
+.office-world-stage .vo3d-hud-badge {
+  background: rgba(8, 20, 30, 0.62);
+  backdrop-filter: blur(10px);
+  -webkit-backdrop-filter: blur(10px);
+  border: 1px solid rgba(125, 211, 252, 0.28);
+  transition: transform 0.18s var(--office-ease), background 0.18s ease, border-color 0.18s ease;
+}
+.office-world-stage .vo3d-hud-badge:hover {
+  background: rgba(8, 22, 34, 0.96);
+  border-color: rgba(56, 189, 248, 0.72);
+}
+
+/* ============================================================================
+   SPATIAL PROXIMITY + CLICK-TO-SOLID GLASS ENGINE
+   --prox (0 -> 1) is continuously driven by cursor distance in office.js
+   ============================================================================ */
+[data-glass-panel] {
+  --prox: 0;
+  transition:
+    opacity 0.26s var(--office-ease),
+    background-color 0.26s var(--office-ease),
+    border-color 0.26s var(--office-ease),
+    box-shadow 0.28s var(--office-ease),
+    transform 0.26s var(--office-ease),
+    backdrop-filter 0.26s var(--office-ease);
+  will-change: opacity, background-color, box-shadow;
+}
+
+/* Dark Glass Panels (Topbar, Dock, Camera Bar, Inspector) */
+[data-glass-panel][data-glass-theme="dark"] {
+  opacity: calc(0.42 + var(--prox, 0) * 0.58);
+  background: rgba(8, 21, 32, calc(0.38 + var(--prox, 0) * 0.56));
+  backdrop-filter: blur(14px) saturate(155%);
+  -webkit-backdrop-filter: blur(14px) saturate(155%);
+  border: 1px solid rgba(148, 218, 248, calc(0.16 + var(--prox, 0) * 0.34));
+  box-shadow: 0 12px 36px rgba(2, 10, 18, calc(0.18 + var(--prox, 0) * 0.34));
+  color: #f1f8fc;
+}
+
+[data-glass-panel][data-glass-theme="dark"]:hover,
+[data-glass-panel][data-glass-theme="dark"]:focus-within,
+[data-glass-panel][data-glass-theme="dark"].is-hovered,
+[data-glass-panel][data-glass-theme="dark"].is-solid {
+  opacity: 1 !important;
+  background: rgba(7, 19, 29, 0.96) !important;
+  border-color: rgba(56, 189, 248, 0.52) !important;
+  box-shadow: 0 20px 54px rgba(2, 10, 18, 0.58), 0 0 0 1px rgba(8, 166, 232, 0.16) !important;
+  backdrop-filter: blur(22px) saturate(180%);
+  -webkit-backdrop-filter: blur(22px) saturate(180%);
+}
+
+/* Light Glass Panels (Floating Workspace Drawer & Modals) */
+[data-glass-panel][data-glass-theme="light"] {
+  opacity: calc(0.48 + var(--prox, 0) * 0.52);
+  background: rgba(246, 251, 254, calc(0.42 + var(--prox, 0) * 0.56));
+  backdrop-filter: blur(16px) saturate(165%);
+  -webkit-backdrop-filter: blur(16px) saturate(165%);
+  border: 1px solid rgba(255, 255, 255, calc(0.42 + var(--prox, 0) * 0.52));
+  box-shadow: 0 22px 64px rgba(5, 16, 26, calc(0.18 + var(--prox, 0) * 0.24));
+}
+
+[data-glass-panel][data-glass-theme="light"]:hover,
+[data-glass-panel][data-glass-theme="light"]:focus-within,
+[data-glass-panel][data-glass-theme="light"].is-hovered,
+[data-glass-panel][data-glass-theme="light"].is-solid {
+  opacity: 1 !important;
+  background: rgba(252, 254, 255, 0.985) !important;
+  border-color: rgba(125, 211, 252, 0.72) !important;
+  box-shadow: 0 28px 80px rgba(4, 15, 24, 0.42), 0 0 0 1px rgba(8, 166, 232, 0.22) !important;
+}
+
+/* Keep child panels inside translucent sheet cleanly airy until sheet wakes solid */
+.office-workspace-sheet:not(.is-solid):not(:hover):not(:focus-within) .panel,
+.office-workspace-sheet:not(.is-solid):not(:hover):not(:focus-within) .vo-desk-card,
+.office-workspace-sheet:not(.is-solid):not(:hover):not(:focus-within) .vo-chat-card,
+.office-workspace-sheet:not(.is-solid):not(:hover):not(:focus-within) .vo-command-rail,
+.office-workspace-sheet:not(.is-solid):not(:hover):not(:focus-within) .vo-approval-card,
+.office-workspace-sheet:not(.is-solid):not(:hover):not(:focus-within) .vo-wb-board {
+  background: rgba(255, 255, 255, calc(0.56 + var(--prox, 0) * 0.44));
+}
+
+/* Zen / Cinema Mode (Whisper-thin HUD until approached or clicked) */
+body.office-zen [data-glass-panel]:not(.is-solid):not(:hover):not(:focus-within) {
+  opacity: calc(0.14 + var(--prox, 0) * 0.84) !important;
+}
+
+/* HUD Root Container (Pointer-events pass through empty space to 3D Canvas!) */
+.office-hud-root {
+  position: fixed;
+  inset: 0;
+  z-index: 10;
+  pointer-events: none;
+}
+
+.office-hud-root[hidden] {
+  display: none !important;
+}
+
+.office-hud-root [data-glass-panel],
+.office-hud-root .crm-modal,
+.office-hud-root .office-floating-toast {
+  pointer-events: auto;
+}
+
+/* ============================================================================
+   TOP FLOATING EXECUTIVE COMMAND BAR
+   ============================================================================ */
+.office-topbar {
+  position: fixed;
+  top: max(12px, env(safe-area-inset-top));
+  left: 14px;
+  right: 14px;
+  z-index: 30;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 9px 14px;
+  border-radius: 18px;
+}
+
+.office-brand-cluster {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+  flex-shrink: 0;
+}
+
+.office-brand-logo {
+  display: inline-flex;
+  align-items: center;
+  text-decoration: none;
+  flex-shrink: 0;
+}
+
+.office-brand-logo img {
+  height: 24px;
+  width: auto;
+  display: block;
+}
+
+.office-live-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 5px 10px;
+  border-radius: 999px;
+  background: rgba(8, 166, 232, 0.14);
+  border: 1px solid rgba(56, 189, 248, 0.34);
+  font-size: 0.72rem;
+  font-weight: 800;
+  letter-spacing: 0.05em;
+  color: #bfe9fc;
+  white-space: nowrap;
+}
+
+.office-live-chip b {
+  color: #ffffff;
+  font-family: "Space Grotesk", monospace;
+  font-weight: 700;
+}
+
+/* Compact KPI Strip */
+.office-kpi-strip {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.office-kpi-strip::-webkit-scrollbar {
+  display: none;
+}
+
+.office-kpi-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 6px 11px;
+  border-radius: 12px;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  background: rgba(255, 255, 255, 0.06);
+  color: #d6eef9;
+  cursor: pointer;
+  white-space: nowrap;
+  font: inherit;
+  transition: background 0.16s ease, border-color 0.16s ease, transform 0.16s ease;
+}
+
+.office-kpi-pill:hover {
+  background: rgba(8, 166, 232, 0.22);
+  border-color: rgba(56, 189, 248, 0.55);
+  transform: translateY(-1px);
+}
+
+.office-kpi-pill span {
+  font-size: 0.68rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: #93bed1;
+}
+
+.office-kpi-pill b {
+  font-family: "Space Grotesk", sans-serif;
+  font-size: 0.88rem;
+  font-weight: 800;
+  color: #ffffff;
+}
+
+.office-kpi-pill.alert-kpi {
+  border-color: rgba(245, 158, 11, 0.65);
+  background: rgba(245, 158, 11, 0.2);
+}
+.office-kpi-pill.alert-kpi b {
+  color: #fde68a;
+}
+
+.office-sk-sm {
+  width: 34px !important;
+  height: 0.9rem !important;
+  border-radius: 6px !important;
+  background: linear-gradient(90deg, rgba(255, 255, 255, 0.12) 25%, rgba(255, 255, 255, 0.28) 50%, rgba(255, 255, 255, 0.12) 75%) !important;
+  background-size: 220% 100% !important;
+}
+.office-sk-xs {
+  width: 20px !important;
+  height: 0.9rem !important;
+  border-radius: 6px !important;
+  background: linear-gradient(90deg, rgba(255, 255, 255, 0.12) 25%, rgba(255, 255, 255, 0.28) 50%, rgba(255, 255, 255, 0.12) 75%) !important;
+  background-size: 220% 100% !important;
+}
+
+/* Topbar Quick Actions */
+.office-top-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.office-action-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  height: 36px;
+  padding: 0 11px;
+  border-radius: 11px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.08);
+  color: #e6f4fb;
+  font-size: 0.76rem;
+  font-weight: 800;
+  text-decoration: none;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: all 0.15s ease;
+}
+
+.office-action-btn:hover {
+  background: rgba(255, 255, 255, 0.18);
+  border-color: rgba(125, 211, 252, 0.5);
+  color: #ffffff;
+}
+
+.office-action-btn.primary {
+  border: 0;
+  background: linear-gradient(135deg, #08a6e8, #0369a1);
+  color: #fff;
+  box-shadow: 0 6px 18px rgba(8, 166, 232, 0.34);
+}
+.office-action-btn.primary:hover {
+  filter: brightness(1.1);
+}
+
+.office-action-btn.icon-only {
+  width: 36px;
+  padding: 0;
+  font-size: 0.92rem;
+}
+
+.office-action-btn.active {
+  background: rgba(8, 166, 232, 0.32);
+  border-color: #38bdf8;
+  color: #fff;
+}
+
+.office-action-btn.danger:hover {
+  background: rgba(220, 38, 38, 0.35);
+  border-color: rgba(248, 113, 113, 0.55);
+}
+
+/* ============================================================================
+   FLOATING VERTICAL LEFT SPATIAL DOCK (Desktop) / TOP BAR (Mobile)
+   ============================================================================ */
+.office-nav-dock {
+  position: fixed;
+  left: 14px;
+  top: 50%;
+  transform: translateY(-50%);
+  z-index: 25;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px;
+  border-radius: 20px;
+}
+
+.office-dock-btn {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  width: 68px;
+  padding: 9px 6px;
+  border-radius: 14px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: #b7d7e6;
+  cursor: pointer;
+  font: inherit;
+  transition: all 0.16s var(--office-ease);
+}
+
+.office-dock-btn:hover {
+  background: rgba(255, 255, 255, 0.12);
+  color: #ffffff;
+}
+
+.office-dock-btn.active {
+  background: linear-gradient(145deg, rgba(8, 166, 232, 0.32), rgba(37, 99, 235, 0.28));
+  border-color: rgba(56, 189, 248, 0.65);
+  color: #ffffff;
+  box-shadow: 0 6px 18px rgba(8, 166, 232, 0.25);
+}
+
+.office-dock-ico {
+  font-size: 1.15rem;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.office-dock-lbl {
+  font-size: 0.64rem;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+  line-height: 1.1;
+  text-align: center;
+}
+
+.office-dock-badge {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  min-width: 17px;
+  height: 17px;
+  padding: 0 5px;
+  line-height: 17px;
+  font-size: 0.63rem;
+}
+
+/* ============================================================================
+   BOTTOM FLOATING 3D CAMERA ZONE DOCK & HINT
+   ============================================================================ */
+.office-cam-dock {
+  position: fixed;
+  left: 50%;
+  bottom: max(18px, env(safe-area-inset-bottom));
+  transform: translateX(-50%);
+  z-index: 22;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 6px 8px;
+  border-radius: 16px;
+  max-width: calc(100vw - 28px);
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.office-cam-dock::-webkit-scrollbar {
+  display: none;
+}
+
+.office-cam-sep {
+  width: 1px;
+  height: 20px;
+  background: rgba(255, 255, 255, 0.16);
+  margin: 0 2px;
+  flex-shrink: 0;
+}
+
+.office-stage-hint {
+  position: fixed;
+  right: 16px;
+  bottom: max(22px, env(safe-area-inset-bottom));
+  z-index: 20;
+  padding: 7px 12px;
+  border-radius: 999px;
+  font-size: 0.69rem;
+  font-weight: 700;
+  color: #cde8f5;
+  white-space: nowrap;
+}
+
+/* Floating 3D Inspector positioning in full-screen mode */
+.office-spatial-inspector {
+  position: fixed !important;
+  left: 102px !important;
+  bottom: max(84px, calc(74px + env(safe-area-inset-bottom))) !important;
+  z-index: 26 !important;
+  width: 340px !important;
+  max-width: calc(100vw - 28px) !important;
+}
+
+/* Floating Status Toast */
+.office-floating-toast {
+  position: fixed;
+  top: 72px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 35;
+  max-width: min(560px, calc(100vw - 32px));
+  padding: 8px 16px;
+  border-radius: 999px;
+  background: rgba(7, 20, 30, 0.9);
+  border: 1px solid rgba(56, 189, 248, 0.45);
+  color: #e0f4ff;
+  font-size: 0.78rem;
+  font-weight: 800;
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  box-shadow: 0 12px 30px rgba(0, 0, 0, 0.35);
+  text-align: center;
+}
+.office-floating-toast:empty {
+  display: none;
+}
+.office-floating-toast.success {
+  border-color: rgba(16, 185, 129, 0.65);
+  color: #a7f3d0;
+}
+.office-floating-toast.error {
+  border-color: rgba(248, 113, 113, 0.7);
+  color: #fecaca;
+}
+
+.office-setup-float {
+  position: fixed;
+  top: 76px;
+  right: 16px;
+  z-index: 28;
+  max-width: 420px;
+}
+
+/* ============================================================================
+   FLOATING INTERACTIVE WORKSPACE SHEET (Translucent Glass -> Solid!)
+   ============================================================================ */
+.office-workspace-sheet {
+  position: fixed;
+  top: 72px;
+  right: 16px;
+  bottom: max(76px, calc(66px + env(safe-area-inset-bottom)));
+  width: min(860px, calc(100vw - 118px));
+  z-index: 28;
+  border-radius: 24px;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  animation: officeSheetIn 0.28s var(--office-ease);
+}
+
+.office-workspace-sheet.is-wide {
+  width: min(1240px, calc(100vw - 114px));
+}
+
+.office-workspace-sheet[hidden] {
+  display: none !important;
+}
+
+@keyframes officeSheetIn {
+  from {
+    opacity: 0;
+    transform: translateX(22px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0) scale(1);
+  }
+}
+
+.office-sheet-header {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px 18px;
+  border-bottom: 1px solid rgba(15, 36, 48, 0.08);
+  background: rgba(255, 255, 255, 0.55);
+}
+
+.office-sheet-title-wrap {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.office-sheet-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: linear-gradient(135deg, #08a6e8, #2563eb);
+  box-shadow: 0 0 0 4px rgba(8, 166, 232, 0.18);
+  flex-shrink: 0;
+}
+
+.office-sheet-title-wrap h2 {
+  margin: 0;
+  font-family: "Space Grotesk", Inter, sans-serif;
+  font-size: 1.04rem;
+  font-weight: 800;
+  color: #071017;
+  line-height: 1.2;
+}
+
+.office-sheet-title-wrap small {
+  display: block;
+  font-size: 0.71rem;
+  color: #546e7a;
+  font-weight: 600;
+  margin-top: 2px;
+}
+
+.office-sheet-controls {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.office-sheet-btn {
+  border: 1px solid #cfe0ea;
+  background: rgba(255, 255, 255, 0.85);
+  color: #0f2430;
+  border-radius: 10px;
+  padding: 6px 11px;
+  font-size: 0.74rem;
+  font-weight: 800;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: all 0.15s ease;
+}
+
+.office-sheet-btn:hover {
+  border-color: #08a6e8;
+  color: #0369a1;
+  background: #f0f9ff;
+}
+
+.office-sheet-btn.active {
+  background: #07131d;
+  color: #fff;
+  border-color: #07131d;
+}
+
+.office-sheet-btn.close {
+  background: #07131d;
+  color: #fff;
+  border-color: #07131d;
+}
+.office-sheet-btn.close:hover {
+  background: #047bc2;
+  border-color: #047bc2;
+  color: #fff;
+}
+
+.office-sheet-scroll {
+  flex: 1 1 auto;
+  overflow-y: auto;
+  overflow-x: hidden;
+  padding: 16px 18px 24px;
+  -webkit-overflow-scrolling: touch;
+}
+
+/* Adapt grid columns smoothly inside the floating sheet */
+.office-workspace-sheet:not(.is-wide) .vo-floor-grid {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.office-workspace-sheet:not(.is-wide) .vo-floor-bottom {
+  grid-template-columns: minmax(0, 1fr);
+}
+.office-workspace-sheet:not(.is-wide) .vo-schedule-grid {
+  grid-template-columns: minmax(0, 1fr);
+}
+.office-workspace-sheet:not(.is-wide) .vo-social-header-grid,
+.office-workspace-sheet:not(.is-wide) .vo-social-videos-grid {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.office-workspace-sheet:not(.is-wide) .vo-command-layout {
+  grid-template-columns: 220px minmax(0, 1fr);
+  min-height: 500px;
+}
+
+/* ============================================================================
+   FLOATING GLASS LOGIN OVERLAY (Over Live 3D Background)
+   ============================================================================ */
+.office-login-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: grid;
+  place-items: center;
+  padding: 20px;
+  background: radial-gradient(circle at 50% 40%, rgba(7, 19, 29, 0.25), rgba(4, 12, 20, 0.62));
+}
+
+.office-login-overlay[hidden] {
+  display: none !important;
+}
+
+.office-login-card {
+  width: min(420px, 94vw);
+  padding: 28px 26px 24px;
+  border-radius: 26px;
+  background: rgba(255, 255, 255, 0.72);
+  backdrop-filter: blur(22px) saturate(170%);
+  -webkit-backdrop-filter: blur(22px) saturate(170%);
+  border: 1px solid rgba(255, 255, 255, 0.72);
+  box-shadow: 0 30px 90px rgba(2, 12, 22, 0.5);
+  display: grid;
+  gap: 12px;
+}
+
+.office-login-card:hover,
+.office-login-card:focus-within,
+.office-login-card.is-solid {
+  background: rgba(255, 255, 255, 0.97) !important;
+  opacity: 1 !important;
+}
+
+.office-login-logo {
+  display: inline-flex;
+  align-items: center;
+  padding: 8px 12px;
+  border-radius: 12px;
+  background: #07131d;
+  width: fit-content;
+}
+.office-login-logo img {
+  height: 22px;
+  display: block;
+}
+
+.office-eyebrow {
+  font-size: 0.7rem;
+  font-weight: 900;
+  letter-spacing: 0.14em;
+  color: #047bc2;
+}
+
+.office-login-card h1 {
+  margin: 0;
+  font-family: "Space Grotesk", Inter, sans-serif;
+  font-size: 1.55rem;
+  color: #071017;
+}
+
+.office-login-card p {
+  margin: 0;
+  font-size: 0.84rem;
+  line-height: 1.5;
+  color: #4b6472;
+}
+
+.office-login-card form {
+  display: grid;
+  gap: 11px;
+  margin-top: 4px;
+}
+
+.office-login-card label {
+  display: grid;
+  gap: 5px;
+  font-size: 0.76rem;
+  font-weight: 800;
+  color: #1f3744;
+}
+
+.office-login-card input {
+  width: 100%;
+  border: 1px solid #c9dfe9;
+  border-radius: 12px;
+  padding: 11px 13px;
+  font: inherit;
+  font-size: 0.92rem;
+  background: #fff;
+  color: #071017;
+  box-sizing: border-box;
+}
+.office-login-card input:focus {
+  outline: none;
+  border-color: #08a6e8;
+  box-shadow: 0 0 0 3px rgba(8, 166, 232, 0.16);
+}
+
+.office-login-status {
+  font-size: 0.8rem;
+  font-weight: 700;
+  color: #b91c1c;
+  min-height: 1.1em;
+}
+
+.office-login-foot {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  padding-top: 8px;
+  border-top: 1px solid #e1edf3;
+  font-size: 0.78rem;
+  font-weight: 700;
+}
+.office-login-foot a {
+  color: #0369a1;
+  text-decoration: none;
+}
+
+/* ============================================================================
+   RESPONSIVE TABLET & IPHONE LAYOUT
+   ============================================================================ */
+@media (max-width: 1220px) {
+  .office-stage-hint {
+    display: none;
+  }
+  .office-action-btn span {
+    display: none;
+  }
+}
+
+@media (max-width: 860px) {
+  .office-topbar {
+    top: max(8px, env(safe-area-inset-top));
+    left: 8px;
+    right: 8px;
+    padding: 7px 10px;
+    border-radius: 14px;
+    gap: 8px;
+    flex-wrap: wrap;
+  }
+  .office-brand-logo img {
+    height: 19px;
+  }
+  .office-live-chip {
+    padding: 4px 8px;
+    font-size: 0.65rem;
+  }
+  .office-live-chip span:nth-child(2) {
+    display: none;
+  }
+  .office-kpi-strip {
+    order: 3;
+    width: 100%;
+    padding-top: 4px;
+    border-top: 1px solid rgba(255, 255, 255, 0.08);
+  }
+  .office-kpi-pill {
+    padding: 4px 9px;
+    border-radius: 10px;
+  }
+  .office-top-actions {
+    margin-left: auto;
+    gap: 4px;
+  }
+  .office-action-btn {
+    height: 32px;
+    padding: 0 8px;
+    font-size: 0.72rem;
+    border-radius: 9px;
+  }
+  .office-action-btn.icon-only {
+    width: 32px;
+  }
+  #officeFullscreenBtn {
+    display: none;
+  }
+
+  /* Horizontal floating dock below topbar on mobile */
+  .office-nav-dock {
+    top: calc(max(8px, env(safe-area-inset-top)) + 90px);
+    left: 8px;
+    right: 8px;
+    transform: none;
+    flex-direction: row;
+    overflow-x: auto;
+    scrollbar-width: none;
+    padding: 5px;
+    border-radius: 14px;
+    gap: 4px;
+  }
+  .office-nav-dock::-webkit-scrollbar {
+    display: none;
+  }
+  .office-dock-btn {
+    flex-direction: row;
+    width: auto;
+    padding: 7px 11px;
+    gap: 6px;
+    white-space: nowrap;
+    flex-shrink: 0;
+  }
+  .office-dock-ico {
+    font-size: 0.95rem;
+  }
+  .office-dock-lbl {
+    font-size: 0.73rem;
+  }
+  .office-dock-badge {
+    position: static;
+    margin-left: 2px;
+  }
+
+  .office-cam-dock {
+    bottom: max(10px, env(safe-area-inset-bottom));
+    max-width: calc(100vw - 16px);
+    padding: 5px 6px;
+    border-radius: 13px;
+  }
+  .office-cam-dock .vo3d-btn {
+    padding: 6px 9px;
+    font-size: 0.69rem;
+  }
+
+  .office-spatial-inspector {
+    left: 10px !important;
+    right: 10px !important;
+    width: auto !important;
+    bottom: max(62px, calc(56px + env(safe-area-inset-bottom))) !important;
+  }
+
+  .office-workspace-sheet,
+  .office-workspace-sheet.is-wide {
+    top: calc(max(8px, env(safe-area-inset-top)) + 144px);
+    left: 8px;
+    right: 8px;
+    bottom: max(60px, calc(54px + env(safe-area-inset-bottom)));
+    width: auto;
+    border-radius: 20px;
+  }
+  .office-sheet-header {
+    padding: 11px 13px;
+  }
+  .office-sheet-title-wrap small {
+    display: none;
+  }
+  .office-sheet-scroll {
+    padding: 12px 12px 18px;
+  }
+  #officeWideSheetBtn {
+    display: none;
+  }
+  .office-workspace-sheet .vo-floor-grid,
+  .office-workspace-sheet .vo-social-header-grid,
+  .office-workspace-sheet .vo-social-videos-grid,
+  .office-workspace-sheet .vo-command-layout {
+    grid-template-columns: 1fr !important;
+  }
+  .office-login-card input {
+    font-size: 16px;
+  }
+}

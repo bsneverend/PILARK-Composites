@@ -1,0 +1,562 @@
+<!doctype html>
+<html lang="id">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,viewport-fit=cover">
+  <title>PILARK AI Digital Office — Full-Screen 3D Command HQ</title>
+  <base href="/">
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg?v=20261217">
+  <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32x32.png?v=20261217">
+  <link rel="icon" href="/favicon.ico?v=20261217" sizes="any">
+  <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png?v=20261217">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="admin.css?v=20261216-iphone-v3">
+  <link rel="stylesheet" href="accounting.css?v=20261008-quotation-v1">
+  <link rel="stylesheet" href="virtual-office.css?v=20261217-kpi-shimmer-v11">
+  <link rel="stylesheet" href="office/office.css?v=20261217-spatial-v1">
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+  <script src="supabase-config.js"></script>
+  <script src="cms.js"></script>
+</head>
+<body class="office-spatial-body">
+
+  <!-- PERMANENT FULL-SCREEN 100vw x 100dvh 3D CORPORATE OFFICE CANVAS -->
+  <div id="officeWorldStage" class="office-world-stage" aria-label="PILARK 3D Virtual Office Interactive Stage">
+    <div id="vo3dCanvasHost" class="vo3d-canvas-host"></div>
+    <div id="vo3dHudLayer" class="vo3d-hud-layer"></div>
+  </div>
+
+  <!-- FLOATING GLASS AUTH GATE (Shown only when user has no active Supabase session) -->
+  <div id="officeLoginOverlay" class="office-login-overlay" hidden>
+    <div class="office-login-card" data-glass-panel data-glass-solid-focus="true">
+      <a class="office-login-logo" href="index.html">
+        <img src="assets/pilark-logo-footer.svg" alt="PILARK Composites">
+      </a>
+      <span class="office-eyebrow">24/7 AI DIGITAL OFFICE</span>
+      <h1>PILARK Spatial HQ</h1>
+      <p>Masuk dengan akun authorized PILARK Admin untuk mengendalikan seluruh 8 karyawan AI secara real-time.</p>
+      <form id="officeLoginForm" novalidate>
+        <label>Email
+          <input id="officeEmail" type="email" placeholder="admin@pilarkomposit.com" required autocomplete="email">
+        </label>
+        <label>Password
+          <input id="officePassword" type="password" placeholder="Masukkan password" required autocomplete="current-password">
+        </label>
+        <button id="officeLoginBtn" type="submit" class="vo-btn-glow" style="width:100%;min-height:44px">Masuk ke Digital Office →</button>
+        <div id="officeLoginStatus" class="office-login-status" role="status" aria-live="polite"></div>
+      </form>
+      <div class="office-login-foot">
+        <a href="admin.html">Buka Full CMS ↗</a>
+        <a href="index.html">← Website PILARK</a>
+      </div>
+    </div>
+  </div>
+
+  <!-- FULL-SCREEN SPATIAL HUD & INTERACTIVE GLASS WORKSPACE -->
+  <div id="officeApp" class="office-hud-root" hidden>
+
+    <!-- TOP FLOATING EXECUTIVE COMMAND BAR (Translucent -> Solid on proximity/hover/click) -->
+    <header class="office-topbar" data-glass-panel data-glass-theme="dark">
+      <div class="office-brand-cluster">
+        <a class="office-brand-logo" href="office/" title="PILARK AI Digital Office">
+          <img src="assets/pilark-logo-footer.svg" alt="PILARK Composites">
+        </a>
+        <div class="office-live-chip">
+          <span class="vo-live-dot"></span>
+          <span>24/7 LIVE</span>
+          <b id="voJakartaClock">--:--:-- WIB</b>
+        </div>
+      </div>
+
+      <!-- COMPACT LIVE KPI PILLS (Click any KPI to jump straight to its workspace panel) -->
+      <div class="office-kpi-strip" role="group" aria-label="Live Virtual Office KPIs">
+        <button type="button" class="office-kpi-pill" data-office-open="floor" title="Lihat 8 Karyawan AI & Work Board">
+          <span>Agents</span>
+          <b id="voKpiAgents"><span class="vo-kpi-skeleton office-sk-sm"></span></b>
+        </button>
+        <button type="button" class="office-kpi-pill" id="voKpiApprovalsCard" data-office-open="approvals" title="Buka Approval Queue">
+          <span>Approvals</span>
+          <b id="voKpiApprovals"><span class="vo-kpi-skeleton office-sk-xs"></span></b>
+        </button>
+        <button type="button" class="office-kpi-pill" data-office-open="floor" title="Tugas 24 Jam Terakhir">
+          <span>Tasks 24h</span>
+          <b id="voKpiTasks"><span class="vo-kpi-skeleton office-sk-sm"></span></b>
+        </button>
+        <button type="button" class="office-kpi-pill" data-office-open="command" title="Open Customer Chats">
+          <span>Chats</span>
+          <b id="voKpiChats"><span class="vo-kpi-skeleton office-sk-xs"></span></b>
+        </button>
+      </div>
+
+      <!-- QUICK EXECUTIVE CONTROLS -->
+      <div class="office-top-actions">
+        <button id="voRunBriefingBtn" class="office-action-btn primary" type="button" title="Jalankan Executive Briefing ARIA">⚡ <span>Briefing</span></button>
+        <button id="voRunCsSweepBtn" class="office-action-btn" type="button" title="Sweep Live Chat & WhatsApp 24/7">💬 <span>CS Sweep</span></button>
+        <button id="voRefreshBtn" class="office-action-btn icon-only" type="button" title="Refresh Data Live">↻</button>
+        <button id="vo3dLightToggle" class="office-action-btn" type="button" title="Ganti Shift Siang / Malam">☾ Shift</button>
+        <button id="officeZenBtn" class="office-action-btn icon-only" type="button" title="Mode Zen (Minimalkan HUD)" aria-pressed="false">👁</button>
+        <button id="officeFullscreenBtn" class="office-action-btn icon-only" type="button" title="Toggle Fullscreen Browser">⛶</button>
+        <a class="office-action-btn" href="admin.html" title="Buka PILARK Full CMS & ERP">CMS ↗</a>
+        <button id="officeLogoutBtn" class="office-action-btn danger" type="button" title="Keluar">⎋</button>
+      </div>
+    </header>
+
+    <!-- FLOATING LIVE STATUS TOAST -->
+    <div id="voStatusToast" class="office-floating-toast" role="status" aria-live="polite"></div>
+
+    <!-- SETUP NOTICE (Hidden when Supabase backend is active) -->
+    <div id="voSetupNotice" class="vo-setup-notice office-setup-float" data-glass-panel hidden>
+      <div>
+        <b>Mode Pratinjau — Backend 24/7</b>
+        <span>Jalankan migrasi &amp; Edge Functions Virtual Office di Supabase.</span>
+      </div>
+    </div>
+
+    <!-- FLOATING NAVIGATION DOCK (Left-vertical on desktop, top-scrollable pill on mobile) -->
+    <nav class="office-nav-dock" data-glass-panel data-glass-theme="dark" aria-label="Workspace Modules">
+      <button type="button" class="office-dock-btn active" id="office3dOnlyBtn" data-office-mode="stage" title="Tampilan Penuh 3D Office">
+        <span class="office-dock-ico">🏢</span>
+        <span class="office-dock-lbl">3D Stage</span>
+      </button>
+      <button type="button" class="office-dock-btn vo-tab" data-vo-tab="floor" data-office-drawer="floor" title="Tim Karyawan AI & Work Board">
+        <span class="office-dock-ico">👥</span>
+        <span class="office-dock-lbl">AI Team</span>
+      </button>
+      <button type="button" class="office-dock-btn vo-tab" data-vo-tab="command" data-office-drawer="command" title="Command Center (Chat Langsung Agen AI)">
+        <span class="office-dock-ico">
+          <span class="vo-tab-icon-badge" aria-hidden="true"><svg viewBox="0 0 24 24" width="18" height="18" fill="none"><defs><linearGradient id="voCmdGradOffice" x1="2" y1="2" x2="22" y2="22" gradientUnits="userSpaceOnUse"><stop offset="0%" stop-color="#06b6d4"/><stop offset="55%" stop-color="#2563eb"/><stop offset="100%" stop-color="#4f46e5"/></linearGradient></defs><rect x="2" y="2" width="20" height="20" rx="6" fill="url(#voCmdGradOffice)"/><path d="M12 6.2L13.55 10.45L17.8 12L13.55 13.55L12 17.8L10.45 13.55L6.2 12L10.45 10.45L12 6.2Z" fill="#fff"/><circle cx="17.3" cy="6.8" r="1.4" fill="#fde047"/></svg></span>
+        </span>
+        <span class="office-dock-lbl">Command</span>
+      </button>
+      <button type="button" class="office-dock-btn vo-tab" data-vo-tab="social" data-office-drawer="social" title="Social Media Studio (MAYA)">
+        <span class="office-dock-ico">📣</span>
+        <span class="office-dock-lbl">Social</span>
+      </button>
+      <button type="button" class="office-dock-btn vo-tab" data-vo-tab="approvals" data-office-drawer="approvals" title="Hybrid Approval Queue">
+        <span class="office-dock-ico">🛡</span>
+        <span class="office-dock-lbl">Approvals</span>
+        <span id="voTabApprovalBadge" class="vo-tab-badge office-dock-badge" hidden>0</span>
+      </button>
+      <button type="button" class="office-dock-btn vo-tab" data-vo-tab="policies" data-office-drawer="policies" title="24/7 Automations & Policies">
+        <span class="office-dock-ico">⚙</span>
+        <span class="office-dock-lbl">Auto 24/7</span>
+      </button>
+      <button type="button" class="office-dock-btn vo-tab" data-vo-tab="briefings" data-office-drawer="briefings" title="Executive Briefings & Live Audit Log">
+        <span class="office-dock-ico">📊</span>
+        <span class="office-dock-lbl">Briefings</span>
+      </button>
+    </nav>
+
+    <!-- FLOATING 3D AGENT INSPECTOR (Opens when clicking any walking AI employee in 3D) -->
+    <div id="vo3dInspector" class="vo3d-inspector office-spatial-inspector" data-glass-panel data-glass-theme="dark" hidden>
+      <div class="vo3d-inspector-head">
+        <div>
+          <h3 id="vo3dInspName">ARIA — Chief of Staff</h3>
+          <small id="vo3dInspMeta">Executive Suite · Online 24/7</small>
+        </div>
+        <button type="button" class="vo3d-inspector-close" id="vo3dInspClose" aria-label="Close inspector">×</button>
+      </div>
+      <div id="vo3dInspSummary" class="vo3d-inspector-summary">Standby 24/7.</div>
+      <div class="vo3d-inspector-actions">
+        <button type="button" class="vo-btn-glow" id="vo3dInspCommand">💬 Instruct Agent</button>
+        <button type="button" class="vo-btn-dark" id="vo3dInspReset">Overview</button>
+      </div>
+    </div>
+
+    <!-- BOTTOM FLOATING 3D CAMERA ZONE DOCK (Translucent -> Solid on proximity/hover/click) -->
+    <div class="office-cam-dock" data-glass-panel data-glass-theme="dark" role="group" aria-label="3D Camera Zones">
+      <button type="button" class="vo3d-btn active" data-vo3d-preset="overview">HQ Overview</button>
+      <button type="button" class="vo3d-btn" data-vo3d-preset="executive">Executive</button>
+      <button type="button" class="vo3d-btn" data-vo3d-preset="commercial">Sales &amp; CS</button>
+      <button type="button" class="vo3d-btn" data-vo3d-preset="finance">Finance</button>
+      <button type="button" class="vo3d-btn" data-vo3d-preset="operations">Supply Chain</button>
+      <button type="button" class="vo3d-btn" data-vo3d-preset="innovation">Admin &amp; R&amp;D</button>
+      <span class="office-cam-sep" aria-hidden="true"></span>
+      <button type="button" class="vo3d-btn" id="vo3dOrbitToggle">↻ Auto-Orbit</button>
+    </div>
+
+    <div class="office-stage-hint" data-glass-panel data-glass-theme="dark">
+      Drag putar 360° · Scroll/Pinch zoom · Klik karyawan AI untuk fokus · Dekatkan kursor atau klik panel agar solid
+    </div>
+
+    <!-- FLOATING SPATIAL WORKSPACE SHEET (Translucent Glass -> Solid on Cursor Proximity or Click!) -->
+    <aside id="officeWorkspaceSheet" class="office-workspace-sheet" data-glass-panel data-glass-theme="light" hidden aria-label="Interactive AI Office Workspace">
+      <div class="office-sheet-header">
+        <div class="office-sheet-title-wrap">
+          <span class="office-sheet-dot"></span>
+          <div>
+            <h2 id="officeSheetTitle">AI Team &amp; Work Board</h2>
+            <small id="officeSheetSub">Dekatkan kursor atau klik untuk mengunci solid · Klik area 3D untuk kembali transparan</small>
+          </div>
+        </div>
+        <div class="office-sheet-controls">
+          <button type="button" id="officePinSheetBtn" class="office-sheet-btn" title="Kunci panel tetap solid / lepas ke transparan" aria-pressed="false">📌 Solid</button>
+          <button type="button" id="officeWideSheetBtn" class="office-sheet-btn" title="Perluas / perkecil lebar panel" aria-pressed="false">⤢ Lebar</button>
+          <button type="button" id="officeCloseSheetBtn" class="office-sheet-btn close" title="Tutup panel & kembali ke 3D Full Screen">× 3D View</button>
+        </div>
+      </div>
+
+      <div class="office-sheet-scroll">
+        <!-- TAB: AI TEAM + WORK BOARD + BRIEFING + LIVE STREAM -->
+        <div class="vo-panel-tab" data-vo-panel="floor">
+          <div id="voFloorGrid" class="vo-floor-grid"></div>
+          <div class="panel vo-workboard-panel">
+            <div class="panel-head">
+              <div>
+                <h2>AI Work Board &amp; Hasil Kerja</h2>
+                <p>Daftar tugas, laporan eksekusi, dan progres real-time seluruh karyawan AI PILARK.</p>
+              </div>
+              <div class="vo-filter-pills" role="group" aria-label="Filter AI tasks">
+                <button type="button" class="vo-filter-pill active" data-vo-task-filter="all">Semua</button>
+                <button type="button" class="vo-filter-pill" data-vo-task-filter="completed">Selesai</button>
+                <button type="button" class="vo-filter-pill" data-vo-task-filter="running">Berjalan</button>
+                <button type="button" class="vo-filter-pill" data-vo-task-filter="awaiting_approval">Approval</button>
+              </div>
+            </div>
+            <div id="voTasksBoard"></div>
+          </div>
+          <div class="vo-floor-bottom">
+            <div class="panel">
+              <div class="panel-head"><div><h2>Latest Executive Briefing</h2><p>Ringkasan lintas departemen otomatis dari ARIA (COO AI).</p></div></div>
+              <div id="voFloorLatestBriefing"></div>
+            </div>
+            <div class="panel">
+              <div class="panel-head"><div><h2>Live 24/7 Activity Stream</h2><p>Audit real-time seluruh eksekusi agen di PILARK CMS.</p></div></div>
+              <div id="voFloorLiveFeed" class="vo-feed"></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- TAB: COMMAND CENTER -->
+        <div class="vo-panel-tab" data-vo-panel="command" hidden>
+          <div class="vo-command-layout">
+            <aside class="vo-command-rail">
+              <div class="vo-rail-head">
+                <b>Select AI Executive / Desk</b>
+                <small>Perintahkan ARIA (COO) untuk delegasi lintas divisi, atau langsung ke spesialis.</small>
+              </div>
+              <div id="voAgentRailList" class="vo-agent-list"></div>
+            </aside>
+            <div class="vo-chat-card">
+              <div class="vo-chat-head">
+                <div>
+                  <h3 id="voActiveAgentName">ARIA — Chief of Staff</h3>
+                  <small id="voActiveAgentMeta">Executive COO Orchestrator · Mode: HYBRID</small>
+                </div>
+                <span class="vo-status-pill active"><i></i>READY</span>
+              </div>
+              <div id="voQuickPrompts" class="vo-quick-prompts"></div>
+              <div id="voCommandMessages" class="vo-messages"></div>
+              <form id="voCommandForm" class="vo-composer">
+                <textarea id="voCommandInput" rows="2" placeholder="Berikan instruksi ke agen AI… (misal: 'Audit stok kosong dan buatkan draft RFQ ke vendor')"></textarea>
+                <button id="voCommandSendBtn" type="submit">Send Command →</button>
+              </form>
+            </div>
+          </div>
+        </div>
+
+        <!-- TAB: SOCIAL MEDIA STUDIO (MAYA) -->
+        <div class="vo-panel-tab" data-vo-panel="social" hidden>
+          <div class="panel vo-maya-panel" id="voMayaAutopilot">
+            <div class="panel-head">
+              <div>
+                <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:4px">
+                  <span style="display:inline-flex;align-items:center;gap:6px;padding:3px 10px;border-radius:999px;background:#ffe4e6;color:#be123c;font-size:.72rem;font-weight:800;letter-spacing:.04em">SMM · AUTONOMOUS DIGITAL EMPLOYEE</span>
+                  <span id="voMayaLiveBadge" style="font-size:.74rem;font-weight:700;color:#059669">● MAYA Standby 24/7</span>
+                </div>
+                <h2>🚀 MAYA — Autonomous Social Media &amp; Branding Manager AI</h2>
+                <p>Mengelola pembuatan konten otomatis standar PILARK, jadwal prime-time WIB, auto-publish simultan YouTube/Instagram/TikTok, IG Story harian 3×/hari, dan auto-reply komentar + eskalasi lead ke Sales CRM.</p>
+              </div>
+              <div class="vo-maya-actions">
+                <button type="button" class="vo-btn-glow" id="voMayaRunPublishBtn">▶ Cek &amp; Publish Jatuh Tempo</button>
+                <button type="button" class="vo-btn-light" id="voMayaRunStoryBtn">📱 Jadwalkan IG Story</button>
+                <button type="button" class="vo-btn-light" id="voMayaRunCommentBtn">💬 Patroli Komentar</button>
+                <button type="button" class="vo-btn-light" id="voMayaChatBtn">✨ Instruksikan MAYA</button>
+              </div>
+            </div>
+
+            <div id="voMayaSwitches" class="vo-maya-switches"></div>
+            <div id="voMayaConnectors" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr));gap:12px;margin-bottom:16px"></div>
+
+            <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:14px;padding:14px 16px;margin-bottom:16px">
+              <div style="font-size:.78rem;font-weight:800;text-transform:uppercase;letter-spacing:.06em;color:#0f172a;margin-bottom:10px">⏰ Jadwal Prime-Time Exposure B2B Indonesia (WIB / UTC+7)</div>
+              <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,200px),1fr));gap:10px;font-size:.8rem">
+                <div style="background:#fff;border:1px solid #e2e8f0;border-radius:10px;padding:10px"><b style="color:#be123c">🎬 Video 3D HDR (Simultan)</b><div style="color:#334155;margin-top:4px">Selasa, Kamis, Sabtu · <b>11:30 &amp; 18:30 WIB</b><br><small style="color:#64748b">YT Shorts + IG Reels + TikTok</small></div></div>
+                <div style="background:#fff;border:1px solid #e2e8f0;border-radius:10px;padding:10px"><b style="color:#0284c7">🖼 Carousel Edukasi 4:5</b><div style="color:#334155;margin-top:4px">Senin &amp; Rabu · <b>09:00 WIB</b><br><small style="color:#64748b">IG Feed + TikTok Photo Mode</small></div></div>
+                <div style="background:#fff;border:1px solid #e2e8f0;border-radius:10px;padding:10px"><b style="color:#7c3aed">📱 Instagram Story Harian</b><div style="color:#334155;margin-top:4px">Senin–Sabtu · <b>08:30, 13:00, 17:00 WIB</b><br><small style="color:#64748b">Edukasi · Produk · CTA Katalog</small></div></div>
+                <div style="background:#fff;border:1px solid #e2e8f0;border-radius:10px;padding:10px"><b style="color:#059669">💬 Patroli Komentar &amp; Lead</b><div style="color:#334155;margin-top:4px">Otomatis <b>setiap 30 menit</b><br><small style="color:#64748b">Balas YT/IG/TT + Lead RFQ → RAMA</small></div></div>
+              </div>
+            </div>
+
+            <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:16px">
+              <div style="background:#fff;border:1px solid #e2e8f0;border-radius:14px;padding:14px">
+                <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px">
+                  <strong style="font-size:.9rem">📅 Antrean Auto-Publish Terjadwal (Live Supabase)</strong>
+                  <span id="voMayaQueueBadge" style="font-size:.74rem;font-weight:700;color:#0284c7">0 terjadwal</span>
+                </div>
+                <div id="voMayaPostsList" style="display:flex;flex-direction:column;gap:8px;max-height:380px;overflow-y:auto"></div>
+              </div>
+
+              <div style="background:#fff;border:1px solid #e2e8f0;border-radius:14px;padding:14px">
+                <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px">
+                  <strong style="font-size:.9rem">💬 Inbox &amp; Auto-Reply Komentar (YT · IG · TikTok)</strong>
+                  <span id="voMayaCommentBadge" style="font-size:.74rem;font-weight:700;color:#059669">0 pending</span>
+                </div>
+                <form id="voMayaSimCommentForm" style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px">
+                  <select id="voMayaSimPlatform" style="padding:6px 8px;border:1px solid #cbd5e1;border-radius:8px;font-size:.78rem">
+                    <option value="instagram">Instagram</option>
+                    <option value="youtube">YouTube</option>
+                    <option value="tiktok">TikTok</option>
+                  </select>
+                  <input id="voMayaSimAuthor" type="text" placeholder="Nama akun..." value="Budi Kontraktor" style="width:120px;padding:6px 8px;border:1px solid #cbd5e1;border-radius:8px;font-size:.78rem">
+                  <input id="voMayaSimText" type="text" placeholder="Uji komentar masuk (misal: Harga FRP Sheet Pile per meter?)" style="flex:1;min-width:170px;padding:6px 8px;border:1px solid #cbd5e1;border-radius:8px;font-size:.78rem">
+                  <button type="submit" class="vo-btn-glow" style="padding:6px 12px;font-size:.75rem">Uji Auto-Reply MAYA</button>
+                </form>
+                <div id="voMayaCommentsList" style="display:flex;flex-direction:column;gap:8px;max-height:310px;overflow-y:auto"></div>
+              </div>
+            </div>
+          </div>
+
+          <div class="vo-social-header-grid" id="voSocialChannels"></div>
+
+          <div class="panel">
+            <div class="panel-head">
+              <div>
+                <h2>🎬 Library Video Vertikal (Live Sync dengan Antrean MAYA)</h2>
+                <p>Otomatis ter-update setiap ada video 3D HDR terbaru yang dibuat atau dijadwalkan oleh MAYA di Supabase.</p>
+              </div>
+              <a class="vo-btn-light" href="links.html" target="_blank" rel="noopener">Preview Link-in-Bio ↗</a>
+            </div>
+            <div id="voSocialVideos" class="vo-social-videos-grid"></div>
+          </div>
+
+          <div class="panel vo-social-ai-panel">
+            <div class="panel-head">
+              <div>
+                <h2>✦ MAYA AI Content Factory (Buat &amp; Jadwalkan Konten Otomatis)</h2>
+                <p>Instruksikan MAYA untuk menyusun naskah 3D standar PILARK, caption multi-platform, sekaligus menjadwalkannya ke slot prime-time WIB.</p>
+              </div>
+            </div>
+            <form id="voSocialGenForm" class="vo-social-gen-form">
+              <label>Produk / Topik
+                <select id="voSocialTopic">
+                  <option value="GRP Jacking Pipe & Trenchless Technology">GRP Jacking Pipe (Trenchless)</option>
+                  <option value="HI-GRID Molded & Pultruded FRP Grating">HI-GRID FRP Grating</option>
+                  <option value="HI-GRID BMC / FRP Manhole Cover Anti-Curi">HI-GRID Manhole Cover Anti-Curi</option>
+                  <option value="O-MAX FRP IPAL Komunal & Bio Septic Tank">O-MAX IPAL Komunal / Bio Septic</option>
+                  <option value="O-LINE GFRP Rebar Anti-Karat">O-LINE GFRP Rebar</option>
+                  <option value="O-LINE FRP Sheet Pile untuk Pantai & Tebing">O-LINE FRP Sheet Pile</option>
+                  <option value="O-LINE FRP Cable Tray & Cable Ladder">O-LINE Cable Tray &amp; Ladder</option>
+                  <option value="GFRP Optic Pole & Industrial Handrail">GFRP Optic Pole &amp; Handrail</option>
+                </select>
+              </label>
+              <label>Format Konten
+                <select id="voSocialFormat">
+                  <option value="Script Video Animasi 3D (60–90 detik) + Caption IG Reels & TikTok">Video Animasi 3D + Caption Multi-Platform</option>
+                  <option value="Instagram Carousel Edukasi 6 Slide + Caption Saveable">Instagram Carousel 6 Slide</option>
+                  <option value="Konten Perbandingan Material (Vs Baja/Beton) untuk Reels & TikTok">Perbandingan Material (Vs)</option>
+                  <option value="Postingan Trust B2B (TKDN, ISO, Studi Kasus Proyek)">Trust &amp; Konversi B2B (TKDN/ISO)</option>
+                </select>
+              </label>
+              <label>Target Platform
+                <select id="voSocialPlatform">
+                  <option value="YouTube Shorts (@PilarKomposit), Instagram (@pilarkomposit), dan TikTok (@pilark.composites)">Semua Platform (YT + IG + TikTok)</option>
+                  <option value="Instagram Reels & Carousel (@pilarkomposit)">Instagram (@pilarkomposit)</option>
+                  <option value="TikTok (@pilark.composites)">TikTok (@pilark.composites)</option>
+                  <option value="YouTube Shorts (@PilarKomposit)">YouTube Shorts (@PilarKomposit)</option>
+                </select>
+              </label>
+              <button type="submit" class="vo-btn-glow" id="voSocialGenBtn">✦ Buat &amp; Jadwalkan via MAYA →</button>
+            </form>
+          </div>
+
+          <details class="panel" style="cursor:default">
+            <summary style="list-style:none;display:flex;justify-content:space-between;align-items:center;gap:12px;cursor:pointer;padding:4px 0">
+              <div>
+                <h2 style="margin:0;font-size:1rem">🧰 Manual Tools &amp; Asset Library (Carousel, Story Highlights, Poster Maker &amp; Logo)</h2>
+                <p style="margin:4px 0 0;font-size:.82rem;color:#64748b">Klik untuk membuka arsip download manual &amp; Mini-Canva Poster Maker.</p>
+              </div>
+              <span class="vo-btn-light" style="white-space:nowrap;flex-shrink:0">Buka / Lipat ▾</span>
+            </summary>
+            <div style="margin-top:18px;display:flex;flex-direction:column;gap:18px">
+              <div style="border-top:1px solid #e2e8f0;padding-top:16px">
+                <div class="panel-head">
+                  <div>
+                    <h2>🖼 Arsip Carousel Multi-Slide (4 Seri · 24 Slide PNG 4:5)</h2>
+                    <p>Dipakai MAYA untuk jadwal auto-publish Carousel atau download manual.</p>
+                  </div>
+                  <div id="voSocialCarouselTabs" class="vo-filter-pills" role="group" aria-label="Pilih seri carousel">
+                    <button type="button" class="vo-filter-pill active" data-vo-carousel="deck1">1. About PILARK (Pin)</button>
+                    <button type="button" class="vo-filter-pill" data-vo-carousel="deck2">2. Why GFRP? (Pin)</button>
+                    <button type="button" class="vo-filter-pill" data-vo-carousel="deck3">3. IPAL O-MAX (R1–R4)</button>
+                    <button type="button" class="vo-filter-pill" data-vo-carousel="deck4">4. FRP Sheet Pile</button>
+                  </div>
+                </div>
+                <div id="voSocialCarouselMeta" class="vo-social-carousel-meta"></div>
+                <div id="voSocialCarouselGrid" class="vo-social-carousel-grid"></div>
+              </div>
+              <div style="border-top:1px solid #e2e8f0;padding-top:16px">
+                <div class="panel-head">
+                  <div>
+                    <h2>📱 Arsip 6 Konten Instagram Story Highlights (1080×1920 PNG)</h2>
+                    <p>6 cover Highlight permanen untuk profil Instagram @pilarkomposit.</p>
+                  </div>
+                </div>
+                <div id="voSocialStories" class="vo-social-stories-grid"></div>
+              </div>
+              <div style="border-top:1px solid #e2e8f0;padding-top:16px">
+                <div class="panel-head">
+                  <div>
+                    <h2>🎨 Quick Post Graphic Maker (Mini-Canva Internal PILARK)</h2>
+                    <p>Buat poster cepat menggunakan logo &amp; warna resmi PILARK dalam 10 detik.</p>
+                  </div>
+                </div>
+                <div class="vo-graphic-builder">
+                  <form id="voGraphicForm" class="vo-graphic-controls">
+                    <label>Format Ukuran
+                      <select id="voGmFormat">
+                        <option value="feed">Instagram Feed / Carousel (1080×1350 · 4:5)</option>
+                        <option value="story">Instagram Story / Reels Cover (1080×1920 · 9:16)</option>
+                      </select>
+                    </label>
+                    <label>Tema Warna
+                      <select id="voGmTheme">
+                        <option value="dark">PILARK Executive Dark (#071620 + Blue)</option>
+                        <option value="light">PILARK Clean Engineering Light (#F4FBFF)</option>
+                      </select>
+                    </label>
+                    <label>Visual / Foto Produk
+                      <select id="voGmImage">
+                        <option value="assets/social/scenes/sheet-piling-3d.jpg">3D Render: FRP Sheet Pile (Pantai)</option>
+                        <option value="assets/social/scenes/cable-tray-3d.jpg">3D Render: O-LINE FRP Cable Tray</option>
+                        <option value="assets/social/scenes/ipal-cutaway-3d.jpg">3D Render: O-MAX IPAL Komunal Cutaway</option>
+                        <option value="assets/social/scenes/gfrp-rebar-3d.jpg">3D Render: GFRP Rebar vs Besi Karat</option>
+                        <option value="assets/hero-thumbnail.jpg">PILARK Hero Composites</option>
+                        <option value="assets/molded-grating-product.jpg">HI-GRID Molded FRP Grating</option>
+                        <option value="assets/bmc-manhole-cover-thumb.jpg">HI-GRID Manhole Cover Anti-Curi</option>
+                        <option value="assets/communal-bio-septic-tank.jpg">O-MAX Communal Bio Septic Tank</option>
+                        <option value="assets/gfrp-rebar-thumb.jpg">O-LINE GFRP Rebar</option>
+                        <option value="assets/frp-sheet-piling.jpg">FRP Sheet Pile Profile</option>
+                      </select>
+                    </label>
+                    <label>Badge Atas (Kicker)<input id="voGmBadge" type="text" value="O-LINE · MATERIAL KOMPOSIT" maxlength="44"></label>
+                    <label>Judul Utama (Headline)<input id="voGmTitle" type="text" value="Solusi GFRP Anti Karat untuk Proyek Anda" maxlength="72"></label>
+                    <label>Subjudul / Penjelasan Singkat<textarea id="voGmSub" rows="2" maxlength="160">Ringan, kuat, tahan korosi kimia &amp; air laut, serta bersertifikasi TKDN &amp; ISO 9001.</textarea></label>
+                    <label>CTA Bawah<input id="voGmCta" type="text" value="Download Katalog 2026 · pilarkomposit.com" maxlength="70"></label>
+                    <div class="vo-graphic-actions"><button type="submit" class="vo-btn-glow">⬇ Download PNG Siap Upload</button></div>
+                  </form>
+                  <div class="vo-graphic-preview-wrap"><canvas id="voGraphicCanvas" width="1080" height="1350"></canvas></div>
+                </div>
+              </div>
+              <div style="border-top:1px solid #e2e8f0;padding-top:16px">
+                <div class="panel-head"><div><h2>Brand Asset Pack — Avatar &amp; Cover Highlights (PNG 1080px)</h2><p>Avatar profil 1:1 dan 6 cover Instagram Story Highlights resmi PILARK Composites.</p></div></div>
+                <div id="voSocialAssets" class="vo-social-assets-grid"></div>
+              </div>
+            </div>
+          </details>
+        </div>
+
+        <!-- TAB: APPROVAL QUEUE -->
+        <div class="vo-panel-tab" data-vo-panel="approvals" hidden>
+          <div class="vo-filter-row">
+            <div><h2 style="margin:0">Hybrid Guardrail Approval Queue</h2><p style="margin:4px 0 0;color:var(--muted);font-size:.84rem">Aksi eksternal &amp; finansial berisiko tinggi menunggu persetujuan 1-klik Direktur.</p></div>
+            <div class="vo-filter-pills">
+              <button type="button" class="vo-filter-pill active" data-vo-approval-filter="pending">Pending</button>
+              <button type="button" class="vo-filter-pill" data-vo-approval-filter="executed">Executed</button>
+              <button type="button" class="vo-filter-pill" data-vo-approval-filter="rejected">Rejected</button>
+              <button type="button" class="vo-filter-pill" data-vo-approval-filter="all">All</button>
+            </div>
+          </div>
+          <div id="voApprovalsList" class="vo-approval-list"></div>
+        </div>
+
+        <!-- TAB: AUTOMATIONS & POLICIES -->
+        <div class="vo-panel-tab" data-vo-panel="policies" hidden>
+          <div class="panel">
+            <div class="panel-head"><div><h2>24/7 Proactive Automated Routines</h2><p>Dijalankan otomatis oleh Supabase pg_cron setiap 5 menit atau klik Run Now kapan saja.</p></div></div>
+            <div id="voSchedulesGrid" class="vo-schedule-grid"></div>
+          </div>
+          <div class="panel">
+            <div class="panel-head">
+              <div><h2>Hybrid Autonomy Policy Matrix (CMS Tools)</h2><p>Atur kebijakan otonomi tiap fitur antara Auto 24/7, Require Approval, atau Disabled.</p></div>
+              <select id="voPolicyModuleFilter" class="vo-mode-select" aria-label="Filter policies by CMS module">
+                <option value="all">All CMS Modules</option>
+                <option value="office">Executive Office</option>
+                <option value="chat">Live Chat</option>
+                <option value="whatsapp">WhatsApp</option>
+                <option value="sales">Sales &amp; CRM</option>
+                <option value="finance">Finance &amp; Odoo</option>
+                <option value="purchase">Purchase</option>
+                <option value="inventory">Inventory</option>
+                <option value="correspondence">Correspondence &amp; Register</option>
+                <option value="content">Website Content</option>
+                <option value="research">Research &amp; R&amp;D</option>
+              </select>
+            </div>
+            <div class="accounting-table-wrap">
+              <table class="accounting-table">
+                <thead><tr><th>CMS Action / Tool</th><th>Module</th><th>Agent</th><th>Risk</th><th>Autonomy Policy</th></tr></thead>
+                <tbody id="voPoliciesBody"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+
+        <!-- TAB: BRIEFINGS & LIVE AUDIT LOG -->
+        <div class="vo-panel-tab" data-vo-panel="briefings" hidden>
+          <div class="vo-floor-bottom" style="margin-top:0">
+            <div style="display:grid;gap:14px;align-content:start">
+              <h2 style="margin:0">Executive Briefings Archive</h2>
+              <div id="voBriefingsList" style="display:grid;gap:14px"></div>
+            </div>
+            <div class="panel" style="align-self:start">
+              <div class="panel-head"><div><h2>Full 24/7 Audit Trail</h2><p>Seluruh log eksekusi tool, approval, delegasi, dan trigger reaktif.</p></div></div>
+              <div id="voFullActivityFeed" class="vo-feed" style="max-height:700px"></div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </aside>
+
+    <!-- FULL REPORT MODAL + DIRECTOR INLINE REPLY BAR -->
+    <div id="voReportModal" class="crm-modal" hidden>
+      <div class="crm-modal-backdrop" data-vo-report-close></div>
+      <div class="crm-modal-card vo-report-modal-card" data-glass-panel data-glass-solid-focus="true" role="dialog" aria-modal="true" aria-labelledby="voReportModalTitle">
+        <div class="crm-modal-head">
+          <div>
+            <div class="eyebrow" id="voReportModalEyebrow">EXECUTIVE REPORT</div>
+            <h2 id="voReportModalTitle">Laporan Hasil Kerja AI</h2>
+            <p id="voReportModalSubtitle"></p>
+          </div>
+          <button type="button" class="crm-modal-close" id="voReportModalClose" aria-label="Close">×</button>
+        </div>
+        <div id="voReportModalBody" class="crm-modal-body vo-report-modal-body"></div>
+        <form id="voReportReplyForm" class="vo-report-reply-bar">
+          <div class="vo-report-reply-head">
+            <b id="voReportReplyTarget">💬 Tanggapi / Instruksi Lanjutan ke AI</b>
+            <div class="vo-report-quick-replies">
+              <button type="button" class="vo-quick-reply-chip" data-vo-report-quick="Ya, silakan lanjutkan rekomendasi di atas secara menyeluruh dan laporkan hasilnya.">✓ Ya, lanjutkan rekomendasi</button>
+              <button type="button" class="vo-quick-reply-chip" data-vo-report-quick="Tolong buatkan rincian daftar, angka, dan langkah eksekusi prioritasnya.">📋 Rincian aksi</button>
+              <button type="button" class="vo-quick-reply-chip" id="voReportOpenChatBtn">💬 Buka Command Center</button>
+            </div>
+          </div>
+          <div class="vo-report-reply-row">
+            <input id="voReportReplyInput" type="text" placeholder="Ketik balasan atau instruksi lanjutan berdasarkan laporan ini…" autocomplete="off">
+            <button id="voReportReplySendBtn" type="submit" class="vo-btn-glow">Kirim Balasan →</button>
+          </div>
+        </form>
+      </div>
+    </div>
+  </div>
+
+  <!-- Hidden badge element expected by shared virtual-office.js -->
+  <span id="voApprovalNavBadge" hidden>0</span>
+
+  <script src="https://cdn.jsdelivr.net/npm/three@0.147.0/build/three.min.js"></script>
+  <script src="virtual-office-3d.js?v=20261217-maya-3d-v5"></script>
+  <script src="virtual-office.js?v=20261217-maya-ui-v17"></script>
+  <script src="office/office.js?v=20261217-spatial-v1"></script>
+</body>
+</html>
