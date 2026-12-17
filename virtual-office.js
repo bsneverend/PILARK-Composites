@@ -1709,7 +1709,7 @@
     if (gridHost) {
       gridHost.innerHTML = [1, 2, 3, 4, 5, 6]
         .map((n) => {
-          const p = `${deck.dir}/slide-0${n}.png?v=20261217-jacking15`;
+          const p = `${deck.dir}/slide-0${n}.png?v=20261217-jacking16`;
           return `<article class="vo-slide-card">
             <a href="${esc(p)}" target="_blank" rel="noopener"><img src="${esc(p)}" alt="Slide ${n}" loading="lazy"></a>
             <span>Slide ${n} / 6</span>
@@ -2070,11 +2070,13 @@
         .map((v) => {
           const stColor = v.status === "published" ? "#16a34a" : v.status === "partial" ? "#0284c7" : v.status === "ready" ? "#0f172a" : "#7c3aed";
           const hasMp4 = Boolean(v.file && /\.mp4(\?|$)/i.test(v.file));
+          const vPoster = v.poster ? `${v.poster}${v.poster.includes("?") ? "&" : "?"}v=20261217-jacking16` : "";
+          const vFile = v.file ? `${v.file}${v.file.includes("?") ? "&" : "?"}v=20261217-jacking16` : "";
           return `<article class="vo-video-card">
             <div class="vo-video-player-wrap">
               ${
                 hasMp4
-                  ? `<video controls playsinline preload="metadata" poster="${esc(v.poster)}"><source src="${esc(v.file)}" type="video/mp4"></video>`
+                  ? `<video controls playsinline preload="metadata" poster="${esc(vPoster)}"><source src="${esc(vFile)}" type="video/mp4"></video>`
                   : `<div style="aspect-ratio:9/16;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:18px;text-align:center;background:linear-gradient(160deg,#071620,#0c4a6e);color:#e0f2fe;gap:8px">
                       <span style="font-size:1.8rem">🎬</span>
                       <strong style="font-size:.82rem">Naskah &amp; Jadwal Siap</strong>
@@ -2129,7 +2131,7 @@
           ? new Date(p.scheduled_at).toLocaleString("id-ID", { timeZone: "Asia/Jakarta", day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" }) + " WIB"
           : "—";
         mergedStories.push({
-          path: mediaUrl ? `${mediaUrl}${mediaUrl.includes("?") ? "&" : "?"}v=20261217-jacking15` : "",
+          path: mediaUrl ? `${mediaUrl}${mediaUrl.includes("?") ? "&" : "?"}v=20261217-jacking16` : "",
           label: `${p.post_code || "STR"} · ${p.title || "IG Story"}`,
           sub: `${schedWib} · ${p.status || "scheduled"}`,
           status: p.status || "scheduled",
@@ -2140,7 +2142,7 @@
       SOCIAL_STORIES.forEach((s) => {
         if (!seenSt.has(s.path)) {
           mergedStories.push({
-            path: `${s.path}?v=20261217-jacking15`,
+            path: `${s.path}?v=20261217-jacking16`,
             label: s.label,
             sub: "Editorial 9:16 Ready",
             status: "ready",
