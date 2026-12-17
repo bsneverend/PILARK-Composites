@@ -112,8 +112,15 @@ async function checkJobNeedsAi(
         );
       }
       const { data: pending } = await adminDb.from("social_media_comments").select("id").eq("status", "pending").limit(5);
+      const ytSt = fetched.connectors?.youtube?.status || "unknown";
+      const igSt = fetched.connectors?.instagram?.status || "unknown";
+      const igErr = fetched.connectors?.instagram?.detail ? ` (${fetched.connectors.instagram.detail})` : "";
+      const ytErr = fetched.connectors?.youtube?.detail ? ` (${fetched.connectors.youtube.detail})` : "";
       if (!pending || pending.length === 0) {
-        return { needed: false, skipSummary: "Inbox komentar YouTube/Instagram/TikTok bersih — belum ada komentar baru menunggu balasan." };
+        return {
+          needed: false,
+          skipSummary: `Inbox komentar bersih — YT: ${ytSt}${ytErr} | IG: ${igSt}${igErr}.`,
+        };
       }
       return { needed: true };
     }

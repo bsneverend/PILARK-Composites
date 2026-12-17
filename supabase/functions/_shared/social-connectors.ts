@@ -502,6 +502,9 @@ export async function fetchExternalComments(): Promise<{
             const sn = top?.snippet;
             if (!top?.id || !sn?.textOriginal) continue;
             if (Number(item?.snippet?.totalReplyCount || 0) > 0) continue; // Already replied
+            const authorChId = String(sn?.authorChannelId?.value || "");
+            const authorDisp = String(sn?.authorDisplayName || "").trim().toLowerCase();
+            if (authorChId === chId || authorDisp === "@pilarkomposit" || authorDisp === "pilark composites") continue; // Skip PILARK's own pinned/self comments
             comments.push({
               platform: "youtube",
               external_comment_id: String(top.id),
@@ -537,26 +540,35 @@ export async function fetchExternalComments(): Promise<{
         { signal: AbortSignal.timeout(15000) },
       );
       const d = await r.json().catch(() => ({}));
-      let count = 0;
-      for (const m of d.data || []) {
-        const postTitle = String(m.caption || "Instagram Post").split("\n")[0].slice(0, 80);
-        for (const cm of m?.comments?.data || []) {
-          if (!cm?.id || !cm?.text) continue;
-          if (cm?.replies?.data && cm.replies.data.length > 0) continue; // Already replied
-          if (String(cm.username || "").toLowerCase() === "pilarkomposit") continue;
-          comments.push({
-            platform: "instagram",
-            external_comment_id: String(cm.id),
-            post_external_id: String(m.id || ""),
-            post_title: postTitle,
-            author_name: String(cm.username || "Instagram User"),
-            author_handle: `@${cm.username || "user"}`,
-            comment_text: String(cm.text),
-          });
-          count++;
+      if (!r.ok || d?.error) {
+        connectors.instagram = {
+          fetched: 0,
+          status: "error",
+          detail: d?.error?.message || `Instagram API HTTP ${r.status}`,
+        };
+      } else {
+        let count = 0;
+        const ownHandles = new Set(["pilarkomposit", "pilarkomposit.official", "pilark.composites"]);
+        for (const m of d.data || []) {
+          const postTitle = String(m.caption || "Instagram Post").split("\n")[0].slice(0, 80);
+          for (const cm of m?.comments?.data || []) {
+            if (!cm?.id || !cm?.text) continue;
+            if (cm?.replies?.data && cm.replies.data.length > 0) continue; // Already replied
+            if (ownHandles.has(String(cm.username || "").trim().toLowerCase())) continue;
+            comments.push({
+              platform: "instagram",
+              external_comment_id: String(cm.id),
+              post_external_id: String(m.id || ""),
+              post_title: postTitle,
+              author_name: String(cm.username || "Instagram User"),
+              author_handle: `@${cm.username || "user"}`,
+              comment_text: String(cm.text),
+            });
+            count++;
+          }
         }
+        connectors.instagram = { fetched: count, status: "connected" };
       }
-      connectors.instagram = { fetched: count, status: "connected" };
     } catch (err) {
       connectors.instagram = { fetched: 0, status: "error", detail: err instanceof Error ? err.message : String(err) };
     }
