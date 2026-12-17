@@ -99,7 +99,7 @@ Deno.serve(async (req: Request) => {
             mime_type: mediaObj?.mime_type ?? null,
           };
 
-          const { error: msgError } = await db.from("whatsapp_messages").upsert(
+          const { data: insertedRow, error: msgError } = await db.from("whatsapp_messages").upsert(
             {
               conversation_id: conversation.id,
               wa_message_id: message.id ?? null,
@@ -111,8 +111,30 @@ Deno.serve(async (req: Request) => {
               raw_payload: enrichedRaw,
             },
             { onConflict: "wa_message_id", ignoreDuplicates: true },
-          );
+          ).select("id").maybeSingle();
           if (msgError) throw msgError;
+
+          // Wake up Nadia (AI Virtual Office CS) immediately for newly inserted inbound messages
+          if (insertedRow?.id && text) {
+            const hookSecret = Deno.env.get("AI_OFFICE_WEBHOOK_SECRET") || "";
+            const notifyTask = fetch(`${supabaseUrl}/functions/v1/ai-office-webhook`, {
+              method: "POST",
+              headers: {
+                "Content-Type": "application/json",
+                ...(hookSecret ? { "x-ai-office-webhook-secret": hookSecret } : {}),
+              },
+              body: JSON.stringify({
+                table: "whatsapp_messages",
+                record: {
+                  id: insertedRow.id,
+                  conversation_id: conversation.id,
+                  direction: "inbound",
+                  message_text: text,
+                },
+              }),
+            }).catch((e) => console.error("AI Office mobile WhatsApp trigger error:", e));
+            (globalThis as any).EdgeRuntime?.waitUntil?.(notifyTask);
+          }
         }
 
         for (const status of value.statuses ?? []) {

@@ -97,6 +97,26 @@ Deno.serve(async (req: Request) => {
         .single();
       if (msgErr) throw msgErr;
 
+      // Wake up Nadia (AI Virtual Office CS) immediately in the background
+      const hookSecret = Deno.env.get("AI_OFFICE_WEBHOOK_SECRET") || "";
+      const notifyTask = fetch(`${url}/functions/v1/ai-office-webhook`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          ...(hookSecret ? { "x-ai-office-webhook-secret": hookSecret } : {}),
+        },
+        body: JSON.stringify({
+          table: "whatsapp_messages",
+          record: {
+            id: insertedMsg?.id ?? null,
+            conversation_id: conversationId,
+            direction: "inbound",
+            message_text: message,
+          },
+        }),
+      }).catch((e) => console.error("AI Office WhatsApp trigger error:", e));
+      (globalThis as any).EdgeRuntime?.waitUntil?.(notifyTask);
+
       return jsonResponse({
         ok: true,
         conversation_id: conversationId,
@@ -153,6 +173,26 @@ Deno.serve(async (req: Request) => {
         .from("whatsapp_conversations")
         .update({ last_message_at: now, updated_at: now, status: "open" })
         .eq("id", conversationId);
+
+      // Wake up Nadia (AI Virtual Office CS) immediately in the background
+      const hookSecret = Deno.env.get("AI_OFFICE_WEBHOOK_SECRET") || "";
+      const notifyTask = fetch(`${url}/functions/v1/ai-office-webhook`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          ...(hookSecret ? { "x-ai-office-webhook-secret": hookSecret } : {}),
+        },
+        body: JSON.stringify({
+          table: "whatsapp_messages",
+          record: {
+            id: inserted?.id ?? null,
+            conversation_id: conversationId,
+            direction: "inbound",
+            message_text: message,
+          },
+        }),
+      }).catch((e) => console.error("AI Office WhatsApp trigger error:", e));
+      (globalThis as any).EdgeRuntime?.waitUntil?.(notifyTask);
 
       return jsonResponse({ ok: true, id: inserted?.id ?? null, created_at: inserted?.created_at ?? now });
     }

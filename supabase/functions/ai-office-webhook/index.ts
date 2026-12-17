@@ -146,6 +146,20 @@ Deno.serve(async (req: Request) => {
       });
     }
 
+    if (table === "whatsapp_messages" && record.direction === "inbound" && record.conversation_id) {
+      const res = await runAgentTask({
+        agentKey: "cs",
+        triggerSource: "whatsapp_event",
+        priority: "urgent",
+        taskTitle: "Instant WhatsApp Center Response",
+        instruction: `Pelanggan baru saja mengirim pesan WhatsApp pada conversation_id "${String(record.conversation_id)}": "${String(record.message_text || "")}". Baca riwayat percakapan (whatsapp_list_conversations dengan conversation_id tersebut) dan info produk PILARK (cms_get_website_overview) bila perlu, lalu balas SEGERA 1 kali saja secara ramah, ringkas, profesional dalam teks biasa (JANGAN pakai tanda bintang markdown * atau **), via whatsapp_send_reply. Jika pelanggan meminta penawaran/proyek serius dan belum ada di CRM, catat prospek via crm_create_prospect.`,
+        inputContext: { conversation_id: record.conversation_id, message_id: record.id },
+      });
+      return new Response(JSON.stringify({ ok: res.ok, task_id: res.taskId }), {
+        headers: { ...corsHeaders, "Content-Type": "application/json" },
+      });
+    }
+
     return new Response(JSON.stringify({ ok: true, skipped: true, table }), {
       headers: { ...corsHeaders, "Content-Type": "application/json" },
     });
