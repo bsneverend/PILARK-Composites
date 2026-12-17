@@ -1433,7 +1433,7 @@
     {
       id: "vid01",
       title: "Kenapa Turap Baja Cepat Keropos? O-LINE FRP Sheet Pile (3D HDR Sinematik)",
-      meta: "MP4 1080×1920 · 30fps 3D HDR GLSL Ocean + Fresnel X-Ray · VO + SFX + Musik (-15 LUFS)",
+      meta: "MP4 1080×1920 · 62 dtk · 30fps 3D HDR GLSL Ocean + Mid-roll Like/Subscribe · VO + SFX (-15 LUFS)",
       file: "assets/social/videos/video-01-frp-sheet-pile.mp4",
       poster: "assets/social/covers/3d-01-frp-sheet-pile.jpg",
       igCaption: "Pernah lihat dinding turap baja di pantai atau dermaga yang baru beberapa tahun sudah berkarat parah? 🌊🚧\n\nDi zona pasang surut, hantaman ombak, ion garam klorida & oksigen menggerogoti baja hingga menipis. Kenalan dengan O-LINE FRP Sheet Pile dari PILARK Composites:\n✅ Profil interlock presisi — rapat, kedap rembesan & kokoh menahan tanah (high section modulus)\n✅ Material komposit FRP tahan korosi air laut & anti UV karena menggunakan bahan yang aman terhadap paparan sinar UV\n✅ Jauh lebih ringan dibanding turap baja — mobilisasi praktis, pemasangan cepat & minim perawatan jangka panjang\n\nButuh spesifikasi & data teknis proyek tanggul/pelabuhan? Klik link di bio (pilarkomposit.com/links.html) atau email support@pilarkomposit.com! 👇\n\n#FRPSheetPile #SheetPile #TanggulPantai #TeknikSipil #SumberDayaAir #InfrastrukturMaritim #GFRP #PILARK #PILARKComposites",
@@ -1442,7 +1442,7 @@
     {
       id: "vid02",
       title: "Bahaya Tray Besi di Gardu & Pabrik! O-LINE FRP Cable Ladder (3D HDR Sinematik)",
-      meta: "MP4 1080×1920 · 60 dtk · 30fps 3D HDR Dusk Substation + Fresnel X-Ray · VO + SFX + Musik (-15 LUFS)",
+      meta: "MP4 1080×1920 · 65 dtk · 30fps 3D HDR Dusk Substation + Mid-roll Like/Subscribe · VO + SFX (-15 LUFS)",
       file: "assets/social/videos/video-02-frp-cable-tray.mp4",
       poster: "assets/social/covers/3d-02-frp-cable-tray.jpg",
       igCaption: "Di gardu induk listrik, pembangkit & pabrik kimia, jalur kabel besi menyimpan 2 risiko besar: cepat berkarat akibat uap asam DAN bersifat konduktif! ⚡🏭\n\nUpgrade jalur kabel industri Anda ke O-LINE FRP Cable Ladder dari PILARK Composites:\n🔹 Non-konduktif (isolator dielektrik — saat kabel bocor, rangka tetap aman 0 Volt)\n🔹 Profil pultrusion serat kaca kontinu tahan uap asam + formulasi Fire Retardant\n🔹 70% lebih ringan dari baja — pemasangan cepat & beban hanger jauh lebih hemat\n\nCek tabel beban & katalog lengkap 2026 di link bio (pilarkomposit.com/links.html) atau email support@pilarkomposit.com! 👇\n\n#FRPCableTray #CableLadder #OLINE #TeknikElektro #MEP #PowerPlant #GarduInduk #K3Listrik #PILARK",
