@@ -250,7 +250,7 @@
     content_rd: [
       "Audit jadwal R&D 76 minggu, soroti paket kerja prioritas critical/high & risikonya",
       "Review katalog produk dan copy website PILARK saat ini, usulkan perbaikan SEO B2B",
-      "Susun script animasi 3D (60 detik) + caption Instagram (@pilarkomposit) & TikTok (@pilark.composites) untuk produk FRP Sheet Piling",
+      "Susun script animasi 3D (60 detik) + caption Instagram (@pilarkomposit) & TikTok (@pilark.composites) untuk produk FRP Sheet Pile",
       "Buatkan kalender konten media sosial 2 minggu ke depan untuk YouTube @PilarKomposit, Instagram @pilarkomposit, dan TikTok @pilark.composites",
     ],
   };
@@ -1432,30 +1432,21 @@
   const SOCIAL_VIDEOS = [
     {
       id: "vid01",
-      title: "Kenapa Turap Baja Cepat Keropos? O-LINE FRP Sheet Piling (3D PBR)",
-      meta: "MP4 1080×1920 · 54 dtk · 30fps 3D Three.js PBR · VO + SFX + Musik (-15 LUFS)",
-      file: "assets/social/videos/video-01-frp-sheet-piling.mp4",
-      poster: "assets/social/covers/3d-01-frp-sheet-piling.jpg",
-      igCaption: "Pernah lihat dinding turap baja di pantai atau dermaga yang baru beberapa tahun sudah berkarat parah? 🌊🚧\n\nDi zona pasang surut, hantaman ombak, ion garam klorida & oksigen menggerogoti baja hingga menipis. Kenalan dengan O-LINE FRP Sheet Piling dari PILARK Composites:\n✅ Profil interlock presisi — rapat, kedap rembesan & kokoh menahan tanah\n✅ Struktur pultrusion 3 lapis: UV Surface Veil + ribuan serat E-Glass kontinu + resin anti korosi\n✅ 75% lebih ringan dari baja & bebas karat hingga 50+ tahun\n\nButuh spesifikasi & data teknis proyek tanggul/pelabuhan? Klik link di bio (pilarkomposit.com/links.html) atau email support@pilarkomposit.com! 👇\n\n#FRPSheetPiling #SheetPile #TanggulPantai #TeknikSipil #SumberDayaAir #InfrastrukturMaritim #GFRP #PILARK #PILARKComposites",
-      ttCaption: "Kenapa turap baja di pantai cepat keropos? 🌊 Lihat bedah 3D O-LINE FRP Sheet Piling PILARK—interlock presisi, 75% lebih ringan dari baja & 0% karat 50+ tahun! 👇 #frpsheetpiling #sheetpile #tekniksipil #infrastruktur #pilark",
+      title: "Kenapa Turap Baja Cepat Keropos? O-LINE FRP Sheet Pile (3D HDR Sinematik)",
+      meta: "MP4 1080×1920 · 56 dtk · 30fps 3D HDR GLSL Ocean + Fresnel X-Ray · VO + SFX + Musik (-15 LUFS)",
+      file: "assets/social/videos/video-01-frp-sheet-pile.mp4",
+      poster: "assets/social/covers/3d-01-frp-sheet-pile.jpg",
+      igCaption: "Pernah lihat dinding turap baja di pantai atau dermaga yang baru beberapa tahun sudah berkarat parah? 🌊🚧\n\nDi zona pasang surut, hantaman ombak, ion garam klorida & oksigen menggerogoti baja hingga menipis. Kenalan dengan O-LINE FRP Sheet Pile dari PILARK Composites:\n✅ Profil interlock presisi — rapat, kedap rembesan & kokoh menahan tanah\n✅ Struktur pultrusion 3 lapis: UV Surface Veil + ribuan serat E-Glass kontinu + resin anti korosi\n✅ 75% lebih ringan dari baja & bebas karat hingga 50+ tahun\n\nButuh spesifikasi & data teknis proyek tanggul/pelabuhan? Klik link di bio (pilarkomposit.com/links.html) atau email support@pilarkomposit.com! 👇\n\n#FRPSheetPile #SheetPile #TanggulPantai #TeknikSipil #SumberDayaAir #InfrastrukturMaritim #GFRP #PILARK #PILARKComposites",
+      ttCaption: "Kenapa turap baja di pantai cepat keropos? 🌊 Lihat bedah 3D O-LINE FRP Sheet Pile PILARK—interlock presisi, 75% lebih ringan dari baja & 0% karat 50+ tahun! 👇 #frpsheetpile #sheetpile #tekniksipil #infrastruktur #pilark",
     },
     {
       id: "vid02",
-      title: "Bahaya Tray Besi di Pabrik Korosif! O-LINE FRP Cable Ladder (3D PBR)",
-      meta: "MP4 1080×1920 · 60 dtk · 30fps 3D Three.js PBR · VO + SFX + Musik (-15 LUFS)",
+      title: "Bahaya Tray Besi di Gardu & Pabrik! O-LINE FRP Cable Ladder (3D HDR Sinematik)",
+      meta: "MP4 1080×1920 · 60 dtk · 30fps 3D HDR Dusk Substation + Fresnel X-Ray · VO + SFX + Musik (-15 LUFS)",
       file: "assets/social/videos/video-02-frp-cable-tray.mp4",
       poster: "assets/social/covers/3d-02-frp-cable-tray.jpg",
-      igCaption: "Di pabrik kimia, pembangkit listrik & area basah, jalur kabel besi menyimpan 2 risiko besar: cepat berkarat akibat uap asam DAN bersifat konduktif! ⚡🏭\n\nUpgrade jalur kabel industri Anda ke O-LINE FRP Cable Ladder dari PILARK Composites:\n🔹 Non-konduktif (isolator dielektrik — saat kabel bocor, rangka tetap aman 0 Volt)\n🔹 Profil pultrusion serat kaca kontinu tahan uap asam + formulasi Fire Retardant\n🔹 70% lebih ringan dari baja — pemasangan cepat & beban hanger jauh lebih hemat\n\nCek tabel beban & katalog lengkap 2026 di link bio (pilarkomposit.com/links.html) atau email support@pilarkomposit.com! 👇\n\n#FRPCableTray #CableLadder #OLINE #TeknikElektro #MEP #PowerPlant #PabrikKimia #K3Listrik #PILARK",
-      ttCaption: "Kabel 380V terkelupas kena tray besi di pabrik bisa mengalirkan listrik ke seluruh rangka! ⚡ Ini alasan pabrik modern pakai O-LINE FRP Cable Ladder PILARK—non-konduktif 0V aman, anti uap asam & 70% lebih ringan! 👇 #cabletray #teknikelektro #pabrik #engineering #pilark",
-    },
-    {
-      id: "vid03",
-      title: "Kenapa Lantai Pabrik Berlubang? HI-GRID Molded FRP Grating (PILARK-09)",
-      meta: "MP4 1080×1920 · 86 dtk · 30fps 3D Ilustrasi Teknis · Official PILARK-09",
-      file: "assets/social/videos/video-03-higrid-frp-grating.mp4",
-      poster: "assets/social/covers/3d-03-higrid-frp-grating.jpg",
-      igCaption: "Pernah bertanya kenapa jalur pejalan kaki di pabrik dan area basah selalu penuh lubang kisi? 🏭🟡\n\nKenalan dengan HI-GRID Molded FRP Grating dari PILARK Composites:\n✅ 68% area terbuka (kisi 38×38 mm) — air & tumpahan langsung mengalir bebas\n✅ Cetakan terbuka dengan serat kaca bersilang 2 arah & resin pilihan\n✅ Anti korosi di area basah & tahan paparan bahan kimia tertentu dibanding kisi besi biasa\n\nKonsultasi spesifikasi grating & proyek industri: klik link di bio (pilarkomposit.com/links.html) atau email support@pilarkomposit.com! 👇\n\n#FRPGrating #HIGRID #LantaiPabrik #K3Industri #TeknikSipil #PabrikKimia #PILARK #PILARKComposites",
-      ttCaption: "Kenapa lantai walkway pabrik penuh lubang? 🟡 Ini cara kerja HI-GRID Molded FRP Grating PILARK—68% area terbuka, serat kaca silang 2 arah, anti slip & anti karat! 👇 #frpgrating #higrid #pabrik #engineering #pilark",
+      igCaption: "Di gardu induk listrik, pembangkit & pabrik kimia, jalur kabel besi menyimpan 2 risiko besar: cepat berkarat akibat uap asam DAN bersifat konduktif! ⚡🏭\n\nUpgrade jalur kabel industri Anda ke O-LINE FRP Cable Ladder dari PILARK Composites:\n🔹 Non-konduktif (isolator dielektrik — saat kabel bocor, rangka tetap aman 0 Volt)\n🔹 Profil pultrusion serat kaca kontinu tahan uap asam + formulasi Fire Retardant\n🔹 70% lebih ringan dari baja — pemasangan cepat & beban hanger jauh lebih hemat\n\nCek tabel beban & katalog lengkap 2026 di link bio (pilarkomposit.com/links.html) atau email support@pilarkomposit.com! 👇\n\n#FRPCableTray #CableLadder #OLINE #TeknikElektro #MEP #PowerPlant #GarduInduk #K3Listrik #PILARK",
+      ttCaption: "Kabel 380V terkelupas kena tray besi bisa mengalirkan listrik ke seluruh rangka! ⚡ Ini alasan gardu & pabrik modern pakai O-LINE FRP Cable Ladder PILARK—non-konduktif 0V aman, anti uap asam & 70% lebih ringan! 👇 #cabletray #teknikelektro #pabrik #engineering #pilark",
     },
   ];
 
@@ -1479,10 +1470,10 @@
       caption: "Pernah penasaran bagaimana air limbah dari ratusan toilet & wastafel di hotel, rumah sakit, dan gedung perkantoran diolah sebelum dibuang? 🏢💧\n\nGeser untuk melihat 4 kompartemen terintegrasi O-MAX FRP IPAL Komunal dari PILARK Composites:\n🔹 R1 — Pengendapan Awal\n🔹 R2 — Anaerobic Biofilter\n🔹 R3 — Aerobic Biofilter (Aerasi & Nitrifikasi)\n🔹 R4 — Pengendapan Akhir, Anoksik & Resirkulasi\n\nButuh desain kapasitas IPAL untuk proyek gedung Anda? Hubungi support@pilarkomposit.com atau klik link di bio!\n\n#IPALKomunal #OMAX #PengolahanAirLimbah #TeknikLingkungan #MEP #ArsitekturIndonesia #PILARK",
     },
     deck4: {
-      title: "Carousel 4 (Produk Baru) — FRP Sheet Piling vs Turap Baja",
+      title: "Carousel 4 (Produk Baru) — FRP Sheet Pile vs Turap Baja",
       sub: "6 Slide PNG (1080×1350) · Solusi dinding penahan pantai, sungai & rawa anti korosi air laut",
       dir: "assets/social/carousels/deck-04-sheet-piling",
-      caption: "Turap baja di area pantai, muara sungai, dan dermaga sering keropos karena zona splash air laut? 🌊🚧\n\nGeser untuk melihat perbandingan head-to-head Steel Sheet Pile vs FRP Sheet Piling PILARK:\n✅ 100% tahan korosi air laut, tanah asam & sinar UV\n✅ Ringan & mudah dimobilisasi ke area sempit/rawa\n✅ Profil interlocking pultrusion presisi & minim perawatan\n\nKetik \"SHEET PILE\" di komentar atau klik link bio (pilarkomposit.com/links.html) untuk spesifikasi teknisnya!\n\n#FRPSheetPiling #SheetPile #InfrastrukturPantai #NormalisasiSungai #TeknikSipil #PILARKComposites",
+      caption: "Turap baja di area pantai, muara sungai, dan dermaga sering keropos karena zona splash air laut? 🌊🚧\n\nGeser untuk melihat perbandingan head-to-head Steel Sheet Pile vs FRP Sheet Pile PILARK:\n✅ 100% tahan korosi air laut, tanah asam & sinar UV\n✅ Ringan & mudah dimobilisasi ke area sempit/rawa\n✅ Profil interlocking pultrusion presisi & minim perawatan\n\nKetik \"SHEET PILE\" di komentar atau klik link bio (pilarkomposit.com/links.html) untuk spesifikasi teknisnya!\n\n#FRPSheetPile #SheetPile #InfrastrukturPantai #NormalisasiSungai #TeknikSipil #PILARKComposites",
     },
   };
 
