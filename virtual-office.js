@@ -2098,15 +2098,58 @@
     renderCarouselDeck(activeCarouselKey);
 
     const stHost = $("voSocialStories");
-    if (stHost && !stHost.dataset.rendered) {
-      stHost.dataset.rendered = "1";
-      stHost.innerHTML = SOCIAL_STORIES.map(
-        (s) => `<article class="vo-story-card">
-          <a href="${esc(s.path)}" target="_blank" rel="noopener"><img src="${esc(s.path)}" alt="${esc(s.label)}" loading="lazy"></a>
-          <b>${esc(s.label)}</b>
-          <a class="vo-social-copy-btn" style="justify-content:center" href="${esc(s.path)}" download>⬇ Story PNG</a>
-        </article>`
-      ).join("");
+    if (stHost) {
+      const liveStories = (state.socialPosts || []).filter((p) => p.content_type === "ig_story");
+      const mergedStories = [];
+      const seenSt = new Set();
+
+      liveStories.forEach((p) => {
+        const urls = Array.isArray(p.media_urls) ? p.media_urls : [];
+        const mediaUrl = urls[0] || "";
+        const norm = mediaUrl.replace(/^https?:\/\/pilarkomposit\.com\//i, "").split("?")[0];
+        if (norm) seenSt.add(norm);
+        const schedWib = p.scheduled_at
+          ? new Date(p.scheduled_at).toLocaleString("id-ID", { timeZone: "Asia/Jakarta", day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" }) + " WIB"
+          : "—";
+        mergedStories.push({
+          path: mediaUrl ? `${mediaUrl}${mediaUrl.includes("?") ? "&" : "?"}v=20261217-ed2` : "",
+          label: `${p.post_code || "STR"} · ${p.title || "IG Story"}`,
+          sub: `${schedWib} · ${p.status || "scheduled"}`,
+          status: p.status || "scheduled",
+          isVideo: /\.mp4(\?|$)/i.test(mediaUrl),
+        });
+      });
+
+      SOCIAL_STORIES.forEach((s) => {
+        if (!seenSt.has(s.path)) {
+          mergedStories.push({
+            path: `${s.path}?v=20261217-ed2`,
+            label: s.label,
+            sub: "Editorial 9:16 Ready",
+            status: "ready",
+            isVideo: false,
+          });
+        }
+      });
+
+      stHost.innerHTML = mergedStories
+        .map((s) => {
+          const stCol = s.status === "published" ? "#16a34a" : s.status === "scheduled" ? "#7c3aed" : "#0f172a";
+          return `<article class="vo-story-card">
+            ${
+              s.isVideo
+                ? `<video controls playsinline muted preload="metadata" style="width:100%;aspect-ratio:9/16;border-radius:10px;background:#020617;object-fit:cover"><source src="${esc(s.path)}" type="video/mp4"></video>`
+                : `<a href="${esc(s.path)}" target="_blank" rel="noopener"><img src="${esc(s.path)}" alt="${esc(s.label)}" loading="lazy"></a>`
+            }
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:4px;margin-top:4px">
+              <span style="font-size:.66rem;color:#64748b;font-weight:700">${esc(s.sub)}</span>
+              <span style="font-size:.62rem;font-weight:800;padding:2px 6px;border-radius:999px;background:${stCol};color:#fff;white-space:nowrap">${esc(s.status)}</span>
+            </div>
+            <b>${esc(s.label)}</b>
+            <a class="vo-social-copy-btn" style="justify-content:center" href="${esc(s.path)}" download>⬇ ${s.isVideo ? "Video MP4" : "Story PNG"}</a>
+          </article>`;
+        })
+        .join("");
     }
 
     renderGraphicMaker();
