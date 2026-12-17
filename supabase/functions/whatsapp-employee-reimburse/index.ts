@@ -25,9 +25,13 @@ import {
 } from "../_shared/whatsapp.ts";
 
 const VISION_MODELS = [
-  "gemini-2.5-flash",
-  "gemini-2.0-flash",
-  "gemini-2.5-flash-lite",
+  "gemini-3.1-flash-lite",
+  "gemini-3.5-flash-lite",
+  "gemini-3.5-flash",
+  "gemini-3.6-flash",
+  "gemini-3.8-flash",
+  "gemini-3-flash-preview",
+  "gemini-flash-latest",
 ];
 
 function todayWibIso(): string {
@@ -167,6 +171,7 @@ async function extractReceiptWithGemini(
     `}\n` +
     `Important: For Indonesian receipts, dots like 125.000 mean 125000 (one hundred twenty-five thousand), NOT 125.`;
 
+  const errors: string[] = [];
   for (const model of VISION_MODELS) {
     try {
       const res = await fetch(
@@ -191,16 +196,25 @@ async function extractReceiptWithGemini(
           signal: AbortSignal.timeout(25000),
         },
       );
-      if (!res.ok) continue;
+      if (!res.ok) {
+        const errSnippet = (await res.text().catch(() => "")).slice(0, 140);
+        errors.push(`${model}:${res.status}`);
+        console.warn(`Gemini OCR HTTP ${res.status} on ${model}:`, errSnippet);
+        continue;
+      }
       const json = await res.json();
       const rawText = json?.candidates?.[0]?.content?.parts?.[0]?.text || "";
-      if (!rawText) continue;
+      if (!rawText) {
+        errors.push(`${model}:empty`);
+        continue;
+      }
       const cleaned = rawText.replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/i, "").trim();
       const parsed = JSON.parse(cleaned);
       if (parsed && typeof parsed === "object") {
-        return parsed as Record<string, unknown>;
+        return { ...(parsed as Record<string, unknown>), ocr_model: model };
       }
     } catch (err) {
+      errors.push(`${model}:err`);
       console.warn(`Gemini OCR failed on ${model}:`, err);
     }
   }
@@ -214,6 +228,7 @@ async function extractReceiptWithGemini(
     expense_category: "other",
     description: caption || "Struk reimburse via WhatsApp (perlu verifikasi manual)",
     confidence: "low",
+    ocr_errors: errors,
   };
 }
 
