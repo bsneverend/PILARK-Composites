@@ -220,8 +220,17 @@ async function loadRecent(skipSync=false){
    :canReviewDraft
     ?'<button type="button" class="accounting-small-btn transaction-edit-btn" data-review-draft="'+esc(x.id)+'">Review & Send →</button>'
     :Number(x.odoo_expense_id)?'<span class="field-help">Managed in Odoo</span>':'—';
-  return '<tr><td>'+esc(x.transaction_date||'')+'</td><td>'+esc(x.input_type==='reimbursement'?'Reimbursement':'Payment Request')+waPill+'</td><td>'+esc(x.reference||'—')+'</td><td>'+esc(x.description||'—')+'</td><td class="num">'+money(x.amount)+'</td><td><span class="accounting-status-badge '+expenseStatusClass(odooState)+'">'+esc(Number(x.odoo_expense_id)?expenseStatusLabel(odooState):x.status)+'</span></td><td>'+(x.odoo_expense_id?'Expense #'+esc(String(x.odoo_expense_id)):(x.odoo_move_id?'Journal #'+esc(String(x.odoo_move_id)):'—'))+'</td><td>'+action+'</td></tr>'
- }).join('')||'<tr><td colspan="8">No transaction inputs yet.</td></tr>';
+  return '<tr class="tx-row">'+
+   '<td class="tx-cell-date" data-label="Date">'+esc(x.transaction_date||'')+'</td>'+
+   '<td class="tx-cell-type" data-label="Type">'+esc(x.input_type==='reimbursement'?'Reimbursement':'Payment Request')+waPill+'</td>'+
+   '<td class="tx-cell-ref" data-label="Reference">'+esc(x.reference||'—')+'</td>'+
+   '<td class="tx-cell-desc" data-label="Description">'+esc(x.description||'—')+'</td>'+
+   '<td class="tx-cell-amount num" data-label="Amount">'+money(x.amount)+'</td>'+
+   '<td class="tx-cell-status" data-label="Status"><span class="accounting-status-badge '+expenseStatusClass(odooState)+'">'+esc(Number(x.odoo_expense_id)?expenseStatusLabel(odooState):x.status)+'</span></td>'+
+   '<td class="tx-cell-odoo" data-label="Odoo">'+(x.odoo_expense_id?'<span class="tx-odoo-pill">Expense #'+esc(String(x.odoo_expense_id))+'</span>':(x.odoo_move_id?'<span class="tx-odoo-pill">Journal #'+esc(String(x.odoo_move_id))+'</span>':'—'))+'</td>'+
+   '<td class="tx-cell-action" data-label="Actions">'+action+'</td>'+
+   '</tr>'
+ }).join('')||'<tr><td colspan="8" class="tx-empty-cell">No transaction inputs yet.</td></tr>';
  body.querySelectorAll('[data-edit-transaction]').forEach(btn=>btn.addEventListener('click',()=>editTransaction(btn.dataset.editTransaction)));
  body.querySelectorAll('[data-review-draft]').forEach(btn=>btn.addEventListener('click',()=>loadDraftForReview(btn.dataset.reviewDraft)));
 }
@@ -546,17 +555,17 @@ function renderWaReimburseHistory(){
    ?'<button type="button" class="wa-dir-btn is-primary" data-open-wa-draft="'+esc(r.transaction_input_id)+'">Review Draft →</button>'
    :'—';
   const when=r.created_at?new Date(r.created_at).toLocaleString('id-ID',{dateStyle:'short',timeStyle:'short'}):'—';
-  return '<tr>'+
-   '<td><small>'+esc(when)+'</small></td>'+
-   '<td><strong>'+esc(r.employee_name||'Employee')+'</strong><br><small>+'+esc(r.wa_phone||'')+'</small></td>'+
-   '<td><span class="wa-log-dir '+(isIn?'inbound':'outbound')+'">'+(isIn?'Karyawan → Clara':'Clara → Karyawan')+'</span></td>'+
-   '<td><div class="wa-log-msg">'+esc(r.caption_or_text||(r.receipt_name?'[Lampiran: '+r.receipt_name+']':'—'))+'</div></td>'+
-   '<td>'+receiptCell+'</td>'+
-   '<td class="num">'+extSummary+'</td>'+
-   '<td><span class="accounting-status-badge '+esc(r.processing_status||'received')+'">'+esc(waReimbStatusLabel(r.processing_status))+'</span>'+(r.error_message?'<br><small style="color:#b91c1c">'+esc(r.error_message)+'</small>':'')+'</td>'+
-   '<td>'+actionCell+'</td>'+
+  return '<tr class="tx-kv-row">'+
+   '<td data-label="Time"><small>'+esc(when)+'</small></td>'+
+   '<td data-label="Employee"><strong>'+esc(r.employee_name||'Employee')+'</strong><br><small>+'+esc(r.wa_phone||'')+'</small></td>'+
+   '<td data-label="Direction"><span class="wa-log-dir '+(isIn?'inbound':'outbound')+'">'+(isIn?'Karyawan → Clara':'Clara → Karyawan')+'</span></td>'+
+   '<td data-label="Message"><div class="wa-log-msg">'+esc(r.caption_or_text||(r.receipt_name?'[Lampiran: '+r.receipt_name+']':'—'))+'</div></td>'+
+   '<td data-label="Receipt">'+receiptCell+'</td>'+
+   '<td class="num" data-label="Extracted">'+extSummary+'</td>'+
+   '<td data-label="Status"><span class="accounting-status-badge '+esc(r.processing_status||'received')+'">'+esc(waReimbStatusLabel(r.processing_status))+'</span>'+(r.error_message?'<br><small style="color:#b91c1c">'+esc(r.error_message)+'</small>':'')+'</td>'+
+   '<td data-label="Action">'+actionCell+'</td>'+
    '</tr>';
- }).join('')||'<tr><td colspan="8">Belum ada riwayat reimburse WhatsApp karyawan. Tambahkan karyawan di tab "Employee WA Directory" lalu kirim foto struk ke +62 856-0797-6800.</td></tr>';
+ }).join('')||'<tr><td colspan="8" class="tx-empty-cell">Belum ada riwayat reimburse WhatsApp karyawan. Tambahkan karyawan di tab "Employee WA Directory" lalu kirim foto struk ke +62 856-0797-6800.</td></tr>';
 
  body.querySelectorAll('[data-open-receipt]').forEach(b=>b.addEventListener('click',()=>openStoredReceipt(b.dataset.openReceipt)));
  body.querySelectorAll('[data-open-wa-draft]').forEach(b=>b.addEventListener('click',()=>loadDraftForReview(b.dataset.openWaDraft)));
@@ -660,19 +669,19 @@ async function loadWaEmployeeDirectory(){
    const odooInfo=r.odoo_employee_name||r.odoo_partner_name
     ?('<span>'+esc(r.odoo_employee_name||'—')+'</span>'+(r.odoo_partner_name?'<br><small>Partner: '+esc(r.odoo_partner_name)+'</small>':''))
     :'<span class="field-help">Belum ditautkan</span>';
-   return '<tr>'+
-    '<td><strong>'+esc(r.employee_name)+'</strong>'+(r.notes?'<br><small>'+esc(r.notes)+'</small>':'')+'</td>'+
-    '<td>+'+esc(r.wa_phone)+'</td>'+
-    '<td>'+esc(r.department||'—')+'<br><small>'+esc(r.role_type||'employee')+'</small></td>'+
-    '<td>'+odooInfo+'</td>'+
-    '<td><span class="accounting-status-badge '+(r.is_active?'approved':'error')+'">'+(r.is_active?'Active':'Paused')+'</span></td>'+
-    '<td><div class="wa-dir-actions">'+
+   return '<tr class="tx-kv-row">'+
+    '<td data-label="Employee"><strong>'+esc(r.employee_name)+'</strong>'+(r.notes?'<br><small>'+esc(r.notes)+'</small>':'')+'</td>'+
+    '<td data-label="WhatsApp">+'+esc(r.wa_phone)+'</td>'+
+    '<td data-label="Dept / Role">'+esc(r.department||'—')+'<br><small>'+esc(r.role_type||'employee')+'</small></td>'+
+    '<td data-label="Odoo Link">'+odooInfo+'</td>'+
+    '<td data-label="Status"><span class="accounting-status-badge '+(r.is_active?'approved':'error')+'">'+(r.is_active?'Active':'Paused')+'</span></td>'+
+    '<td data-label="Actions"><div class="wa-dir-actions">'+
       '<button type="button" class="wa-dir-btn is-primary" data-edit-emp="'+esc(r.id)+'">Edit</button>'+
       '<button type="button" class="wa-dir-btn" data-toggle-emp="'+esc(r.id)+'" data-next-active="'+(r.is_active?'0':'1')+'">'+(r.is_active?'Pause':'Activate')+'</button>'+
       '<button type="button" class="wa-dir-btn is-danger" data-del-emp="'+esc(r.id)+'">Delete</button>'+
     '</div></td>'+
     '</tr>';
-  }).join('')||'<tr><td colspan="6">Belum ada karyawan terdaftar. Tambahkan nama &amp; nomor WA karyawan di form sebelah kiri.</td></tr>';
+  }).join('')||'<tr><td colspan="6" class="tx-empty-cell">Belum ada karyawan terdaftar. Tambahkan nama &amp; nomor WA karyawan di form sebelah kiri.</td></tr>';
 
   body.querySelectorAll('[data-edit-emp]').forEach(b=>b.addEventListener('click',()=>editWaEmployee(b.dataset.editEmp)));
   body.querySelectorAll('[data-toggle-emp]').forEach(b=>b.addEventListener('click',()=>toggleWaEmployeeActive(b.dataset.toggleEmp,b.dataset.nextActive==='1')));
