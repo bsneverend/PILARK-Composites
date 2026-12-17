@@ -2444,4 +2444,22 @@ html,body{max-width:100%;overflow-x:clip;-webkit-text-size-adjust:100%}
   }
 }
 
+/* Unified Portal Login Destination Selector (AI Digital Office vs PILARK CMS & ERP) */
+.login-dest-wrap{display:grid;gap:8px}
+.login-dest-label{font-size:.74rem;font-weight:900;letter-spacing:.08em;text-transform:uppercase;color:#526b78}
+.login-dest-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.login-dest-card{position:relative;display:grid;gap:3px;text-align:left;padding:13px 14px;border-radius:16px;border:1.5px solid #d5e4ec;background:#f8fbfd;color:#122937;cursor:pointer;transition:all .18s ease}
+.login-dest-card:hover{border-color:#7dd3fc;background:#f0f9ff;transform:translateY(-1px)}
+.login-dest-card.active{border-color:#08a6e8;background:linear-gradient(145deg,#071520,#0d2739);color:#fff;box-shadow:0 12px 26px rgba(7,21,32,.24),0 0 0 3px rgba(8,166,232,.18)}
+.login-dest-ico{font-size:1.2rem;line-height:1;margin-bottom:2px}
+.login-dest-card b{font-family:"Space Grotesk",Inter,sans-serif;font-size:.9rem;font-weight:800;line-height:1.2}
+.login-dest-card small{font-size:.7rem;font-weight:600;color:#627b88}
+.login-dest-card.active small{color:#9ad9f7}
+.login-session-pill{padding:10px 13px;border-radius:12px;background:#ecfdf5;border:1px solid #a7f3d0;color:#065f46;font-size:.76rem;font-weight:700;line-height:1.4}
+@media(max-width:520px){
+  .login-card{padding:26px 20px;border-radius:24px}
+  .login-card h1{font-size:2.2rem}
+  .login-dest-card{padding:11px 11px}
+}
+
 

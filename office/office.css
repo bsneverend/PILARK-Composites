@@ -836,9 +836,9 @@ body.office-zen [data-glass-panel]:not(.is-solid):not(:hover):not(:focus-within)
     display: none;
   }
 
-  /* Horizontal floating dock below topbar on mobile */
+  /* Horizontal floating dock cleanly positioned directly below topbar (zero overlap!) */
   .office-nav-dock {
-    top: calc(max(8px, env(safe-area-inset-top)) + 90px);
+    top: calc(var(--office-top-h, 126px) + 8px);
     left: 8px;
     right: 8px;
     transform: none;
@@ -891,7 +891,7 @@ body.office-zen [data-glass-panel]:not(.is-solid):not(:hover):not(:focus-within)
 
   .office-workspace-sheet,
   .office-workspace-sheet.is-wide {
-    top: calc(max(8px, env(safe-area-inset-top)) + 144px);
+    top: calc(var(--office-dock-bottom, 178px) + 8px);
     left: 8px;
     right: 8px;
     bottom: max(60px, calc(54px + env(safe-area-inset-bottom)));

@@ -105,21 +105,70 @@
 
   function makeBrandWallTexture(THREE) {
     const c = document.createElement("canvas");
-    c.width = 512; c.height = 160;
+    c.width = 1024;
+    c.height = 320;
     const g = c.getContext("2d");
-    g.fillStyle = "#0f2233";
-    g.fillRect(0, 0, 512, 160);
-    g.fillStyle = "#08a6e8";
-    g.fillRect(0, 148, 512, 12);
-    g.fillStyle = "#ffffff";
-    g.font = "bold 52px 'Space Grotesk', Inter, sans-serif";
-    g.textAlign = "center";
-    g.fillText("PILARK", 256, 76);
-    g.fillStyle = "#7dd3fc";
-    g.font = "600 18px Inter, sans-serif";
-    g.fillText("COMPOSITES · DIGITAL HEADQUARTERS", 256, 114);
+
+    function paintPlaqueBase() {
+      const grad = g.createLinearGradient(0, 0, 1024, 320);
+      grad.addColorStop(0, "#081724");
+      grad.addColorStop(0.5, "#0f263a");
+      grad.addColorStop(1, "#081724");
+      g.fillStyle = grad;
+      g.fillRect(0, 0, 1024, 320);
+
+      // Subtle architectural metallic top bevel & inner frame
+      g.fillStyle = "rgba(125, 211, 252, 0.22)";
+      g.fillRect(0, 0, 1024, 3);
+      g.strokeStyle = "rgba(148, 218, 248, 0.16)";
+      g.lineWidth = 2;
+      g.strokeRect(18, 16, 988, 272);
+
+      // Signature PILARK cyan architectural bottom accent strip
+      const barGrad = g.createLinearGradient(0, 0, 1024, 0);
+      barGrad.addColorStop(0, "#0284c7");
+      barGrad.addColorStop(0.5, "#38bdf8");
+      barGrad.addColorStop(1, "#0284c7");
+      g.fillStyle = barGrad;
+      g.fillRect(0, 300, 1024, 20);
+
+      // Subtle executive subtitle
+      g.fillStyle = "#8ed6f6";
+      g.font = "700 22px Inter, 'Space Grotesk', sans-serif";
+      g.textAlign = "center";
+      g.fillText("D I G I T A L   H E A D Q U A R T E R S", 512, 266);
+    }
+
+    paintPlaqueBase();
+
     const tex = new THREE.CanvasTexture(c);
     tex.encoding = THREE.sRGBEncoding;
+    tex.anisotropy = 8;
+
+    // Load the official vector PILARK Composites logo onto the 3D headquarters plaque
+    const logoImg = new Image();
+    logoImg.crossOrigin = "anonymous";
+    logoImg.onload = () => {
+      paintPlaqueBase();
+      const targetW = 740;
+      const aspect = (logoImg.naturalWidth && logoImg.naturalHeight)
+        ? logoImg.naturalWidth / logoImg.naturalHeight
+        : 1125 / 240;
+      const targetH = targetW / aspect;
+      const x = (1024 - targetW) / 2;
+      const y = 44 + (168 - targetH) / 2;
+      g.drawImage(logoImg, x, y, targetW, targetH);
+      tex.needsUpdate = true;
+    };
+    logoImg.onerror = () => {
+      g.fillStyle = "#ffffff";
+      g.font = "bold 92px 'Space Grotesk', Inter, sans-serif";
+      g.textAlign = "center";
+      g.fillText("PILARK", 512, 165);
+      tex.needsUpdate = true;
+    };
+    logoImg.src = "/assets/pilark-logo-footer.svg";
+
     return tex;
   }
 

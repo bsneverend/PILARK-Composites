@@ -255,42 +255,73 @@
   }
 
   // ==========================================================================
-  // 3. SHARED SUPABASE AUTH & BOOTSTRAP
+  // 2B. DYNAMIC MOBILE HUD LAYOUT SYNC (Zero Topbar / Dock Overlap on iPhone)
   // ==========================================================================
+  function initMobileHudLayoutSync() {
+    const topbar = document.querySelector(".office-topbar");
+    const dock = document.querySelector(".office-nav-dock");
+    const update = () => {
+      if (topbar && !topbar.hidden) {
+        const r = topbar.getBoundingClientRect();
+        if (r.height > 0) {
+          document.documentElement.style.setProperty("--office-top-h", `${Math.ceil(r.bottom)}px`);
+        }
+      }
+      if (dock && !dock.hidden) {
+        const dr = dock.getBoundingClientRect();
+        if (dr.height > 0) {
+          document.documentElement.style.setProperty("--office-dock-bottom", `${Math.ceil(dr.bottom)}px`);
+        }
+      }
+    };
+    if (typeof ResizeObserver === "function") {
+      const ro = new ResizeObserver(update);
+      if (topbar) ro.observe(topbar);
+      if (dock) ro.observe(dock);
+    }
+    window.addEventListener("resize", update, { passive: true });
+    requestAnimationFrame(update);
+    setTimeout(update, 180);
+    setTimeout(update, 500);
+  }
+
+  // ==========================================================================
+  // 3. UNIFIED PORTAL AUTH BRIDGE (Redirects to single /admin.html login page)
+  // ==========================================================================
+  const PORTAL_OFFICE_KEY = "pilark_office_entered_v1";
+  const PORTAL_CMS_KEY = "pilark_cms_entered_v1";
+
+  function redirectToUnifiedLogin() {
+    sessionStorage.removeItem(PORTAL_OFFICE_KEY);
+    window.location.replace("/admin.html?target=office");
+  }
+
   async function verifyOfficeAccess(client) {
     try {
       const { data, error } = await client.rpc("cms_get_my_access");
-      if (error) return true; // Let ai_office_get_overview RLS enforce cleanly if RPC absent
+      if (error) return true;
       const roles = Array.isArray(data?.roles) ? data.roles : [];
       const perms = Array.isArray(data?.permissions) ? data.permissions : [];
       if (roles.includes("admin") || perms.includes("*") || perms.includes("ai_office.view") || perms.includes("ai_office.manage")) {
         return true;
       }
-      return perms.length === 0 ? false : false;
+      return false;
     } catch (_) {
       return true;
     }
-  }
-
-  function showLogin(msg = "") {
-    if ($("officeApp")) $("officeApp").hidden = true;
-    if ($("officeLoginOverlay")) $("officeLoginOverlay").hidden = false;
-    if ($("officeLoginStatus")) $("officeLoginStatus").textContent = msg;
   }
 
   async function enterSpatialOffice() {
     if ($("officeLoginOverlay")) $("officeLoginOverlay").hidden = true;
     if ($("officeApp")) $("officeApp").hidden = false;
 
-    // Boot shared live Virtual Office engine (loads Supabase data, 3D HQ, Realtime, MAYA)
     if (typeof window.initVirtualOffice === "function") {
       await window.initVirtualOffice();
     }
 
-    // Start in clean Full-Screen 3D Stage mode (no drawer blocking the 3D view)
     closeWorkspaceSheet();
+    initMobileHudLayoutSync();
 
-    // Ensure Three.js canvas matches exact full-screen 100vw x 100dvh viewport
     requestAnimationFrame(() => window.dispatchEvent(new Event("resize")));
     setTimeout(() => window.dispatchEvent(new Event("resize")), 260);
   }
@@ -301,65 +332,41 @@
 
     const client = window.PILARK_CMS?.client;
     if (!client) {
-      showLogin("Konfigurasi Supabase belum tersedia.");
+      redirectToUnifiedLogin();
       return;
-    }
-
-    const loginForm = $("officeLoginForm");
-    if (loginForm) {
-      loginForm.addEventListener("submit", async (e) => {
-        e.preventDefault();
-        const email = $("officeEmail")?.value.trim() || "";
-        const password = $("officePassword")?.value || "";
-        const statusEl = $("officeLoginStatus");
-        const btn = $("officeLoginBtn");
-        if (!email || !password) {
-          if (statusEl) statusEl.textContent = "Masukkan email dan password Anda.";
-          return;
-        }
-        try {
-          if (btn) btn.disabled = true;
-          if (statusEl) statusEl.textContent = "Memverifikasi akses…";
-          const { error } = await client.auth.signInWithPassword({ email, password });
-          if (error) throw error;
-          const allowed = await verifyOfficeAccess(client);
-          if (!allowed) {
-            await client.auth.signOut().catch(() => {});
-            throw new Error("Akun ini belum memiliki izin akses AI Virtual Office.");
-          }
-          if (statusEl) statusEl.textContent = "";
-          await enterSpatialOffice();
-        } catch (err) {
-          if (statusEl) statusEl.textContent = err?.message || "Gagal login. Silakan coba lagi.";
-        } finally {
-          if (btn) btn.disabled = false;
-        }
-      });
     }
 
     $("officeLogoutBtn")?.addEventListener("click", async () => {
       try {
         await client.auth.signOut();
       } catch (_) {}
-      showLogin("");
-      $("officeLoginForm")?.reset();
+      sessionStorage.removeItem(PORTAL_OFFICE_KEY);
+      sessionStorage.removeItem(PORTAL_CMS_KEY);
+      window.location.href = "/admin.html?target=office";
     });
 
-    // Check existing session (automatically logs in if already authenticated in /admin.html!)
+    const params = new URLSearchParams(window.location.search);
+    const directFromCms = params.get("direct") === "1";
+    const enteredViaPortal = sessionStorage.getItem(PORTAL_OFFICE_KEY) === "1";
+
     try {
       const { data: { session } } = await client.auth.getSession();
-      if (session) {
-        const allowed = await verifyOfficeAccess(client);
-        if (allowed) {
-          await enterSpatialOffice();
-        } else {
-          showLogin("Akun Anda tidak memiliki izin akses AI Virtual Office.");
-        }
-      } else {
-        showLogin("");
+      if (!session || (!directFromCms && !enteredViaPortal)) {
+        redirectToUnifiedLogin();
+        return;
       }
-    } catch (err) {
-      showLogin("Gagal memverifikasi sesi login. Silakan masuk kembali.");
+      const allowed = await verifyOfficeAccess(client);
+      if (!allowed) {
+        redirectToUnifiedLogin();
+        return;
+      }
+      sessionStorage.setItem(PORTAL_OFFICE_KEY, "1");
+      if (directFromCms && window.history?.replaceState) {
+        window.history.replaceState({}, "", window.location.pathname);
+      }
+      await enterSpatialOffice();
+    } catch (_) {
+      redirectToUnifiedLogin();
     }
   }
 

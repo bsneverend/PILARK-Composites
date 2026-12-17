@@ -1111,37 +1111,100 @@ document.addEventListener('DOMContentLoaded',async()=>{
 
   await loadCloudState().catch(err=>console.warn('CMS data will load after sign-in:',err));
 
+  const LOGIN_TARGET_KEY = 'pilark_login_target_v1';
+  const PORTAL_CMS_KEY = 'pilark_cms_entered_v1';
+  const PORTAL_OFFICE_KEY = 'pilark_office_entered_v1';
+  const urlParams = new URLSearchParams(window.location.search);
+  const fromOfficeSwitch = urlParams.get('from') === 'office';
+  const requestedTarget = urlParams.get('target');
+  let activeDeviceSession = null;
+
+  function setLoginTarget(target){
+    const chosen = target === 'cms' ? 'cms' : 'office';
+    const hiddenInput = document.getElementById('loginTargetInput');
+    if(hiddenInput) hiddenInput.value = chosen;
+    try{ localStorage.setItem(LOGIN_TARGET_KEY, chosen); }catch(_){}
+    document.querySelectorAll('[data-login-target]').forEach(btn=>{
+      const isSelected = btn.dataset.loginTarget === chosen;
+      btn.classList.toggle('active', isSelected);
+      btn.setAttribute('aria-pressed', String(isSelected));
+    });
+    const loginBtn = document.getElementById('loginBtn');
+    if(loginBtn){
+      loginBtn.textContent = chosen === 'office'
+        ? 'Masuk ke AI Digital Office →'
+        : 'Masuk ke PILARK CMS & ERP →';
+    }
+  }
+
+  document.querySelectorAll('[data-login-target]').forEach(btn=>{
+    btn.addEventListener('click',()=>setLoginTarget(btn.dataset.loginTarget));
+  });
+  const savedTarget = (()=>{ try{ return localStorage.getItem(LOGIN_TARGET_KEY); }catch(_){ return null; } })();
+  setLoginTarget(requestedTarget === 'cms' || requestedTarget === 'office' ? requestedTarget : (savedTarget || 'office'));
+
+  async function enterCmsWorkspace(){
+    await loadCloudState();
+    renderProducts(document.getElementById('productSearch')?.value||'');
+    updateStats();
+    enterDashboard();
+    sessionStorage.setItem(PORTAL_CMS_KEY, '1');
+    try{
+      await loadAdminAccess();
+      checkZohoConnectionOnCmsLogin();
+      showFirstAllowedView();
+    }catch(err){
+      console.error('Role access load failed; hiding protected modules:',err.message);
+      adminAccessState={roles:[],permissions:[],userId:null,loaded:true};
+      applyAdminAccess();
+      showView('settings');
+    }
+    loadAdminChats();
+    if(adminChatState.timer)clearInterval(adminChatState.timer);
+    adminChatState.timer=setInterval(()=>{loadAdminChats();if(adminChatState.selected)loadAdminChatMessages();},5000);
+  }
+
   if(loginForm){
     loginForm.addEventListener('submit',async e=>{
       e.preventDefault();
       const email=document.getElementById('adminEmail')?.value.trim()||'';
       const password=document.getElementById('adminPassword')?.value||'';
+      const target=document.getElementById('loginTargetInput')?.value==='cms'?'cms':'office';
+      const sessionEmail=(activeDeviceSession?.user?.email||'').toLowerCase();
+      const reuseExistingSession=Boolean(activeDeviceSession && !password && (!email || email.toLowerCase()===sessionEmail));
 
-      if(!email||!password){if(loginStatus) loginStatus.textContent='Please enter your email and password.';return;}
+      if(!reuseExistingSession && (!email||!password)){
+        if(loginStatus) loginStatus.textContent='Silakan masukkan email dan password Anda.';
+        return;
+      }
 
       try{
         // Clear the previous account's permissions before authenticating another user.
         adminAccessState={roles:[],permissions:[],userId:null,loaded:false};
         applyAdminAccess();
-        if(loginStatus) loginStatus.textContent='Signing in...';
-        const {error}=await window.PILARK_CMS.client.auth.signInWithPassword({email,password});
-        if(error) throw error;
-        await loadCloudState();
-        renderProducts(document.getElementById('productSearch')?.value||'');
-        updateStats();
+        if(loginStatus) loginStatus.textContent='Memverifikasi akses…';
+        if(!reuseExistingSession){
+          const {data:authData,error}=await window.PILARK_CMS.client.auth.signInWithPassword({email,password});
+          if(error) throw error;
+          activeDeviceSession=authData?.session||activeDeviceSession;
+        }
         try{
           await loadAdminAccess();
         }catch(accessError){
-          // Never keep the previous account's permissions if the access RPC fails.
           adminAccessState={roles:[],permissions:[],userId:null,loaded:true};
           applyAdminAccess();
           await window.PILARK_CMS.client.auth.signOut().catch(()=>{});
-          throw new Error('Unable to load your role permissions. Please try again. '+(accessError?.message||''));
+          activeDeviceSession=null;
+          throw new Error('Gagal memuat izin role akun Anda. Silakan coba lagi. '+(accessError?.message||''));
         }
         if(loginStatus) loginStatus.textContent='';
-        enterDashboard();
-        checkZohoConnectionOnCmsLogin();
-        showFirstAllowedView();
+        if(target==='office'){
+          sessionStorage.setItem(PORTAL_OFFICE_KEY,'1');
+          sessionStorage.removeItem(PORTAL_CMS_KEY);
+          window.location.href='/office/';
+          return;
+        }
+        await enterCmsWorkspace();
       }catch(err){
         if(loginStatus) loginStatus.textContent=err?.message||'Unable to sign in.';
       }
@@ -1216,12 +1279,16 @@ document.addEventListener('DOMContentLoaded',async()=>{
     const logoutBtn=document.getElementById('logoutBtn');
     if(logoutBtn) logoutBtn.onclick=async()=>{
       try{await window.PILARK_CMS.client.auth.signOut();}catch(err){console.warn('Sign out failed:',err);}
+      activeDeviceSession=null;
       sessionStorage.removeItem(SESSION_KEY);
-      // Remove the old user's role state immediately; the next login must fetch
-      // permissions again for the newly authenticated Supabase user.
+      sessionStorage.removeItem(PORTAL_CMS_KEY);
+      sessionStorage.removeItem(PORTAL_OFFICE_KEY);
+      const pill=document.getElementById('loginSessionPill');
+      if(pill){pill.hidden=true;pill.textContent='';}
       adminAccessState={roles:[],permissions:[],userId:null,loaded:false};
       applyAdminAccess();
       document.getElementById('loginForm').reset();
+      setLoginTarget(document.getElementById('loginTargetInput')?.value||'office');
       showLogin('');
     };
 
@@ -1232,23 +1299,26 @@ document.addEventListener('DOMContentLoaded',async()=>{
 
   try{
     const {data:{session}}=await window.PILARK_CMS.client.auth.getSession();
-    if(session){
-      await loadCloudState();
-      enterDashboard();
-      try{
-        await loadAdminAccess();
-        checkZohoConnectionOnCmsLogin();
-        showFirstAllowedView();
-      }catch(err){
-        console.error('Role access load failed; hiding protected modules:',err.message);
-        adminAccessState={roles:[],permissions:[],userId:null,loaded:true};
-        applyAdminAccess();
-        showView('settings');
+    activeDeviceSession=session||null;
+    const alreadyInCms=sessionStorage.getItem(PORTAL_CMS_KEY)==='1';
+    if(session && (fromOfficeSwitch || alreadyInCms)){
+      if(fromOfficeSwitch && window.history?.replaceState){
+        window.history.replaceState({},'',window.location.pathname);
       }
-      loadAdminChats();
-      if(adminChatState.timer)clearInterval(adminChatState.timer);adminChatState.timer=setInterval(()=>{loadAdminChats();if(adminChatState.selected)loadAdminChatMessages();},5000);
+      await enterCmsWorkspace();
     }else{
       showLogin('');
+      const pill=document.getElementById('loginSessionPill');
+      const emailInput=document.getElementById('adminEmail');
+      if(session?.user?.email){
+        if(emailInput && !emailInput.value) emailInput.value=session.user.email;
+        if(pill){
+          pill.hidden=false;
+          pill.textContent=`✓ Akun aktif di perangkat ini (${session.user.email}) — pilih AI Digital Office atau CMS lalu klik tombol Masuk.`;
+        }
+      }else if(pill){
+        pill.hidden=true;
+      }
     }
   }catch(err){
     showLogin('Unable to verify your login session. Please sign in again.');
