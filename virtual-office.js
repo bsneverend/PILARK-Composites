@@ -1723,18 +1723,21 @@
     const swHost = $("voMayaSwitches");
     if (swHost) {
       const toggles = [
-        ["auto_generate_content", "✦ Auto-Buat Konten"],
-        ["auto_publish_videos", "🎬 Auto-Publish Video & Carousel"],
-        ["auto_publish_stories", "📱 Auto-Publish IG Story (3×/hari)"],
-        ["auto_reply_comments", "💬 Auto-Reply Komentar YT/IG/TT"],
-        ["auto_escalate_leads_to_sales", "🎯 Lead Komentar → Sales CRM (RAMA)"],
+        ["auto_generate_content", "✨", "Auto-Buat Konten"],
+        ["auto_publish_videos", "🎬", "Auto-Publish Video & Carousel"],
+        ["auto_publish_stories", "📱", "Auto-Publish IG Story (3×/hari)"],
+        ["auto_reply_comments", "💬", "Auto-Reply Komentar YT/IG/TT"],
+        ["auto_escalate_leads_to_sales", "🎯", "Lead Komentar → Sales CRM (RAMA)"],
       ];
+      swHost.className = "vo-maya-switches";
+      swHost.removeAttribute("style");
       swHost.innerHTML = toggles
-        .map(([k, label]) => {
+        .map(([k, icon, label]) => {
           const on = cfg[k] !== false;
-          return `<label style="display:inline-flex;align-items:center;gap:7px;padding:7px 12px;border-radius:999px;border:1px solid ${on ? "#bbf7d0" : "#e2e8f0"};background:${on ? "#f0fdf4" : "#f8fafc"};font-size:.76rem;font-weight:700;color:${on ? "#166534" : "#64748b"};cursor:pointer">
-            <input type="checkbox" data-maya-toggle="${esc(k)}" ${on ? "checked" : ""} ${state.canManage ? "" : "disabled"}>
-            <span>${esc(label)}</span>
+          return `<label class="vo-maya-switch ${on ? "is-on" : ""}">
+            <span class="vo-maya-switch-label"><span class="vo-maya-switch-ico">${icon}</span><span>${esc(label)}</span></span>
+            <input type="checkbox" class="vo-maya-switch-input" data-maya-toggle="${esc(k)}" ${on ? "checked" : ""} ${state.canManage ? "" : "disabled"}>
+            <span class="vo-maya-switch-track" aria-hidden="true"></span>
           </label>`;
         })
         .join("");

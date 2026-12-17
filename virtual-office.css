@@ -511,5 +511,34 @@
   .vo-social-carousel-grid,.vo-social-stories-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
 }
 
+/* Premium Command Center Tab Emblem & Light-Surface Executive Buttons */
+.vo-tab-icon-badge{display:inline-flex;align-items:center;justify-content:center;width:18px;height:18px;flex:0 0 auto;vertical-align:middle;filter:drop-shadow(0 2px 5px rgba(37,99,235,.28))}
+.vo-tab-icon-badge svg{display:block;width:18px;height:18px}
+.vo-btn-light,.panel .vo-btn-dark{display:inline-flex;align-items:center;justify-content:center;gap:6px;border:1px solid #cfe0ea;border-radius:12px;padding:10px 14px;min-height:40px;background:#f5fafe;color:#0b2230;font-weight:700;font-size:.8rem;text-decoration:none;cursor:pointer;white-space:nowrap;transition:all .15s ease;box-shadow:0 2px 6px rgba(7,16,23,.04)}
+.vo-btn-light:hover,.panel .vo-btn-dark:hover{background:#e8f4fc;border-color:#7dd3fc;color:#0369a1;transform:translateY(-1px)}
+
+/* MAYA Autopilot Action Bar & Sleek iOS-Style Switches */
+.vo-maya-actions{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.vo-maya-actions .vo-btn-glow,.vo-maya-actions .vo-btn-light{min-height:40px;font-size:.79rem;padding:9px 14px}
+.vo-maya-switches{display:flex;flex-wrap:wrap;gap:9px;margin:14px 0 16px}
+.vo-maya-switch{display:inline-flex;align-items:center;justify-content:space-between;gap:10px;padding:8px 12px;border-radius:12px;border:1px solid #dbe7ef;background:#f8fbfd;font-size:.77rem;font-weight:700;color:#475569;cursor:pointer;user-select:none;transition:all .15s ease}
+.vo-maya-switch.is-on{border-color:#bae6fd;background:#f0f9ff;color:#0b293b}
+.vo-maya-switch-label{display:inline-flex;align-items:center;gap:7px;min-width:0}
+.vo-maya-switch-ico{font-size:.9rem;line-height:1;flex:0 0 auto}
+.vo-maya-switch-input{position:absolute;opacity:0;width:1px;height:1px;pointer-events:none}
+.vo-maya-switch-track{position:relative;width:36px;height:21px;border-radius:999px;background:#cbd5e1;flex:0 0 auto;transition:background .18s ease}
+.vo-maya-switch-track::after{content:"";position:absolute;top:2.5px;left:2.5px;width:16px;height:16px;border-radius:50%;background:#fff;box-shadow:0 1px 3px rgba(0,0,0,.22);transition:transform .18s ease}
+.vo-maya-switch-input:checked+.vo-maya-switch-track{background:#10b981}
+.vo-maya-switch-input:checked+.vo-maya-switch-track::after{transform:translateX(15px)}
+
+@media(max-width:760px){
+  .vo-maya-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;width:100%;margin-top:8px}
+  .vo-maya-actions .vo-btn-glow{grid-column:1/-1;width:100%;min-height:44px}
+  .vo-maya-actions .vo-btn-light{width:100%;min-height:42px;padding:9px 10px;font-size:.76rem;white-space:normal;text-align:center;line-height:1.25}
+  .vo-maya-actions #voMayaChatBtn{grid-column:1/-1}
+  .vo-maya-switches{display:grid;grid-template-columns:1fr;gap:8px}
+  .vo-maya-switch{width:100%;padding:11px 14px;border-radius:13px;font-size:.81rem}
+}
+
 
 
