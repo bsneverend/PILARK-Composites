@@ -4,9 +4,9 @@
 
   function $(id){return document.getElementById(id)}
   function setOpen(panel,openButton,isOpen){
-    if(!panel||!openButton)return;
+    if(!panel)return;
     panel.hidden=!isOpen;
-    openButton.hidden=isOpen;
+    if(openButton&&openButton.classList.contains('live-chat-fab')) openButton.hidden=isOpen;
   }
   function getSession(){try{return JSON.parse(localStorage.getItem(STORAGE_KEY)||'null')}catch{return null}}
   function saveSession(v){localStorage.setItem(STORAGE_KEY,JSON.stringify(v));session=v}

@@ -96,3 +96,22 @@ html,body{width:100%;max-width:100%;overflow-x:hidden;-webkit-text-size-adjust:1
 .cta-social-row a:hover{background:rgba(8,166,232,.25);border-color:#73d7ff;transform:translateY(-1px)}
 .cta-social-row svg{width:14px;height:14px;flex:0 0 auto}
 
+/* PILARK Official WhatsApp Floating Button & CTAs */
+.whatsapp-fab{position:fixed;right:24px;bottom:24px;z-index:75;display:inline-flex;align-items:center;gap:10px;padding:13px 20px;border-radius:999px;background:linear-gradient(135deg,#25d366 0%,#128c7e 100%);color:#fff;text-decoration:none;font:800 .86rem Inter,system-ui,sans-serif;box-shadow:0 16px 38px rgba(18,140,126,.38),0 2px 6px rgba(0,0,0,.14);transition:transform .2s ease,box-shadow .2s ease,filter .2s ease}
+.whatsapp-fab:hover{transform:translateY(-3px);box-shadow:0 22px 46px rgba(18,140,126,.48);filter:brightness(1.04);color:#fff}
+.whatsapp-fab svg{width:22px;height:22px;flex:0 0 auto}
+.btn-whatsapp{background:linear-gradient(135deg,#25d366 0%,#16a34a 100%)!important;color:#fff!important;border-color:transparent!important;display:inline-flex;align-items:center;justify-content:center;gap:8px;box-shadow:0 10px 26px rgba(22,163,74,.28)}
+.btn-whatsapp:hover{filter:brightness(1.05);transform:translateY(-2px);box-shadow:0 14px 32px rgba(22,163,74,.38);color:#fff!important}
+.btn-whatsapp svg{width:17px;height:17px;flex:0 0 auto}
+.btn-outline-light{background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.26);color:#fff!important}
+.btn-outline-light:hover{background:rgba(255,255,255,.16);border-color:#73d7ff}
+.product-cta-row{display:flex;flex-wrap:wrap;gap:10px;align-items:center;margin-top:8px}
+.footer-wa-link{color:#4ade80!important;font-weight:700!important;display:inline-flex;align-items:center;gap:6px}
+.footer-wa-link svg{width:14px;height:14px;flex:0 0 auto}
+@media(max-width:600px){
+  .whatsapp-fab{right:14px;bottom:14px;width:56px;height:56px;padding:0;justify-content:center;border-radius:50%}
+  .whatsapp-fab svg{width:28px;height:28px}
+  .whatsapp-fab b{display:none}
+}
+
+
