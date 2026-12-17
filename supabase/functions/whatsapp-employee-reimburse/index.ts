@@ -259,6 +259,36 @@ Deno.serve(async (req: Request) => {
 
   try {
     const body = await req.json();
+    const action = String(body.action || "").trim();
+
+    if (action === "send_employee_update") {
+      const waPhone = normalizeWaPhone(body.wa_phone);
+      const messageText = sanitizeWhatsAppText(String(body.message || ""));
+      if (!waPhone || !messageText) {
+        return jsonResponse({ ok: false, error: "wa_phone and message are required" }, 400);
+      }
+      const { data: empRow } = await db
+        .from("employee_whatsapp_directory")
+        .select("id, employee_name, wa_phone")
+        .eq("wa_phone", waPhone)
+        .maybeSingle();
+
+      const empName = String(body.employee_name || empRow?.employee_name || "Karyawan PILARK").trim();
+      const sendRes = await sendEmployeeWaText(waPhone, messageText);
+      await db.from("employee_reimbursement_wa_logs").insert({
+        employee_id: empRow?.id || null,
+        employee_name: empName,
+        wa_phone: waPhone,
+        wa_message_id: sendRes.wamid,
+        direction: "outbound",
+        message_type: "text",
+        caption_or_text: messageText,
+        processing_status: sendRes.ok ? "replied" : "error",
+        error_message: sendRes.ok ? null : sendRes.error || "WA send failed",
+      });
+      return jsonResponse({ ok: sendRes.ok, wamid: sendRes.wamid, error: sendRes.error || null });
+    }
+
     const logId = String(body.log_id || "").trim();
     const employeeId = body.employee_id ? String(body.employee_id) : null;
     const employeeName = String(body.employee_name || "Karyawan PILARK").trim();
