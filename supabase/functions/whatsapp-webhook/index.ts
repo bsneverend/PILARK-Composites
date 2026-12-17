@@ -175,6 +175,7 @@ Deno.serve(async (req: Request) => {
                   filename: message.document?.filename ?? null,
                   mime_type: mediaObj?.mime_type ?? null,
                   caption_or_text: text || "",
+                  quoted_wa_message_id: message.context?.id ?? null,
                 }),
               }).catch((e) => console.error("Employee WA reimbursement trigger error:", e));
               (globalThis as any).EdgeRuntime?.waitUntil?.(triggerReimb);
