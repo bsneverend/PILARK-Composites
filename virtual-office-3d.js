@@ -31,7 +31,7 @@
     coo:          { gender: "f", skin: 0xf1c29b, hair: 0x1c1917, jacket: 0x0f2942, shirt: 0xffffff, pants: 0x1e293b, tie: 0x0284c7, hairStyle: "bun" },
     sales:        { gender: "m", skin: 0xe6b48a, hair: 0x1e1b18, jacket: 0x1e3a5f, shirt: 0xe0f2fe, pants: 0x1f2937, tie: 0x0369a1, hairStyle: "short" },
     cs:           { gender: "f", skin: 0xf3c8a4, hair: 0x2c1d14, jacket: 0x0f766e, shirt: 0xffffff, pants: 0x1e293b, tie: null,     hairStyle: "bob", headset: true },
-    finance:      { gender: "m", skin: 0xe8b992, hair: 0x171717, jacket: 0x312e81, shirt: 0xf8fafc, pants: 0x1e293b, tie: 0x4f46e5, hairStyle: "short", glasses: true },
+    finance:      { gender: "f", skin: 0xf2c5a0, hair: 0x1f1712, jacket: 0x312e81, shirt: 0xf8fafc, pants: 0x1e293b, tie: null,     hairStyle: "bob", glasses: true },
     ops:          { gender: "f", skin: 0xdfac82, hair: 0x231810, jacket: 0x334155, shirt: 0xfff7ed, pants: 0x1e293b, tie: 0xd97706, hairStyle: "ponytail" },
     admin_ga:     { gender: "f", skin: 0xf0c49e, hair: 0x1f1916, jacket: 0x1d4ed8, shirt: 0xffffff, pants: 0x1e293b, tie: null,     hairStyle: "bob" },
     content_rd:   { gender: "m", skin: 0xe9bc95, hair: 0x271d16, jacket: 0x065f46, shirt: 0xf0fdf4, pants: 0x334155, tie: null,     hairStyle: "short", glasses: true },

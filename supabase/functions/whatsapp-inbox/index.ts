@@ -2,9 +2,12 @@ import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import {
   WA_CORS_HEADERS,
   diagnoseMetaError,
+  getFinanceManagerConfig,
   getWhatsAppConfig,
+  isFinanceManagerPhone,
   jsonResponse,
   normalizeWaPhone,
+  sendPrivateFinanceWhatsApp,
 } from "../_shared/whatsapp.ts";
 
 Deno.serve(async (req: Request) => {
@@ -39,6 +42,105 @@ Deno.serve(async (req: Request) => {
   try {
     const body = await req.json().catch(() => ({}));
     const action = String(body.action ?? "list");
+
+    if (action === "ensure_finance_templates") {
+      if (!isServiceCall) return jsonResponse({ error: "Forbidden" }, 403);
+      const { apiToken, graphVersion, wabaId } = getWhatsAppConfig();
+      const { introTemplate, updateTemplate, templateLang } = getFinanceManagerConfig();
+      if (!apiToken || !wabaId) {
+        return jsonResponse({ ok: false, error: "WHATSAPP_ACCESS_TOKEN atau WHATSAPP_WABA_ID belum diatur." }, 400);
+      }
+
+      const listRes = await fetch(
+        `https://graph.facebook.com/${graphVersion}/${wabaId}/message_templates?fields=id,name,language,status,category,rejected_reason&limit=50`,
+        { headers: { Authorization: `Bearer ${apiToken}` } },
+      );
+      const listJson = await listRes.json().catch(() => ({}));
+      if (!listRes.ok) {
+        return jsonResponse({ ok: false, error: "Gagal membaca template Meta.", raw: listJson });
+      }
+      const allTemplates = Array.isArray(listJson?.data) ? listJson.data : [];
+
+      const specs = [
+        {
+          name: introTemplate,
+          language: templateLang,
+          category: "UTILITY",
+          parameter_format: "POSITIONAL",
+          components: [
+            {
+              type: "BODY",
+              text:
+                "Halo {{1}}, perkenalkan saya Clara, Finance Controller AI dari Divisi Finance & Accounting PT Panca Integra Laguna Reksa (PILARK Composites).\n\n" +
+                "Tugas saya membantu pemantauan rutin posisi kas dan bank, piutang/utang (AR/AP), transaksi Expense Center, serta draft entri Odoo, sekaligus mengingatkan jika ada transaksi yang memerlukan review atau tindak lanjut.\n\n" +
+                "Mulai hari ini, saya akan mengirimkan ringkasan rutin setiap hari kerja pukul 08:30 WIB serta notifikasi apabila terdapat transaksi yang perlu perhatian. Silakan balas pesan ini kapan saja jika membutuhkan pengecekan data keuangan terbaru.",
+              example: {
+                body_text: [["Finance Manager"]],
+              },
+            },
+          ],
+        },
+        {
+          name: updateTemplate,
+          language: templateLang,
+          category: "UTILITY",
+          parameter_format: "POSITIONAL",
+          components: [
+            {
+              type: "BODY",
+              text:
+                "Halo {{1}}, berikut pembaruan dari Clara (Divisi Finance & Accounting PILARK Composites):\n\n" +
+                "{{2}}\n\n" +
+                "Silakan balas pesan ini apabila memerlukan rincian tambahan atau pengecekan transaksi tertentu.",
+              example: {
+                body_text: [[
+                  "Finance Manager",
+                  "Ringkasan pagi: Kas & Bank Rp33.817.210, terdapat 2 draft transaksi Expense Center dan 1 entri jurnal draft Odoo yang memerlukan review hari ini.",
+                ]],
+              },
+            },
+          ],
+        },
+      ];
+
+      const results: Record<string, unknown> = {};
+      for (const spec of specs) {
+        const existing = allTemplates.find(
+          (t: any) => String(t.name || "") === spec.name && String(t.language || "") === spec.language,
+        );
+        if (existing) {
+          results[spec.name] = { created: false, template: existing };
+          continue;
+        }
+        const cr = await fetch(`https://graph.facebook.com/${graphVersion}/${wabaId}/message_templates`, {
+          method: "POST",
+          headers: { Authorization: `Bearer ${apiToken}`, "Content-Type": "application/json" },
+          body: JSON.stringify(spec),
+        });
+        const cj = await cr.json().catch(() => ({}));
+        results[spec.name] = { created: cr.ok, ok: cr.ok, template: cj };
+      }
+
+      return jsonResponse({ ok: true, results });
+    }
+
+    if (action === "send_finance_intro") {
+      if (!isServiceCall) return jsonResponse({ error: "Forbidden" }, 403);
+      const force = Boolean(body.force);
+      if (!force) {
+        const { data: existingIntro } = await db
+          .from("finance_whatsapp_private_messages")
+          .select("id, delivery_status, created_at")
+          .eq("message_kind", "intro")
+          .in("delivery_status", ["sent", "delivered", "read"])
+          .limit(1);
+        if (existingIntro && existingIntro.length > 0) {
+          return jsonResponse({ ok: true, already_sent: true, intro: existingIntro[0] });
+        }
+      }
+      const res = await sendPrivateFinanceWhatsApp(db, { messageKind: "intro" });
+      return jsonResponse(res);
+    }
 
     if (action === "ensure_web_reply_template") {
       const { apiToken, graphVersion, wabaId } = getWhatsAppConfig();
@@ -205,7 +307,11 @@ Deno.serve(async (req: Request) => {
           const tplJson = await tplRes.json().catch(() => ({}));
           if (tplRes.ok && Array.isArray(tplJson?.data)) {
             templates = tplJson.data
-              .filter((t: any) => String(t.status || "").toUpperCase() === "APPROVED")
+              .filter(
+                (t: any) =>
+                  String(t.status || "").toUpperCase() === "APPROVED" &&
+                  !String(t.name || "").startsWith("pilark_finance_"),
+              )
               .map((t: any) => ({
                 name: String(t.name || ""),
                 language: String(t.language || "en_US"),
@@ -243,6 +349,12 @@ Deno.serve(async (req: Request) => {
         return jsonResponse(
           { error: "Masukkan nomor WhatsApp internasional yang valid (8–15 digit, contoh: 62811230893)." },
           400,
+        );
+      }
+      if (isFinanceManagerPhone(waId)) {
+        return jsonResponse(
+          { error: "Nomor ini merupakan kanal privat internal dan tidak ditampilkan di WhatsApp Center." },
+          403,
         );
       }
       const { data: existing } = await db
@@ -283,6 +395,14 @@ Deno.serve(async (req: Request) => {
     if (action === "messages") {
       const id = String(body.conversation_id ?? "");
       if (!id) return jsonResponse({ error: "conversation_id required" }, 400);
+      const { data: convoCheck } = await db
+        .from("whatsapp_conversations")
+        .select("wa_id")
+        .eq("id", id)
+        .maybeSingle();
+      if (convoCheck?.wa_id && isFinanceManagerPhone(convoCheck.wa_id)) {
+        return jsonResponse({ messages: [] });
+      }
       const { data, error } = await db
         .from("whatsapp_messages")
         .select(
@@ -303,7 +423,7 @@ Deno.serve(async (req: Request) => {
       .limit(200);
     if (error) throw error;
 
-    const rows = convos ?? [];
+    const rows = (convos ?? []).filter((c) => !isFinanceManagerPhone(c.wa_id));
     const ids = rows.map((c) => c.id);
     const lastMetaInboundMap = new Map<string, string>();
     const lastWebInboundMap = new Map<string, string>();

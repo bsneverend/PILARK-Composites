@@ -129,8 +129,39 @@ Deno.serve(async (req: Request) => {
       });
     }
 
+    const channel = String(body?.channel || "");
     const table = String(body?.table || "");
     const record = (body?.record || {}) as Record<string, unknown>;
+
+    if (channel === "finance_private_wa" && record.message_text) {
+      const { data: recentPriv } = await adminDb
+        .from("finance_whatsapp_private_messages")
+        .select("direction, message_text, created_at")
+        .order("created_at", { ascending: false })
+        .limit(10);
+      const history = (recentPriv || [])
+        .reverse()
+        .slice(0, -1)
+        .filter((m: Record<string, unknown>) => Boolean(m.message_text))
+        .map((m: Record<string, unknown>) => ({
+          role: (m.direction === "inbound" ? "user" : "model") as "user" | "model",
+          text: String(m.message_text),
+        }));
+
+      const managerName = (Deno.env.get("FINANCE_MANAGER_NAME") || "Finance Manager").trim();
+      const res = await runAgentTask({
+        agentKey: "finance",
+        triggerSource: "finance_private_wa",
+        priority: "urgent",
+        privateMode: true,
+        threadHistory: history,
+        taskTitle: "Private Finance Manager WhatsApp Reply",
+        instruction: `${managerName} (Finance Manager PILARK Composites) baru saja mengirim pesan WhatsApp pribadi kepada Anda (Clara): "${String(record.message_text)}". Periksa data live Odoo (finance_get_odoo_director_snapshot) atau Expense Center & Bank (finance_get_expense_inputs) bila relevan, lalu balas SEGERA 1 kali saja via tool finance_send_private_wa (message_kind="reply"). Gaya bahasa WAJIB sopan, hangat, ringkas, profesional eksekutif Bahasa Indonesia, teks polos rapi TANPA tanda bintang/Markdown (**, *, _, #, backtick). Gunakan "•" hanya bila perlu daftar singkat.`,
+      });
+      return new Response(JSON.stringify({ ok: res.ok, private: true }), {
+        headers: { ...corsHeaders, "Content-Type": "application/json" },
+      });
+    }
 
     if (table === "chat_messages" && record.sender_type === "visitor" && record.conversation_id) {
       const res = await runAgentTask({

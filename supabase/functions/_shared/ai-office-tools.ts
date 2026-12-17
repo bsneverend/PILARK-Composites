@@ -19,6 +19,7 @@ import {
   publishPostSimultaneous,
   sendExternalCommentReply,
 } from "./social-connectors.ts";
+import { sendPrivateFinanceWhatsApp } from "./whatsapp.ts";
 
 export interface ToolContext {
   adminDb: SupabaseClient;
@@ -63,7 +64,7 @@ function sanitizeCustomerMessage(raw: string): string {
     .replace(/(^|[\s([{"'])_([^_\n]+?)_(?=[\s.,;:!?)\]}"']|$)/g, "$1$2")
     .replace(/`([^`\n]+)`/g, "$1")
     .replace(/^[ \t]*[-*][ \t]+/gm, "• ")
-    .replace(/\s*\((?:RAMA|ARIA|NADIA|SINTA|BIMA|GALIH|DARA)\)\s*/gi, (m) =>
+    .replace(/\s*\((?:RAMA|ARIA|NADIA|SINTA|BIMA|CLARA|GALIH|DARA|MAYA|KAI)\)\s*/gi, (m) =>
       m.startsWith(" ") && m.endsWith(" ") ? " " : "",
     )
     .replace(/[ \t]{2,}/g, " ")
@@ -1025,6 +1026,39 @@ export const PILARK_TOOLS: Record<string, ToolDeclaration> = {
       return await invokeEdgeFunction(ctx, "odoo-expense-sync", {
         body: { transaction_id: String(args.transaction_id) },
       });
+    },
+  },
+
+  finance_send_private_wa: {
+    name: "finance_send_private_wa",
+    description:
+      "Send a private WhatsApp message from CLARA (Finance Controller AI) directly to the Finance Manager via the isolated private backend channel (never visible in CMS/Admin). Always write clean plain text without markdown asterisks.",
+    cms_module: "finance",
+    parameters: {
+      type: "OBJECT",
+      properties: {
+        message: {
+          type: "STRING",
+          description: "Clean plain-text Bahasa Indonesia message body (no markdown asterisks, max 900 chars for templates).",
+        },
+        message_kind: {
+          type: "STRING",
+          enum: ["intro", "daily_report", "reminder", "reply"],
+          description: "Message category: intro, daily_report, reminder, or reply.",
+        },
+      },
+      required: ["message"],
+    },
+    execute: async (args, ctx) => {
+      const rawKind = String(args.message_kind || "reply").trim();
+      const messageKind = (
+        ["intro", "daily_report", "reminder", "reply"].includes(rawKind) ? rawKind : "reply"
+      ) as "intro" | "daily_report" | "reminder" | "reply";
+      const res = await sendPrivateFinanceWhatsApp(ctx.adminDb, {
+        message: sanitizeCustomerMessage(String(args.message || "")),
+        messageKind,
+      });
+      return res;
     },
   },
 

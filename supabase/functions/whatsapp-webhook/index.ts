@@ -1,4 +1,5 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
+import { isFinanceManagerPhone, normalizeWaPhone } from "../_shared/whatsapp.ts";
 
 const VERIFY_TOKEN =
   Deno.env.get("WHATSAPP_VERIFY_TOKEN") || "pilark-wa-hook-verify-2026-10-12-9f4c7b2e";
@@ -61,6 +62,68 @@ Deno.serve(async (req: Request) => {
         for (const message of value.messages ?? []) {
           const waId = String(message.from ?? "");
           if (!waId) continue;
+
+          const msgType = String(message.type ?? "unknown");
+          const text =
+            message.text?.body ??
+            message.image?.caption ??
+            message.document?.caption ??
+            message.video?.caption ??
+            message.button?.text ??
+            message.interactive?.button_reply?.title ??
+            message.interactive?.list_reply?.title ??
+            (message.document?.filename ? `Document: ${message.document.filename}` : null);
+
+          const mediaObj = message[msgType];
+          const enrichedRaw = {
+            ...message,
+            filename: message.document?.filename ?? null,
+            mime_type: mediaObj?.mime_type ?? null,
+          };
+
+          // --- STRICT PRIVACY ISOLATION: Finance Manager private WhatsApp channel ---
+          // Never write Finance Manager's number or transcripts into public CMS whatsapp_conversations / whatsapp_messages.
+          if (isFinanceManagerPhone(waId)) {
+            const { data: privRow, error: privErr } = await db
+              .from("finance_whatsapp_private_messages")
+              .upsert(
+                {
+                  wa_id: normalizeWaPhone(waId),
+                  wa_message_id: message.id ?? null,
+                  direction: "inbound",
+                  message_kind: "reply",
+                  message_type: msgType,
+                  message_text: text,
+                  delivery_status: "received",
+                  raw_payload: enrichedRaw,
+                },
+                { onConflict: "wa_message_id", ignoreDuplicates: true },
+              )
+              .select("id")
+              .maybeSingle();
+            if (privErr) throw privErr;
+
+            if (privRow?.id && text) {
+              const hookSecret = Deno.env.get("AI_OFFICE_WEBHOOK_SECRET") || "";
+              const notifyClara = fetch(`${supabaseUrl}/functions/v1/ai-office-webhook`, {
+                method: "POST",
+                headers: {
+                  "Content-Type": "application/json",
+                  ...(hookSecret ? { "x-ai-office-webhook-secret": hookSecret } : {}),
+                },
+                body: JSON.stringify({
+                  channel: "finance_private_wa",
+                  record: {
+                    id: privRow.id,
+                    message_text: text,
+                  },
+                }),
+              }).catch((e) => console.error("CLARA private WhatsApp trigger error:", e));
+              (globalThis as any).EdgeRuntime?.waitUntil?.(notifyClara);
+            }
+            continue;
+          }
+
           const contact: any = contactByWaId.get(waId);
           const customerName = contact?.profile?.name ?? null;
           const messageTs = new Date(
@@ -80,24 +143,6 @@ Deno.serve(async (req: Request) => {
             .select("id")
             .single();
           if (convError) throw convError;
-
-          const msgType = String(message.type ?? "unknown");
-          const text =
-            message.text?.body ??
-            message.image?.caption ??
-            message.document?.caption ??
-            message.video?.caption ??
-            message.button?.text ??
-            message.interactive?.button_reply?.title ??
-            message.interactive?.list_reply?.title ??
-            (message.document?.filename ? `Document: ${message.document.filename}` : null);
-
-          const mediaObj = message[msgType];
-          const enrichedRaw = {
-            ...message,
-            filename: message.document?.filename ?? null,
-            mime_type: mediaObj?.mime_type ?? null,
-          };
 
           const { data: insertedRow, error: msgError } = await db.from("whatsapp_messages").upsert(
             {
@@ -140,6 +185,34 @@ Deno.serve(async (req: Request) => {
         for (const status of value.statuses ?? []) {
           const state = String(status.status ?? "");
           if (!status.id) continue;
+
+          // Check private Finance Manager WhatsApp table first
+          if (isFinanceManagerPhone(status.recipient_id)) {
+            const { data: existingPriv } = await db
+              .from("finance_whatsapp_private_messages")
+              .select("id, raw_payload")
+              .eq("wa_message_id", status.id)
+              .maybeSingle();
+            if (existingPriv?.id) {
+              const prevRaw =
+                existingPriv.raw_payload && typeof existingPriv.raw_payload === "object"
+                  ? existingPriv.raw_payload
+                  : {};
+              const mergedPayload = {
+                ...prevRaw,
+                status_update: status,
+                delivery_error:
+                  Array.isArray(status.errors) && status.errors.length
+                    ? status.errors[0]
+                    : prevRaw.delivery_error ?? null,
+              };
+              await db
+                .from("finance_whatsapp_private_messages")
+                .update({ delivery_status: state, raw_payload: mergedPayload })
+                .eq("id", existingPriv.id);
+            }
+            continue;
+          }
 
           // Preserve existing raw_payload (e.g. filename, mime_type) instead of overwriting it
           const { data: existingMsg } = await db

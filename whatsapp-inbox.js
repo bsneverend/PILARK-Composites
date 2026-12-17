@@ -22,7 +22,7 @@
       .replace(/(^|[\s([{"'])_([^_\n]+?)_(?=[\s.,;:!?)\]}"']|$)/g, "$1$2")
       .replace(/`([^`\n]+)`/g, "$1")
       .replace(/^[ \t]*[-*][ \t]+/gm, "• ")
-      .replace(/\s*\((?:RAMA|ARIA|NADIA|SINTA|BIMA|GALIH|DARA)\)\s*/gi, (m) =>
+      .replace(/\s*\((?:RAMA|ARIA|NADIA|SINTA|BIMA|CLARA|GALIH|DARA|MAYA|KAI)\)\s*/gi, (m) =>
         m.startsWith(" ") && m.endsWith(" ") ? " " : "",
       )
       .replace(/[ \t]{2,}/g, " ")

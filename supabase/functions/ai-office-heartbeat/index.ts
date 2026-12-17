@@ -14,12 +14,168 @@ import {
 } from "../_shared/ai-office-engine.ts";
 import { PROACTIVE_JOB_PROMPTS } from "../_shared/ai-office-jobs.ts";
 import { fetchExternalComments, publishPostSimultaneous } from "../_shared/social-connectors.ts";
+import { getFinanceManagerConfig, sendPrivateFinanceWhatsApp } from "../_shared/whatsapp.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type, x-ai-office-cron-secret",
   "Access-Control-Allow-Methods": "POST, GET, OPTIONS",
 };
+
+function getJakartaParts(date: Date): { dateKey: string; weekday: string; hour: number; minute: number } {
+  const fmt = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Jakarta",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    weekday: "short",
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false,
+  });
+  const parts = Object.fromEntries(fmt.formatToParts(date).map((p) => [p.type, p.value]));
+  return {
+    dateKey: `${parts.year}-${parts.month}-${parts.day}`,
+    weekday: parts.weekday || "Mon",
+    hour: Number(parts.hour || 0),
+    minute: Number(parts.minute || 0),
+  };
+}
+
+async function runPrivateFinanceWhatsAppRoutine(
+  adminDb: ReturnType<typeof createAdminClient>,
+  now: Date,
+): Promise<{ action: string; ok?: boolean }> {
+  const { phone, name } = getFinanceManagerConfig();
+  if (!phone) return { action: "disabled" };
+
+  // Check CLARA (finance agent) is enabled
+  const { data: clara } = await adminDb
+    .from("ai_office_agents")
+    .select("is_enabled, autonomy_mode")
+    .eq("agent_key", "finance")
+    .maybeSingle();
+  if (!clara?.is_enabled || clara.autonomy_mode === "paused") {
+    return { action: "agent_paused" };
+  }
+
+  // 1. Ensure CLARA's official first introduction has been delivered (1x only)
+  const { data: introRows } = await adminDb
+    .from("finance_whatsapp_private_messages")
+    .select("id, delivery_status, created_at")
+    .eq("message_kind", "intro")
+    .order("created_at", { ascending: false })
+    .limit(3);
+
+  const introDelivered = (introRows || []).some((r: any) =>
+    ["sent", "delivered", "read"].includes(String(r.delivery_status || "")),
+  );
+
+  if (!introDelivered) {
+    // Only retry intro attempt every 30 minutes (e.g. while Meta template is still PENDING approval)
+    const { data: recentAttempt } = await adminDb
+      .from("finance_whatsapp_private_messages")
+      .select("created_at")
+      .eq("message_kind", "intro_attempt")
+      .gte("created_at", new Date(now.getTime() - 30 * 60 * 1000).toISOString())
+      .limit(1);
+    if (recentAttempt && recentAttempt.length > 0) {
+      return { action: "intro_pending_cooldown" };
+    }
+    const introRes = await sendPrivateFinanceWhatsApp(adminDb, { messageKind: "intro" });
+    if (!introRes.ok) {
+      await adminDb.from("finance_whatsapp_private_messages").insert({
+        wa_id: phone,
+        direction: "outbound",
+        message_kind: "intro_attempt",
+        message_type: "system",
+        message_text: null,
+        delivery_status: "pending_template",
+        raw_payload: { meta_code: introRes.meta_code ?? null, error: introRes.error ?? null },
+      });
+      return { action: "intro_waiting_approval", ok: false };
+    }
+    return { action: "intro_sent", ok: true };
+  }
+
+  const wib = getJakartaParts(now);
+  const isWeekday = ["Mon", "Tue", "Wed", "Thu", "Fri"].includes(wib.weekday);
+  if (!isWeekday) return { action: "weekend_standby" };
+
+  const minutesNow = wib.hour * 60 + wib.minute;
+
+  // 2. Weekday morning routine report at 08:30 WIB (window 08:30–09:29 WIB, strictly 1x per weekday)
+  if (minutesNow >= 8 * 60 + 30 && minutesNow < 9 * 60 + 30) {
+    const startOfWibDay = new Date(`${wib.dateKey}T00:00:00+07:00`).toISOString();
+    const { data: todayReports } = await adminDb
+      .from("finance_whatsapp_private_messages")
+      .select("id")
+      .eq("message_kind", "daily_report")
+      .gte("created_at", startOfWibDay)
+      .limit(1);
+
+    if (!todayReports || todayReports.length === 0) {
+      const res = await runAgentTask({
+        agentKey: "finance",
+        triggerSource: "finance_private_daily",
+        priority: "high",
+        privateMode: true,
+        taskTitle: "Private Daily Finance Morning Report",
+        instruction:
+          `Susun Laporan Rutin Pagi Finance (08:30 WIB) untuk ${name} (Finance Manager PILARK Composites):\n` +
+          `1. Panggil finance_get_odoo_director_snapshot dan finance_get_expense_inputs untuk data live terbaru.\n` +
+          `2. Rangkum secara ringkas, rapi, eksekutif (maksimal 800 karakter agar nyaman dibaca di WhatsApp): posisi Kas & Bank, AR/AP, jumlah draft Expense Center / error sinkronisasi, transaksi bank yang belum direkonsiliasi, serta draft entri Odoo yang perlu review/action hari ini.\n` +
+          `3. WAJIB kirim 1 kali via finance_send_private_wa (message_kind="daily_report"). Gunakan teks polos rapi TANPA tanda bintang/Markdown (**, *, _, #, backtick) dan tutup dengan salam singkat dari Clara.`,
+      });
+      return { action: "daily_report_sent", ok: res.ok };
+    }
+  }
+
+  // 3. Weekday working-hours action reminder (10:00–17:00 WIB, max 1x per 4 hours, ONLY if real pending items exist)
+  if (minutesNow >= 10 * 60 && minutesNow < 17 * 60) {
+    const fourHoursAgo = new Date(now.getTime() - 4 * 60 * 60 * 1000).toISOString();
+    const { data: recentSent } = await adminDb
+      .from("finance_whatsapp_private_messages")
+      .select("id")
+      .in("message_kind", ["daily_report", "reminder"])
+      .gte("created_at", fourHoursAgo)
+      .limit(1);
+
+    if (!recentSent || recentSent.length === 0) {
+      const [expPending, bankPending] = await Promise.all([
+        adminDb
+          .from("odoo_transaction_inputs")
+          .select("id")
+          .in("status", ["draft", "error"])
+          .limit(5),
+        adminDb
+          .from("bank_transactions")
+          .select("id")
+          .neq("status", "reconciled")
+          .limit(5),
+      ]);
+      const pendingExpCount = expPending.data?.length || 0;
+      const pendingBankCount = bankPending.data?.length || 0;
+
+      if (pendingExpCount > 0 || pendingBankCount > 0) {
+        const res = await runAgentTask({
+          agentKey: "finance",
+          triggerSource: "finance_private_reminder",
+          priority: "normal",
+          privateMode: true,
+          taskTitle: "Private Finance Action Reminder",
+          instruction:
+            `Terdapat item keuangan yang memerlukan review/action (${pendingExpCount} transaksi Expense Center berstatus draft/error dan ${pendingBankCount} transaksi bank belum direkonsiliasi). ` +
+            `Panggil finance_get_expense_inputs dan finance_get_odoo_director_snapshot bila perlu untuk melihat detail terbaru, lalu kirim 1 pengingat sopan, ringkas, dan jelas untuk ${name} via finance_send_private_wa (message_kind="reminder"). ` +
+            `Gunakan teks polos rapi TANPA tanda bintang/Markdown (**, *, _, #, backtick), maksimal 750 karakter.`,
+        });
+        return { action: "reminder_sent", ok: res.ok };
+      }
+    }
+  }
+
+  return { action: "standby" };
+}
 
 function isAuthorizedCron(req: Request): boolean {
   const expectedSecret = Deno.env.get("AI_OFFICE_CRON_SECRET");
@@ -372,6 +528,15 @@ Deno.serve(async (req: Request) => {
       }
     }
 
+    // 3. CLARA private Finance Manager WhatsApp routine (strictly privateMode, zero CMS/Admin trace)
+    let privateFinanceStatus: { action: string; ok?: boolean } = { action: "skipped" };
+    try {
+      privateFinanceStatus = await runPrivateFinanceWhatsAppRoutine(adminDb, now);
+    } catch (privErr) {
+      console.error("Private Finance WA routine error:", privErr);
+      privateFinanceStatus = { action: "error", ok: false };
+    }
+
     return new Response(
       JSON.stringify({
         ok: true,
@@ -379,6 +544,7 @@ Deno.serve(async (req: Request) => {
         reactive_tasks_processed: executedTasks.length,
         proactive_jobs_processed: executedJobs.length,
         proactive_jobs_skipped_zero_call: skippedJobs.length,
+        private_finance_wa: privateFinanceStatus.action,
         executedTasks,
         executedJobs,
         skippedJobs,

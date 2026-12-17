@@ -44,13 +44,192 @@ export function sanitizeWhatsAppText(raw: string): string {
     .replace(/(^|[\s([{"'])_([^_\n]+?)_(?=[\s.,;:!?)\]}"']|$)/g, "$1$2")
     .replace(/`([^`\n]+)`/g, "$1")
     .replace(/^[ \t]*[-*][ \t]+/gm, "• ")
-    .replace(/\s*\((?:RAMA|ARIA|NADIA|SINTA|BIMA|GALIH|DARA)\)\s*/gi, (m) =>
+    .replace(/\s*\((?:RAMA|ARIA|NADIA|SINTA|BIMA|CLARA|GALIH|DARA|MAYA|KAI)\)\s*/gi, (m) =>
       m.startsWith(" ") && m.endsWith(" ") ? " " : "",
     )
     .replace(/[ \t]{2,}/g, " ")
     .replace(/ +([.,;:!?])/g, "$1")
     .replace(/\n{3,}/g, "\n\n")
     .trim();
+}
+
+export function getFinanceManagerConfig() {
+  const phone = normalizeWaPhone(Deno.env.get("FINANCE_MANAGER_WA_PHONE") ?? "");
+  const name = (Deno.env.get("FINANCE_MANAGER_NAME") ?? "Finance Manager").trim() || "Finance Manager";
+  const introTemplate = (Deno.env.get("WHATSAPP_FINANCE_INTRO_TEMPLATE") ?? "pilark_finance_intro").trim();
+  const updateTemplate = (Deno.env.get("WHATSAPP_FINANCE_UPDATE_TEMPLATE") ?? "pilark_finance_update").trim();
+  const templateLang = (Deno.env.get("WHATSAPP_FINANCE_TEMPLATE_LANG") ?? "id").trim();
+  return { phone, name, introTemplate, updateTemplate, templateLang };
+}
+
+export function isFinanceManagerPhone(input: unknown): boolean {
+  const { phone } = getFinanceManagerConfig();
+  if (!phone) return false;
+  return normalizeWaPhone(input) === phone;
+}
+
+export function toWhatsAppTemplateParam(raw: string, maxLen: number): string {
+  const singleLine = String(raw ?? "")
+    .replace(/\r?\n+/g, " ")
+    .replace(/\t+/g, " ")
+    .replace(/[ ]{2,}/g, " ")
+    .trim();
+  if (singleLine.length <= maxLen) return singleLine;
+  return singleLine.slice(0, Math.max(1, maxLen - 1)).trimEnd() + "…";
+}
+
+export function buildClaraIntroText(managerName: string): string {
+  return (
+    `Halo ${managerName}, perkenalkan saya Clara, Finance Controller AI dari Divisi Finance & Accounting PT Panca Integra Laguna Reksa (PILARK Composites).\n\n` +
+    `Tugas saya membantu pemantauan rutin posisi kas dan bank, piutang/utang (AR/AP), transaksi Expense Center, serta draft entri Odoo, sekaligus mengingatkan jika ada transaksi yang memerlukan review atau tindak lanjut.\n\n` +
+    `Mulai hari ini, saya akan mengirimkan ringkasan rutin setiap hari kerja pukul 08:30 WIB serta notifikasi apabila terdapat transaksi yang perlu perhatian. Silakan balas pesan ini kapan saja jika membutuhkan pengecekan data keuangan terbaru.`
+  );
+}
+
+export async function sendPrivateFinanceWhatsApp(
+  db: any,
+  opts: {
+    message?: string;
+    messageKind: "intro" | "daily_report" | "reminder" | "reply";
+    forceTemplate?: boolean;
+  },
+): Promise<{
+  ok: boolean;
+  delivered_via?: string;
+  message_id?: string | null;
+  template_name?: string | null;
+  meta_code?: number | null;
+  error?: string;
+}> {
+  const { apiToken, phoneId, graphVersion } = getWhatsAppConfig();
+  const { phone, name, introTemplate, updateTemplate, templateLang } = getFinanceManagerConfig();
+  if (!apiToken || !phone) {
+    return { ok: false, error: "Private Finance WhatsApp channel is not configured." };
+  }
+
+  const cleanMsg =
+    opts.messageKind === "intro"
+      ? buildClaraIntroText(name)
+      : sanitizeWhatsAppText(String(opts.message ?? "")).slice(0, 3800);
+
+  if (!cleanMsg) {
+    return { ok: false, error: "Message text is required." };
+  }
+
+  // Check if Finance Manager has sent an inbound WhatsApp message within the last 24h (free Service Message window)
+  const since24h = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
+  const { data: recentIn } = await db
+    .from("finance_whatsapp_private_messages")
+    .select("id")
+    .eq("wa_id", phone)
+    .eq("direction", "inbound")
+    .gte("created_at", since24h)
+    .limit(1);
+
+  const hasOpenWindow24h = Array.isArray(recentIn) && recentIn.length > 0;
+  const useServiceMessage = hasOpenWindow24h && !opts.forceTemplate;
+
+  let payload: Record<string, unknown>;
+  let usedTemplate: string | null = null;
+  let storedType = "text";
+
+  if (useServiceMessage) {
+    payload = {
+      messaging_product: "whatsapp",
+      recipient_type: "individual",
+      to: phone,
+      type: "text",
+      text: { preview_url: false, body: cleanMsg },
+    };
+  } else if (opts.messageKind === "intro") {
+    usedTemplate = introTemplate;
+    storedType = "template";
+    payload = {
+      messaging_product: "whatsapp",
+      recipient_type: "individual",
+      to: phone,
+      type: "template",
+      template: {
+        name: introTemplate,
+        language: { code: templateLang },
+        components: [
+          {
+            type: "body",
+            parameters: [{ type: "text", text: toWhatsAppTemplateParam(name, 60) }],
+          },
+        ],
+      },
+    };
+  } else {
+    usedTemplate = updateTemplate;
+    storedType = "template";
+    payload = {
+      messaging_product: "whatsapp",
+      recipient_type: "individual",
+      to: phone,
+      type: "template",
+      template: {
+        name: updateTemplate,
+        language: { code: templateLang },
+        components: [
+          {
+            type: "body",
+            parameters: [
+              { type: "text", text: toWhatsAppTemplateParam(name, 60) },
+              { type: "text", text: toWhatsAppTemplateParam(cleanMsg, 900) },
+            ],
+          },
+        ],
+      },
+    };
+  }
+
+  let graph: Response;
+  let result: any = {};
+  try {
+    graph = await fetch(`https://graph.facebook.com/${graphVersion}/${phoneId}/messages`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${apiToken}`, "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+    result = await graph.json().catch(() => ({}));
+  } catch (netErr) {
+    return { ok: false, error: netErr instanceof Error ? netErr.message : String(netErr) };
+  }
+
+  if (!graph.ok) {
+    const diag = diagnoseMetaError(result, "Meta rejected private Finance WhatsApp message");
+    return {
+      ok: false,
+      template_name: usedTemplate,
+      meta_code: diag.code,
+      error: diag.user_message,
+    };
+  }
+
+  const wamid = result?.messages?.[0]?.id ?? null;
+  await db.from("finance_whatsapp_private_messages").insert({
+    wa_id: phone,
+    wa_message_id: wamid,
+    direction: "outbound",
+    message_kind: opts.messageKind,
+    message_type: storedType,
+    message_text: cleanMsg,
+    template_name: usedTemplate,
+    delivery_status: "sent",
+    raw_payload: {
+      delivered_via: usedTemplate ? "utility_template" : "service_24h",
+      template_name: usedTemplate,
+      message: result,
+    },
+  });
+
+  return {
+    ok: true,
+    delivered_via: usedTemplate ? "utility_template" : "service_24h",
+    message_id: wamid,
+    template_name: usedTemplate,
+  };
 }
 
 export interface MetaErrorDiagnosis {

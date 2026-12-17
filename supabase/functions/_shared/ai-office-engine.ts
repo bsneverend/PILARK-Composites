@@ -41,6 +41,7 @@ export interface RunAgentOptions {
   userJwt?: string;
   userId?: string | null;
   depth?: number;
+  privateMode?: boolean;
 }
 
 export interface RunAgentResult {
@@ -340,9 +341,11 @@ export async function runAgentTask(opts: RunAgentOptions): Promise<RunAgentResul
     };
   }
 
-  // Create or update task record
-  let taskId = opts.existingTaskId || null;
-  if (!taskId) {
+  const isPrivate = Boolean(opts.privateMode);
+
+  // Create or update task record (skipped in privateMode so private Finance WA never appears in CMS/Admin)
+  let taskId = isPrivate ? null : (opts.existingTaskId || null);
+  if (!isPrivate && !taskId) {
     const { data: newTask } = await adminDb
       .from("ai_office_tasks")
       .insert({
@@ -360,17 +363,19 @@ export async function runAgentTask(opts: RunAgentOptions): Promise<RunAgentResul
       .select("id")
       .single();
     taskId = newTask?.id || null;
-  } else {
+  } else if (!isPrivate && taskId) {
     await adminDb
       .from("ai_office_tasks")
       .update({ status: "running", started_at: new Date().toISOString(), updated_at: new Date().toISOString() })
       .eq("id", taskId);
   }
 
-  await adminDb
-    .from("ai_office_agents")
-    .update({ status: "working", updated_at: new Date().toISOString() })
-    .eq("agent_key", agent.agent_key);
+  if (!isPrivate) {
+    await adminDb
+      .from("ai_office_agents")
+      .update({ status: "working", updated_at: new Date().toISOString() })
+      .eq("agent_key", agent.agent_key);
+  }
 
   const { data: policyRows } = await adminDb.from("ai_office_policies").select("*");
   const policyMap = new Map<string, PolicyRow>();
@@ -599,16 +604,18 @@ OPERATIONAL RULES (PILARK DIGITAL / VIRTUAL OFFICE 24/7):
             status: ok ? "executed" : "error",
             summary: ok ? "Executed successfully" : String(result.error || "Tool returned error"),
           });
-          await logActivity(adminDb, {
-            agent_key: agent.agent_key,
-            task_id: taskId,
-            event_type: "tool_executed",
-            cms_module: tool.cms_module,
-            severity: ok ? "success" : "warning",
-            title: `${policy?.label || toolName}`,
-            detail: ok ? "Executed autonomously by agent." : String(result.error || "Failed"),
-            payload: { tool: toolName, ok },
-          });
+          if (!isPrivate) {
+            await logActivity(adminDb, {
+              agent_key: agent.agent_key,
+              task_id: taskId,
+              event_type: "tool_executed",
+              cms_module: tool.cms_module,
+              severity: ok ? "success" : "warning",
+              title: `${policy?.label || toolName}`,
+              detail: ok ? "Executed autonomously by agent." : String(result.error || "Failed"),
+              payload: { tool: toolName, ok },
+            });
+          }
           responseParts.push({ functionResponse: { name: toolName, response: result } });
         } catch (execErr) {
           const msg = execErr instanceof Error ? execErr.message : String(execErr);
@@ -627,7 +634,7 @@ OPERATIONAL RULES (PILARK DIGITAL / VIRTUAL OFFICE 24/7):
     }
 
     const finalTaskStatus = approvalsCreated.length > 0 ? "awaiting_approval" : "completed";
-    if (taskId) {
+    if (!isPrivate && taskId) {
       await adminDb
         .from("ai_office_tasks")
         .update({
@@ -649,15 +656,17 @@ OPERATIONAL RULES (PILARK DIGITAL / VIRTUAL OFFICE 24/7):
       .trim()
       .slice(0, 220);
 
-    await adminDb
-      .from("ai_office_agents")
-      .update({
-        status: "active",
-        last_heartbeat_at: new Date().toISOString(),
-        last_activity_summary: cleanSummary,
-        updated_at: new Date().toISOString(),
-      })
-      .eq("agent_key", agent.agent_key);
+    if (!isPrivate) {
+      await adminDb
+        .from("ai_office_agents")
+        .update({
+          status: "active",
+          last_heartbeat_at: new Date().toISOString(),
+          last_activity_summary: cleanSummary,
+          updated_at: new Date().toISOString(),
+        })
+        .eq("agent_key", agent.agent_key);
+    }
 
     return {
       ok: true,
@@ -672,7 +681,7 @@ OPERATIONAL RULES (PILARK DIGITAL / VIRTUAL OFFICE 24/7):
     const isQuotaOrDemand = err instanceof GeminiTransientError && err.isQuotaOrDemand;
     const rawMsg = err instanceof Error ? err.message : String(err);
     const message = rawMsg.replace(/https?:\/\/\S+/g, "").replace(/\s+/g, " ").trim();
-    if (taskId) {
+    if (!isPrivate && taskId) {
       await adminDb
         .from("ai_office_tasks")
         .update({
@@ -684,27 +693,29 @@ OPERATIONAL RULES (PILARK DIGITAL / VIRTUAL OFFICE 24/7):
         })
         .eq("id", taskId);
     }
-    const agentPatch: Record<string, unknown> = {
-      status: isQuotaOrDemand ? "active" : "error",
-      updated_at: new Date().toISOString(),
-    };
-    if (!isQuotaOrDemand) {
-      agentPatch.last_activity_summary = `Kendala eksekusi: ${message.slice(0, 150)}`;
+    if (!isPrivate) {
+      const agentPatch: Record<string, unknown> = {
+        status: isQuotaOrDemand ? "active" : "error",
+        updated_at: new Date().toISOString(),
+      };
+      if (!isQuotaOrDemand) {
+        agentPatch.last_activity_summary = `Kendala eksekusi: ${message.slice(0, 150)}`;
+      }
+      await adminDb
+        .from("ai_office_agents")
+        .update(agentPatch)
+        .eq("agent_key", agent.agent_key);
+      await logActivity(adminDb, {
+        agent_key: agent.agent_key,
+        task_id: taskId,
+        event_type: isQuotaOrDemand ? "retry_scheduled" : "error",
+        severity: isQuotaOrDemand ? "warning" : "critical",
+        title: isQuotaOrDemand
+          ? `${agent.display_name} menjadwalkan ulang tugas pada siklus berikutnya`
+          : `${agent.display_name} encountered an execution error`,
+        detail: message,
+      });
     }
-    await adminDb
-      .from("ai_office_agents")
-      .update(agentPatch)
-      .eq("agent_key", agent.agent_key);
-    await logActivity(adminDb, {
-      agent_key: agent.agent_key,
-      task_id: taskId,
-      event_type: isQuotaOrDemand ? "retry_scheduled" : "error",
-      severity: isQuotaOrDemand ? "warning" : "critical",
-      title: isQuotaOrDemand
-        ? `${agent.display_name} menjadwalkan ulang tugas pada siklus berikutnya`
-        : `${agent.display_name} encountered an execution error`,
-      detail: message,
-    });
     return {
       ok: false,
       taskId,
