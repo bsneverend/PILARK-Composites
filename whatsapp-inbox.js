@@ -11,6 +11,25 @@
   const esc = (v) =>
     String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 
+  const cleanText = (v) =>
+    String(v ?? "")
+      .replace(/\r\n/g, "\n")
+      .replace(/^#{1,6}\s+/gm, "")
+      .replace(/\*{2,3}([^*\n]+?)\*{2,3}/g, "$1")
+      .replace(/\*\*/g, "")
+      .replace(/__([^_\n]+?)__/g, "$1")
+      .replace(/(^|[\s([{"'])\*([^*\n]+?)\*(?=[\s.,;:!?)\]}"']|$)/g, "$1$2")
+      .replace(/(^|[\s([{"'])_([^_\n]+?)_(?=[\s.,;:!?)\]}"']|$)/g, "$1$2")
+      .replace(/`([^`\n]+)`/g, "$1")
+      .replace(/^[ \t]*[-*][ \t]+/gm, "• ")
+      .replace(/\s*\((?:RAMA|ARIA|NADIA|SINTA|BIMA|GALIH|DARA)\)\s*/gi, (m) =>
+        m.startsWith(" ") && m.endsWith(" ") ? " " : "",
+      )
+      .replace(/[ \t]{2,}/g, " ")
+      .replace(/ +([.,;:!?])/g, "$1")
+      .replace(/\n{3,}/g, "\n\n")
+      .trim();
+
   const client = () => window.PILARK_CMS?.client;
 
   const setStatus = (message, type = "") => {
@@ -233,7 +252,7 @@
         conversations
           .map((c) => {
             const preview = c.last_preview?.text
-              ? (c.last_preview.direction === "outbound" ? "You: " : "") + c.last_preview.text
+              ? (c.last_preview.direction === "outbound" ? "You: " : "") + cleanText(c.last_preview.text)
               : "";
             const winBadge = c.window_open
               ? '<span class="wa-conv-win open">24h Open</span>'
@@ -368,7 +387,7 @@
                   (filename ? " · " + esc(filename) : "") +
                   "</span></div>"
                 : "") +
-              (m.message_text ? "<p>" + esc(m.message_text) + "</p>" : "") +
+              (m.message_text ? "<p>" + esc(cleanText(m.message_text)) + "</p>" : "") +
               (errText ? '<div class="wa-message-error">⚠ ' + esc(errText) + "</div>" : "") +
               "<small>" +
               esc(new Date(m.created_at).toLocaleString()) +

@@ -138,7 +138,7 @@ Deno.serve(async (req: Request) => {
         triggerSource: "chat_event",
         priority: "urgent",
         taskTitle: "Instant Live Chat Response",
-        instruction: `Pengunjung website baru saja mengirim pesan Live Chat: "${String(record.message || "")}". Baca percakapan (chat_list_open_conversations) dan produk PILARK (cms_get_website_overview), lalu balas segera secara profesional via chat_reply_visitor. Jika pengunjung menunjukkan minat proyek/pembelian, buat prospek CRM via crm_create_prospect.`,
+        instruction: `Pengunjung website baru saja mengirim pesan Live Chat: "${String(record.message || "")}". Baca percakapan (chat_list_open_conversations) dan produk PILARK (cms_get_website_overview) bila perlu, lalu balas SEGERA 1 kali saja via chat_reply_visitor. Gaya balasan WAJIB ringkas, hangat, elegan, dan profesional B2B (2–4 kalimat fokus + 1 pertanyaan lanjutan), teks polos bersih TANPA format Markdown (dilarang keras memakai **, *, _, #, atau backtick), dan JANGAN menyebut kode agen internal seperti (RAMA) — cukup sebut "Tim Sales Engineering kami". Jika pengunjung menunjukkan minat proyek/pembelian, buat prospek CRM via crm_create_prospect.`,
         inputContext: { conversation_id: record.conversation_id, message_id: record.id },
       });
       return new Response(JSON.stringify({ ok: res.ok, task_id: res.taskId }), {
@@ -152,7 +152,7 @@ Deno.serve(async (req: Request) => {
         triggerSource: "whatsapp_event",
         priority: "urgent",
         taskTitle: "Instant WhatsApp Center Response",
-        instruction: `Pelanggan baru saja mengirim pesan WhatsApp pada conversation_id "${String(record.conversation_id)}": "${String(record.message_text || "")}". Baca riwayat percakapan (whatsapp_list_conversations dengan conversation_id tersebut) dan info produk PILARK (cms_get_website_overview) bila perlu, lalu balas SEGERA 1 kali saja secara ramah, ringkas, profesional dalam teks biasa (JANGAN pakai tanda bintang markdown * atau **), via whatsapp_send_reply. Jika pelanggan meminta penawaran/proyek serius dan belum ada di CRM, catat prospek via crm_create_prospect.`,
+        instruction: `Pelanggan baru saja mengirim pesan WhatsApp pada conversation_id "${String(record.conversation_id)}": "${String(record.message_text || "")}". Baca riwayat percakapan (whatsapp_list_conversations dengan conversation_id tersebut) dan info produk PILARK (cms_get_website_overview) bila perlu, lalu balas SEGERA 1 kali saja via whatsapp_send_reply. Gaya balasan WAJIB ringkas, hangat, elegan, dan berkelas eksekutif B2B (2–4 kalimat fokus + 1 pertanyaan lanjutan), dalam teks polos bersih TANPA tanda bintang/Markdown apa pun (dilarang memakai **, *, _, #, atau backtick), dan JANGAN pernah menyebut kode agen internal seperti (RAMA) — cukup sebut "Tim Sales Engineering kami". Jika pelanggan meminta penawaran/proyek serius dan belum ada di CRM, catat prospek via crm_create_prospect.`,
         inputContext: { conversation_id: record.conversation_id, message_id: record.id },
       });
       return new Response(JSON.stringify({ ok: res.ok, task_id: res.taskId }), {

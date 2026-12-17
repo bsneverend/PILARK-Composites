@@ -33,6 +33,26 @@ export function normalizeWaPhone(input: unknown): string {
   return digits;
 }
 
+export function sanitizeWhatsAppText(raw: string): string {
+  return String(raw ?? "")
+    .replace(/\r\n/g, "\n")
+    .replace(/^#{1,6}\s+/gm, "")
+    .replace(/\*{2,3}([^*\n]+?)\*{2,3}/g, "$1")
+    .replace(/\*\*/g, "")
+    .replace(/__([^_\n]+?)__/g, "$1")
+    .replace(/(^|[\s([{"'])\*([^*\n]+?)\*(?=[\s.,;:!?)\]}"']|$)/g, "$1$2")
+    .replace(/(^|[\s([{"'])_([^_\n]+?)_(?=[\s.,;:!?)\]}"']|$)/g, "$1$2")
+    .replace(/`([^`\n]+)`/g, "$1")
+    .replace(/^[ \t]*[-*][ \t]+/gm, "• ")
+    .replace(/\s*\((?:RAMA|ARIA|NADIA|SINTA|BIMA|GALIH|DARA)\)\s*/gi, (m) =>
+      m.startsWith(" ") && m.endsWith(" ") ? " " : "",
+    )
+    .replace(/[ \t]{2,}/g, " ")
+    .replace(/ +([.,;:!?])/g, "$1")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+}
+
 export interface MetaErrorDiagnosis {
   code: number | null;
   subcode: number | null;

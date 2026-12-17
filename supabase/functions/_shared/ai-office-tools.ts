@@ -46,6 +46,26 @@ function addDaysIso(days: number): string {
   return d.toISOString().slice(0, 10);
 }
 
+function sanitizeCustomerMessage(raw: string): string {
+  return String(raw ?? "")
+    .replace(/\r\n/g, "\n")
+    .replace(/^#{1,6}\s+/gm, "")
+    .replace(/\*{2,3}([^*\n]+?)\*{2,3}/g, "$1")
+    .replace(/\*\*/g, "")
+    .replace(/__([^_\n]+?)__/g, "$1")
+    .replace(/(^|[\s([{"'])\*([^*\n]+?)\*(?=[\s.,;:!?)\]}"']|$)/g, "$1$2")
+    .replace(/(^|[\s([{"'])_([^_\n]+?)_(?=[\s.,;:!?)\]}"']|$)/g, "$1$2")
+    .replace(/`([^`\n]+)`/g, "$1")
+    .replace(/^[ \t]*[-*][ \t]+/gm, "• ")
+    .replace(/\s*\((?:RAMA|ARIA|NADIA|SINTA|BIMA|GALIH|DARA)\)\s*/gi, (m) =>
+      m.startsWith(" ") && m.endsWith(" ") ? " " : "",
+    )
+    .replace(/[ \t]{2,}/g, " ")
+    .replace(/ +([.,;:!?])/g, "$1")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+}
+
 async function invokeEdgeFunction(
   ctx: ToolContext,
   slug: string,
@@ -364,18 +384,18 @@ export const PILARK_TOOLS: Record<string, ToolDeclaration> = {
       type: "OBJECT",
       properties: {
         conversation_id: { type: "STRING", description: "UUID of the chat_conversations row." },
-        message: { type: "STRING", description: "Reply text (1-4000 chars) in the visitor's language." },
+        message: { type: "STRING", description: "Clean plain-text reply (1-4000 chars, no markdown asterisks) in the visitor's language." },
       },
       required: ["conversation_id", "message"],
     },
     buildPreview: (args) => ({
       channel: "Website Live Chat",
       conversation_id: args.conversation_id,
-      message: args.message,
+      message: sanitizeCustomerMessage(String(args.message || "")),
     }),
     execute: async (args, ctx) => {
       const conversation_id = String(args.conversation_id || "").trim();
-      const message = String(args.message || "").trim().slice(0, 4000);
+      const message = sanitizeCustomerMessage(String(args.message || "")).slice(0, 4000);
       if (!conversation_id || !message) return { ok: false, error: "conversation_id and message are required." };
       const { data, error } = await ctx.adminDb
         .from("chat_messages")
@@ -472,14 +492,14 @@ export const PILARK_TOOLS: Record<string, ToolDeclaration> = {
 
   whatsapp_send_reply: {
     name: "whatsapp_send_reply",
-    description: "Send an official WhatsApp Business message to a customer conversation via Meta Cloud API.",
+    description: "Send an official WhatsApp Business message to a customer conversation via Meta Cloud API. Always write clean plain text without markdown asterisks.",
     cms_module: "whatsapp",
     parameters: {
       type: "OBJECT",
       properties: {
         conversation_id: { type: "STRING", description: "WhatsApp conversation ID." },
         customer_name: { type: "STRING", description: "Customer display name for approval preview." },
-        message: { type: "STRING", description: "WhatsApp message body." },
+        message: { type: "STRING", description: "Clean plain-text WhatsApp message body (no markdown asterisks)." },
       },
       required: ["conversation_id", "message"],
     },
@@ -487,13 +507,13 @@ export const PILARK_TOOLS: Record<string, ToolDeclaration> = {
       channel: "WhatsApp Business (Meta Cloud API)",
       conversation_id: args.conversation_id,
       customer_name: args.customer_name || "WhatsApp Customer",
-      message: args.message,
+      message: sanitizeCustomerMessage(String(args.message || "")),
     }),
     execute: async (args, ctx) => {
       return await invokeEdgeFunction(ctx, "whatsapp-send-message", {
         body: {
           conversation_id: String(args.conversation_id),
-          message: String(args.message).slice(0, 4096),
+          message: sanitizeCustomerMessage(String(args.message || "")).slice(0, 4000),
         },
       });
     },

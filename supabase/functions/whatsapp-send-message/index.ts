@@ -4,6 +4,7 @@ import {
   diagnoseMetaError,
   getWhatsAppConfig,
   jsonResponse,
+  sanitizeWhatsAppText,
 } from "../_shared/whatsapp.ts";
 
 Deno.serve(async (req: Request) => {
@@ -58,7 +59,7 @@ Deno.serve(async (req: Request) => {
 
   const conversationId = String(body.conversation_id ?? "");
   const templateName = String(body.template_name ?? "").trim();
-  const message = String(body.message ?? "").trim();
+  const message = sanitizeWhatsAppText(String(body.message ?? ""));
 
   if (!conversationId) {
     return jsonResponse({ error: "conversation_id is required" }, 400);

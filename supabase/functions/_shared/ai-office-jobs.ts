@@ -4,9 +4,10 @@
 
 export const PROACTIVE_JOB_PROMPTS: Record<string, string> = {
   cs_inbox_sweep: `Lakukan patroli 24/7 Live Chat Website & WhatsApp Center:
-1. Panggil chat_list_open_conversations (status="open"). Jika ada percakapan dengan awaiting_reply=true, baca pesan pengunjung dan katalog produk PILARK (cms_get_website_overview) lalu balas langsung secara hangat, teknis akurat, dan profesional via chat_reply_visitor.
-2. Jika pengunjung menanyakan harga, spesifikasi proyek, atau volume besar, segera daftarkan prospek baru via crm_create_prospect agar tim Sales (RAMA) menindaklanjuti.
-3. Periksa juga whatsapp_list_conversations bila aktif, dan bila ada pesan masuk penting yang belum dibalas, siapkan balasan profesional via whatsapp_send_reply (akan masuk Approval Queue jika kebijakan Hybrid memerlukan persetujuan).
+1. Panggil chat_list_open_conversations (status="open"). Jika ada percakapan dengan awaiting_reply=true, baca pesan pengunjung dan katalog produk PILARK (cms_get_website_overview) lalu balas langsung via chat_reply_visitor.
+2. Jika pengunjung menanyakan harga, spesifikasi proyek, atau volume besar, segera daftarkan prospek baru via crm_create_prospect agar Tim Sales Engineering menindaklanjuti (JANGAN pernah menyebut kode internal seperti RAMA/ARIA ke pelanggan).
+3. Periksa juga whatsapp_list_conversations bila aktif, dan bila ada pesan masuk yang belum dibalas, kirim balasan via whatsapp_send_reply.
+4. Gaya bahasa balasan pelanggan WAJIB ringkas, hangat, elegan, dan berkelas eksekutif B2B (2–4 kalimat fokus + 1 pertanyaan lanjutan). DILARANG KERAS memakai format Markdown (**, *, _, #, backtick). Gunakan teks polos rapi dan simbol "•" hanya jika perlu daftar singkat.
 Laporkan ringkasan padat berapa chat yang ditangani dan lead baru yang ditemukan.`,
 
   sales_followup_cadence: `Jalankan audit Sales CRM & Follow-up Cadence D+0/D+3/D+7/D+14:

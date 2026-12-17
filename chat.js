@@ -71,6 +71,26 @@
     );
   }
 
+  function cleanText(v) {
+    return String(v || "")
+      .replace(/\r\n/g, "\n")
+      .replace(/^#{1,6}\s+/gm, "")
+      .replace(/\*{2,3}([^*\n]+?)\*{2,3}/g, "$1")
+      .replace(/\*\*/g, "")
+      .replace(/__([^_\n]+?)__/g, "$1")
+      .replace(/(^|[\s([{"'])\*([^*\n]+?)\*(?=[\s.,;:!?)\]}"']|$)/g, "$1$2")
+      .replace(/(^|[\s([{"'])_([^_\n]+?)_(?=[\s.,;:!?)\]}"']|$)/g, "$1$2")
+      .replace(/`([^`\n]+)`/g, "$1")
+      .replace(/^[ \t]*[-*][ \t]+/gm, "• ")
+      .replace(/\s*\((?:RAMA|ARIA|NADIA|SINTA|BIMA|GALIH|DARA)\)\s*/gi, (m) =>
+        m.startsWith(" ") && m.endsWith(" ") ? " " : "",
+      )
+      .replace(/[ \t]{2,}/g, " ")
+      .replace(/ +([.,;:!?])/g, "$1")
+      .replace(/\n{3,}/g, "\n\n")
+      .trim();
+  }
+
   function fmt(t) {
     try {
       return new Intl.DateTimeFormat(undefined, { hour: "2-digit", minute: "2-digit" }).format(new Date(t));
@@ -294,7 +314,7 @@
           const isVisitor = m.direction === "inbound";
           return (
             `<div class="chat-msg wa-bubble ${isVisitor ? "mine" : "theirs"}">` +
-            `<div>${esc(m.message_text || `[${m.message_type || "media"}]`)}</div>` +
+            `<div>${esc(cleanText(m.message_text) || `[${m.message_type || "media"}]`)}</div>` +
             `<small>${esc(fmt(m.created_at))}${isVisitor ? ' <span class="wa-ticks">✓✓</span>' : ""}</small>` +
             `</div>`
           );
@@ -328,7 +348,7 @@
         .map(
           (m) =>
             `<div class="chat-msg ${m.sender_type === "visitor" ? "mine" : "theirs"}">` +
-            `<div>${esc(m.message)}</div>` +
+            `<div>${esc(cleanText(m.message))}</div>` +
             `<small>${esc(fmt(m.created_at))}</small>` +
             `</div>`,
         )
