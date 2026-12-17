@@ -7,7 +7,7 @@ export const WA_CORS_HEADERS: Record<string, string> = {
   "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
 };
 
-export const DEFAULT_PHONE_NUMBER_ID = "1409574632231929";
+export const DEFAULT_PHONE_NUMBER_ID = "1494170197116449";
 export const DEFAULT_GRAPH_VERSION = "v26.0";
 
 export function getWhatsAppConfig() {
