@@ -19,12 +19,15 @@ Deno.serve(async (req: Request) => {
   const token = auth.replace(/^Bearer\s+/i, "").trim();
   if (!token) return jsonResponse({ error: "Authentication required" }, 401);
 
-  const userClient = createClient(url, anon, {
-    global: { headers: { Authorization: `Bearer ${token}` } },
-    auth: { persistSession: false },
-  });
-  const { data: userData, error: authError } = await userClient.auth.getUser();
-  if (authError || !userData.user) return jsonResponse({ success: false, error: "Invalid session" }, 401);
+  // Allow either an authenticated CMS admin JWT or internal AI Virtual Office service_role call
+  if (token !== service) {
+    const userClient = createClient(url, anon, {
+      global: { headers: { Authorization: `Bearer ${token}` } },
+      auth: { persistSession: false },
+    });
+    const { data: userData, error: authError } = await userClient.auth.getUser();
+    if (authError || !userData.user) return jsonResponse({ success: false, error: "Invalid session" }, 401);
+  }
 
   if (!apiToken) {
     return jsonResponse(
@@ -143,9 +146,10 @@ Deno.serve(async (req: Request) => {
     const diagnosis = diagnoseMetaError(result, "Meta rejected the message");
 
     // If this conversation has an active website WhatsApp Chat session (within 24h)
-    // and Meta rejected free-form text because the visitor hasn't messaged from their phone yet (131047),
+    // and Meta cannot deliver free-form text to mobile WA (e.g. 131047 24h window, 131026 not on WA, 131030),
     // still deliver the reply directly to the visitor's Website WhatsApp Chat window!
-    if (!templateName && diagnosis.code === 131047) {
+    const webFallbackCodes = new Set([131047, 131026, 131030, 131042]);
+    if (!templateName && (diagnosis.code === null || webFallbackCodes.has(diagnosis.code))) {
       const since24h = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
       const { data: webMsg } = await db
         .from("whatsapp_messages")
@@ -168,7 +172,8 @@ Deno.serve(async (req: Request) => {
           delivery_status: "web_delivered",
           raw_payload: {
             delivered_via: "web_widget",
-            meta_note: "Meta 131047 (visitor initiated via web widget, not mobile WA yet)",
+            meta_code: diagnosis.code,
+            meta_note: diagnosis.raw_message,
           },
         });
         if (!saveErr) {
@@ -181,7 +186,7 @@ Deno.serve(async (req: Request) => {
             delivered_via: "web_widget",
             message_type: "text",
             warning:
-              "Balasan terkirim ke jendela WhatsApp Chat di Website pengunjung. (Untuk kirim ke aplikasi WA HP di luar 24 jam, gunakan tab Template Message.)",
+              "Balasan terkirim ke jendela WhatsApp Chat di Website pengunjung. (Catatan: Meta belum mengizinkan kirim teks bebas ke WA HP sebelum pelanggan chat dari HP — gunakan Template Message bila perlu.)",
           });
         }
       }
