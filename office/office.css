@@ -352,6 +352,12 @@ body.office-zen [data-glass-panel]:not(.is-solid):not(:hover):not(:focus-within)
   gap: 6px;
   padding: 8px;
   border-radius: 20px;
+  max-height: calc(100dvh - 160px);
+  overflow-y: auto;
+  scrollbar-width: none;
+}
+.office-nav-dock::-webkit-scrollbar {
+  display: none;
 }
 
 .office-dock-btn {
@@ -783,22 +789,32 @@ body.office-zen [data-glass-panel]:not(.is-solid):not(:hover):not(:focus-within)
 }
 
 /* ============================================================================
-   RESPONSIVE TABLET & IPHONE LAYOUT
+   RESPONSIVE TABLET, IPHONE PORTRAIT & IPHONE LANDSCAPE LAYOUTS
    ============================================================================ */
-@media (max-width: 1220px) {
+@media (max-width: 1240px) {
   .office-action-btn span {
     display: none;
   }
 }
 
-@media (max-width: 860px) {
-  .office-stage-hint {
+/* Prevent KPI pills from getting sliced horizontally on mid-width screens (861px - 1140px) */
+@media (max-width: 1140px) and (min-width: 861px) {
+  .office-kpi-strip {
     display: none;
+  }
+}
+
+/* ----------------------------------------------------------------------------
+   PORTRAIT MOBILE & IPHONE PORTRAIT (width <= 860px & tall viewport)
+   ---------------------------------------------------------------------------- */
+@media (max-width: 860px) and (min-height: 541px) {
+  .office-stage-hint {
+    display: none !important;
   }
   .office-topbar {
     top: max(8px, env(safe-area-inset-top));
-    left: 8px;
-    right: 8px;
+    left: max(8px, env(safe-area-inset-left));
+    right: max(8px, env(safe-area-inset-right));
     padding: 7px 10px;
     border-radius: 14px;
     gap: 8px;
@@ -817,7 +833,7 @@ body.office-zen [data-glass-panel]:not(.is-solid):not(:hover):not(:focus-within)
   .office-kpi-strip {
     order: 3;
     width: 100%;
-    padding-top: 4px;
+    padding-top: 5px;
     border-top: 1px solid rgba(255, 255, 255, 0.08);
   }
   .office-kpi-pill {
@@ -843,12 +859,15 @@ body.office-zen [data-glass-panel]:not(.is-solid):not(:hover):not(:focus-within)
 
   /* Horizontal floating dock cleanly positioned directly below topbar (zero overlap!) */
   .office-nav-dock {
-    top: calc(var(--office-top-h, 126px) + 8px);
-    left: 8px;
-    right: 8px;
+    top: calc(var(--office-top-h, 114px) + 8px);
+    bottom: auto;
+    left: max(8px, env(safe-area-inset-left));
+    right: max(8px, env(safe-area-inset-right));
     transform: none;
+    max-height: none;
     flex-direction: row;
     overflow-x: auto;
+    overflow-y: hidden;
     scrollbar-width: none;
     padding: 5px;
     border-radius: 14px;
@@ -887,6 +906,22 @@ body.office-zen [data-glass-panel]:not(.is-solid):not(:hover):not(:focus-within)
     font-size: 0.69rem;
   }
 
+  /* Sleek single-line 3D nameplates so employees never clutter mobile view */
+  .office-world-stage .vo3d-hud-badge {
+    padding: 3px 8px;
+    gap: 5px;
+  }
+  .office-world-stage .vo3d-hud-dot {
+    width: 6px;
+    height: 6px;
+  }
+  .office-world-stage .vo3d-hud-text b {
+    font-size: 0.64rem;
+  }
+  .office-world-stage .vo3d-hud-text small {
+    display: none;
+  }
+
   .office-spatial-inspector {
     left: 10px !important;
     right: 10px !important;
@@ -896,7 +931,7 @@ body.office-zen [data-glass-panel]:not(.is-solid):not(:hover):not(:focus-within)
 
   .office-workspace-sheet,
   .office-workspace-sheet.is-wide {
-    top: calc(var(--office-dock-bottom, 178px) + 8px);
+    top: calc(var(--office-dock-bottom, 168px) + 8px);
     left: 8px;
     right: 8px;
     bottom: max(60px, calc(54px + env(safe-area-inset-bottom)));
@@ -920,6 +955,187 @@ body.office-zen [data-glass-panel]:not(.is-solid):not(:hover):not(:focus-within)
   .office-workspace-sheet .vo-social-videos-grid,
   .office-workspace-sheet .vo-command-layout {
     grid-template-columns: 1fr !important;
+  }
+  .office-login-card input {
+    font-size: 16px;
+  }
+}
+
+/* ----------------------------------------------------------------------------
+   IPHONE LANDSCAPE & SHORT VIEWPORTS (height <= 540px — e.g. iPhone horizontal)
+   Eliminates ALL topbar, left-rail, bottom-bar & 3D-badge collisions!
+   ---------------------------------------------------------------------------- */
+@media (max-height: 540px) {
+  .office-stage-hint {
+    display: none !important;
+  }
+
+  /* Compact single-row executive topbar (zero cut-off KPI pills) */
+  .office-topbar {
+    top: max(6px, env(safe-area-inset-top));
+    left: max(8px, env(safe-area-inset-left));
+    right: max(8px, env(safe-area-inset-right));
+    padding: 5px 10px;
+    border-radius: 13px;
+    gap: 8px;
+    flex-wrap: nowrap;
+  }
+  .office-brand-cluster {
+    gap: 8px;
+  }
+  .office-brand-logo img {
+    height: 18px;
+  }
+  .office-live-chip {
+    padding: 3px 8px;
+    font-size: 0.64rem;
+    gap: 5px;
+  }
+  .office-live-chip span:nth-child(2) {
+    display: none;
+  }
+  .office-kpi-strip {
+    display: none !important;
+  }
+  .office-top-actions {
+    margin-left: auto;
+    gap: 4px;
+  }
+  .office-action-btn {
+    height: 30px;
+    padding: 0 8px;
+    font-size: 0.7rem;
+    border-radius: 8px;
+  }
+  .office-action-btn.icon-only {
+    width: 30px;
+    font-size: 0.85rem;
+  }
+  .office-action-btn span {
+    display: none;
+  }
+  #officeFullscreenBtn {
+    display: none;
+  }
+
+  /* Slim left icon-rail strictly bounded BETWEEN topbar and bottom camera dock */
+  .office-nav-dock {
+    top: calc(var(--office-top-h, 48px) + 6px);
+    bottom: max(46px, calc(40px + env(safe-area-inset-bottom)));
+    left: max(8px, env(safe-area-inset-left));
+    right: auto;
+    transform: none;
+    max-height: none;
+    flex-direction: column;
+    justify-content: space-between;
+    overflow-y: auto;
+    overflow-x: hidden;
+    padding: 4px;
+    gap: 2px;
+    border-radius: 13px;
+  }
+  .office-dock-btn {
+    width: 38px;
+    padding: 5px 2px;
+    gap: 0;
+    border-radius: 9px;
+    flex: 1 0 auto;
+    min-height: 28px;
+  }
+  .office-dock-ico {
+    font-size: 0.96rem;
+  }
+  .office-dock-ico .vo-tab-icon-badge svg {
+    width: 15px;
+    height: 15px;
+  }
+  .office-dock-lbl {
+    display: none;
+  }
+  .office-dock-badge {
+    top: 1px;
+    right: 1px;
+    min-width: 14px;
+    height: 14px;
+    line-height: 14px;
+    padding: 0 3px;
+    font-size: 0.56rem;
+  }
+
+  /* Bottom camera bar safely centered to the right of slim left rail (zero overlap!) */
+  .office-cam-dock {
+    bottom: max(6px, env(safe-area-inset-bottom));
+    left: calc(50% + 24px);
+    transform: translateX(-50%);
+    max-width: calc(100vw - 74px - env(safe-area-inset-left) - env(safe-area-inset-right));
+    padding: 4px 6px;
+    border-radius: 12px;
+    gap: 3px;
+  }
+  .office-cam-dock .vo3d-btn {
+    padding: 5px 8px;
+    font-size: 0.67rem;
+    border-radius: 8px;
+  }
+
+  /* Ultra-compact single-line 3D nameplates so the 3D office stays crystal clear */
+  .office-world-stage .vo3d-hud-badge {
+    padding: 2px 7px;
+    gap: 4px;
+  }
+  .office-world-stage .vo3d-hud-dot {
+    width: 6px;
+    height: 6px;
+  }
+  .office-world-stage .vo3d-hud-text b {
+    font-size: 0.6rem;
+  }
+  .office-world-stage .vo3d-hud-text small {
+    display: none;
+  }
+  .office-world-stage .vo3d-hud-alert {
+    min-width: 14px;
+    height: 14px;
+    font-size: 0.58rem;
+  }
+
+  /* Floating inspector & workspace drawer safely bounded inside open stage area */
+  .office-spatial-inspector {
+    left: calc(max(8px, env(safe-area-inset-left)) + 54px) !important;
+    right: auto !important;
+    bottom: max(46px, calc(40px + env(safe-area-inset-bottom))) !important;
+    width: min(310px, calc(100vw - 72px)) !important;
+    padding: 12px !important;
+    gap: 8px !important;
+    border-radius: 14px !important;
+  }
+  .office-workspace-sheet,
+  .office-workspace-sheet.is-wide {
+    top: calc(var(--office-top-h, 48px) + 6px);
+    left: calc(max(8px, env(safe-area-inset-left)) + 54px);
+    right: max(8px, env(safe-area-inset-right));
+    bottom: max(46px, calc(40px + env(safe-area-inset-bottom)));
+    width: auto;
+    border-radius: 16px;
+  }
+  .office-sheet-header {
+    padding: 8px 12px;
+  }
+  .office-sheet-title-wrap h2 {
+    font-size: 0.92rem;
+  }
+  .office-sheet-title-wrap small {
+    display: none;
+  }
+  .office-sheet-scroll {
+    padding: 10px 12px 16px;
+  }
+  #officeWideSheetBtn {
+    display: none;
+  }
+  .office-workspace-sheet .vo-command-layout {
+    grid-template-columns: 180px minmax(0, 1fr) !important;
+    min-height: 240px !important;
   }
   .office-login-card input {
     font-size: 16px;

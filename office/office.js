@@ -279,10 +279,15 @@
       if (topbar) ro.observe(topbar);
       if (dock) ro.observe(dock);
     }
-    window.addEventListener("resize", update, { passive: true });
-    requestAnimationFrame(update);
-    setTimeout(update, 180);
-    setTimeout(update, 500);
+    const scheduleUpdate = () => {
+      requestAnimationFrame(update);
+      setTimeout(update, 120);
+      setTimeout(update, 360);
+    };
+    window.addEventListener("resize", scheduleUpdate, { passive: true });
+    window.addEventListener("orientationchange", scheduleUpdate, { passive: true });
+    window.visualViewport?.addEventListener("resize", scheduleUpdate, { passive: true });
+    scheduleUpdate();
   }
 
   // ==========================================================================
