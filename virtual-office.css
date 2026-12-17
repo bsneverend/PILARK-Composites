@@ -28,6 +28,9 @@
 .vo-kpi:hover{border-color:#b6d9e9;transform:translateY(-1px)}
 .vo-kpi span{font-size:.76rem;font-weight:800;text-transform:uppercase;letter-spacing:.08em;color:var(--muted)}
 .vo-kpi b{font-family:"Space Grotesk",Inter,sans-serif;font-size:2.1rem;line-height:1.1;color:var(--ink)}
+.vo-kpi-skeleton{display:inline-block;width:82px;height:1.85rem;border-radius:10px;vertical-align:middle;background:linear-gradient(90deg,#e7f1f6 25%,#f5fbfe 50%,#e7f1f6 75%);background-size:220% 100%;animation:voShimmer 1.3s ease-in-out infinite}
+.vo-kpi-skeleton.is-short{width:46px}
+@keyframes voShimmer{0%{background-position:120% 0}100%{background-position:-120% 0}}
 .vo-kpi small{font-size:.76rem;color:var(--blue2);font-weight:700}
 .vo-kpi.alert-kpi{border-color:#f5c26b;background:linear-gradient(180deg,#fffdf8,#fff)}
 .vo-kpi.alert-kpi b{color:#b45309}
