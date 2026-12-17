@@ -1693,7 +1693,7 @@
     if (gridHost) {
       gridHost.innerHTML = [1, 2, 3, 4, 5, 6]
         .map((n) => {
-          const p = `${deck.dir}/slide-0${n}.png?v=20261217-uniform6`;
+          const p = `${deck.dir}/slide-0${n}.png?v=20261217-uniform7`;
           return `<article class="vo-slide-card">
             <a href="${esc(p)}" target="_blank" rel="noopener"><img src="${esc(p)}" alt="Slide ${n}" loading="lazy"></a>
             <span>Slide ${n} / 6</span>
@@ -2112,7 +2112,7 @@
           ? new Date(p.scheduled_at).toLocaleString("id-ID", { timeZone: "Asia/Jakarta", day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" }) + " WIB"
           : "—";
         mergedStories.push({
-          path: mediaUrl ? `${mediaUrl}${mediaUrl.includes("?") ? "&" : "?"}v=20261217-uniform6` : "",
+          path: mediaUrl ? `${mediaUrl}${mediaUrl.includes("?") ? "&" : "?"}v=20261217-uniform7` : "",
           label: `${p.post_code || "STR"} · ${p.title || "IG Story"}`,
           sub: `${schedWib} · ${p.status || "scheduled"}`,
           status: p.status || "scheduled",
@@ -2123,7 +2123,7 @@
       SOCIAL_STORIES.forEach((s) => {
         if (!seenSt.has(s.path)) {
           mergedStories.push({
-            path: `${s.path}?v=20261217-uniform6`,
+            path: `${s.path}?v=20261217-uniform7`,
             label: s.label,
             sub: "Editorial 9:16 Ready",
             status: "ready",
