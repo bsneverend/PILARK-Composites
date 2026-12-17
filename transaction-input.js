@@ -207,7 +207,7 @@ async function syncExpenseStatuses(){
 async function loadRecent(skipSync=false){
  const body=$('transactionInputBody');if(!body)return;
  if(!skipSync)await syncExpenseStatuses();
- const {data,error}=await window.PILARK_CMS.client.from('odoo_transaction_inputs').select('*').order('created_at',{ascending:false}).limit(30);
+ const {data,error}=await window.PILARK_CMS.client.from('odoo_transaction_inputs').select('*').neq('status','cancelled').order('created_at',{ascending:false}).limit(30);
  if(error){body.innerHTML='<tr><td colspan="8">Unable to load transaction inputs.</td></tr>';return}
  body.innerHTML=(data||[]).map(x=>{
   const odooState=x.odoo_expense_state||x.status;

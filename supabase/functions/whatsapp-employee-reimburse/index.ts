@@ -1081,7 +1081,7 @@ Deno.serve(async (req: Request) => {
         }
       }
 
-      await db
+      const { error: cancelErr } = await db
         .from("odoo_transaction_inputs")
         .update({
           status: "cancelled",
@@ -1092,6 +1092,10 @@ Deno.serve(async (req: Request) => {
           updated_at: new Date().toISOString(),
         })
         .eq("id", targetTx.id);
+      if (cancelErr) {
+        console.error("Failed to mark odoo_transaction_inputs cancelled:", cancelErr.message);
+        throw new Error(`Expense Center cancellation update failed: ${cancelErr.message}`);
+      }
 
       if (logId) {
         await db
