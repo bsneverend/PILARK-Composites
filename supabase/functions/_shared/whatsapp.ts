@@ -80,9 +80,9 @@ export function toWhatsAppTemplateParam(raw: string, maxLen: number): string {
 
 export function buildClaraIntroText(managerName: string): string {
   return (
-    `Halo ${managerName}, perkenalkan saya Clara, Finance Controller AI dari Divisi Finance & Accounting PT Panca Integra Laguna Reksa (PILARK Composites).\n\n` +
-    `Tugas saya membantu pemantauan rutin posisi kas dan bank, piutang/utang (AR/AP), transaksi Expense Center, serta draft entri Odoo, sekaligus mengingatkan jika ada transaksi yang memerlukan review atau tindak lanjut.\n\n` +
-    `Mulai hari ini, saya akan mengirimkan ringkasan rutin setiap hari kerja pukul 08:30 WIB serta notifikasi apabila terdapat transaksi yang perlu perhatian. Silakan balas pesan ini kapan saja jika membutuhkan pengecekan data keuangan terbaru.`
+    `Halo ${managerName}, salam kenal ya Bu. Saya Clara, Finance Controller dari Divisi Finance & Accounting PILARK Composites.\n\n` +
+    `Sehari-hari saya bantu memantau posisi kas dan bank, AR/AP, transaksi Expense Center, serta draft entri di Odoo, sekaligus mengingatkan Ibu kalau ada transaksi yang perlu dicek atau ditindaklanjuti.\n\n` +
+    `Mulai hari ini saya izin kirim update singkat tiap hari kerja jam 08:30 WIB ya Bu. Kapan pun Ibu mau cek angka di Odoo, rapikan draft, atau ada transaksi yang mau diproses, langsung chat saya di sini aja ya.`
   );
 }
 

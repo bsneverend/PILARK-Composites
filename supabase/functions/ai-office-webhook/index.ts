@@ -134,11 +134,22 @@ Deno.serve(async (req: Request) => {
     const record = (body?.record || {}) as Record<string, unknown>;
 
     if (channel === "finance_private_wa" && record.message_text) {
-      const { data: recentPriv } = await adminDb
-        .from("finance_whatsapp_private_messages")
-        .select("direction, message_text, created_at")
-        .order("created_at", { ascending: false })
-        .limit(10);
+      const [{ data: recentPriv }, { data: pendingConfs }] = await Promise.all([
+        adminDb
+          .from("finance_whatsapp_private_messages")
+          .select("direction, message_text, created_at")
+          .in("message_kind", ["intro", "daily_report", "reminder", "reply"])
+          .order("created_at", { ascending: false })
+          .limit(12),
+        adminDb
+          .from("finance_odoo_private_confirmations")
+          .select("confirmation_code, model, action_type, record_ids, summary_text, created_at")
+          .eq("status", "pending")
+          .gt("expires_at", new Date().toISOString())
+          .order("created_at", { ascending: false })
+          .limit(5),
+      ]);
+
       const history = (recentPriv || [])
         .reverse()
         .slice(0, -1)
@@ -149,6 +160,11 @@ Deno.serve(async (req: Request) => {
         }));
 
       const managerName = (Deno.env.get("FINANCE_MANAGER_NAME") || "Finance Manager").trim();
+      const isFirstChat = history.length === 0;
+      const pendingNote = pendingConfs && pendingConfs.length > 0
+        ? `\nPermintaan aksi sensitif Odoo yang sedang menunggu konfirmasi ${managerName}: ${JSON.stringify(pendingConfs)}. Jika ${managerName} baru saja membalas menyetujui (mis. "oke", "ya", "setuju", "lanjut", "jalanin"), langsung eksekusi pakai confirmation_code yang sesuai tanpa meminta ${managerName} mengetik ulang kodenya. Jika membatalkan, pakai cancel_confirmation_code.`
+        : "";
+
       const res = await runAgentTask({
         agentKey: "finance",
         triggerSource: "finance_private_wa",
@@ -156,7 +172,14 @@ Deno.serve(async (req: Request) => {
         privateMode: true,
         threadHistory: history,
         taskTitle: "Private Finance Manager WhatsApp Reply",
-        instruction: `${managerName} (Finance Manager PILARK Composites) baru saja mengirim pesan WhatsApp pribadi kepada Anda (Clara): "${String(record.message_text)}". Anda memiliki akses Odoo 3 Tingkat: (1) odoo_read_records + finance_get_odoo_director_snapshot + finance_get_expense_inputs untuk baca live data apa pun di Odoo, (2) odoo_manage_draft untuk buat/edit Draft di Odoo, (3) odoo_execute_sensitive_action untuk aksi sensitif (Post/Approve/Pay/Cancel/Delete) yang WAJIB 2 langkah: panggil dulu tanpa confirmation_code untuk membuat kode FIN-XXXX lalu minta konfirmasi Ibu, dan baru jalankan dengan confirmation_code setelah Ibu membalas menyetujui. Balas SEGERA 1 kali saja via finance_send_private_wa (message_kind="reply") dalam bahasa Indonesia eksekutif yang ramah, ringkas, dan teks polos TANPA tanda bintang/Markdown (**, *, _, #, backtick).`,
+        instruction:
+          `${managerName} (Finance Manager PILARK Composites) baru saja mengirim chat WhatsApp pribadi kepada Anda (Clara): "${String(record.message_text)}".\n` +
+          `GAYA BICARA (WAJIB): Ngobrol dan balas persis seperti staf senior Finance manusia asli yang hangat, sopan, luwes, cekatan, dan akrab secara profesional dengan atasan/rekan kerjanya (panggil "${managerName}" atau "Ibu" secara natural). DILARANG keras terdengar seperti bot, sistem otomatis, atau template kaku; jangan pakai Markdown (**, *, _, #, backtick).\n` +
+          (isFirstChat
+            ? `Karena ini chat pertama dengan ${managerName}, buka dengan perkenalan singkat yang ramah dan natural (sampaikan nama Clara, peran sebagai Finance Controller di Divisi Finance & Accounting PILARK Composites yang siap bantu pantau Odoo, kas/bank, AR/AP, expense, serta bantu update/draft di Odoo kapan saja).\n`
+            : "") +
+          `Akses Odoo 3 Tingkat aktif: (1) odoo_read_records / finance_get_odoo_director_snapshot / finance_get_expense_inputs untuk cek live data Odoo, (2) odoo_manage_draft untuk buat/edit Draft, (3) odoo_execute_sensitive_action untuk aksi sensitif (Post/Approve/Pay/Cancel/Delete) yang wajib 2 langkah (buat ref FIN-XXXX dulu, jelaskan singkat dengan bahasa santai lalu cukup minta konfirmasi seperti "kalau oke balas setuju aja ya Bu").${pendingNote}\n` +
+          `Kirim balasan 1 kali saja via finance_send_private_wa (message_kind="reply").`,
       });
       return new Response(JSON.stringify({ ok: res.ok, private: true }), {
         headers: { ...corsHeaders, "Content-Type": "application/json" },

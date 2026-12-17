@@ -1291,7 +1291,7 @@ export const PILARK_TOOLS: Record<string, ToolDeclaration> = {
             confirmation_code: code,
             snapshot,
             message:
-              `STOP — Aksi sensitif belum dieksekusi. Kirim detail rencana aksi + kode konfirmasi "${code}" ke Finance Manager via finance_send_private_wa dan tunggu balasan persetujuan eksplisit dari Finance Manager.`,
+              `STOP — Aksi sensitif belum dieksekusi. Sampaikan detail rencana aksi secara hangat dan natural ke Finance Manager via finance_send_private_wa (cukup bilang kalau oke bisa langsung balas "oke" atau "setuju", tidak perlu mengetik ulang kode; cantumkan ref ${code} secara ringan di akhir saja), lalu tunggu balasan persetujuan dari Finance Manager.`,
           };
         }
 

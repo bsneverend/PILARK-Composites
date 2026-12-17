@@ -122,10 +122,10 @@ async function runPrivateFinanceWhatsAppRoutine(
         privateMode: true,
         taskTitle: "Private Daily Finance Morning Report",
         instruction:
-          `Susun Laporan Rutin Pagi Finance (08:30 WIB) untuk ${name} (Finance Manager PILARK Composites):\n` +
+          `Tulis update pagi yang hangat dan natural (pukul 08:30 WIB) untuk ${name} (Finance Manager PILARK Composites), persis seperti rekan Finance senior yang mengirim pesan WhatsApp singkat di pagi hari:\n` +
           `1. Panggil finance_get_odoo_director_snapshot dan finance_get_expense_inputs untuk data live terbaru.\n` +
-          `2. Rangkum secara ringkas, rapi, eksekutif (maksimal 800 karakter agar nyaman dibaca di WhatsApp): posisi Kas & Bank, AR/AP, jumlah draft Expense Center / error sinkronisasi, transaksi bank yang belum direkonsiliasi, serta draft entri Odoo yang perlu review/action hari ini.\n` +
-          `3. WAJIB kirim 1 kali via finance_send_private_wa (message_kind="daily_report"). Gunakan teks polos rapi TANPA tanda bintang/Markdown (**, *, _, #, backtick) dan tutup dengan salam singkat dari Clara.`,
+          `2. Mulai dengan sapaan pagi hangat (mis. "Selamat pagi ${name}, izin update singkat kondisi keuangan pagi ini ya"), lalu rangkum secara padat dan enak dibaca di HP (maks. 750 karakter): posisi Kas & Bank, AR/AP, draft Expense Center / transaksi bank yang belum rekonsiliasi, dan draft entri Odoo yang perlu dicek hari ini.\n` +
+          `3. WAJIB kirim 1 kali via finance_send_private_wa (message_kind="daily_report"). Teks polos rapi TANPA tanda bintang/Markdown (**, *, _, #, backtick), tidak kaku seperti robot, dan tutup dengan tawaran singkat kalau Ibu mau dibantu cek detailnya.`,
       });
       return { action: "daily_report_sent", ok: res.ok };
     }
@@ -165,9 +165,9 @@ async function runPrivateFinanceWhatsAppRoutine(
           privateMode: true,
           taskTitle: "Private Finance Action Reminder",
           instruction:
-            `Terdapat item keuangan yang memerlukan review/action (${pendingExpCount} transaksi Expense Center berstatus draft/error dan ${pendingBankCount} transaksi bank belum direkonsiliasi). ` +
-            `Panggil finance_get_expense_inputs dan finance_get_odoo_director_snapshot bila perlu untuk melihat detail terbaru, lalu kirim 1 pengingat sopan, ringkas, dan jelas untuk ${name} via finance_send_private_wa (message_kind="reminder"). ` +
-            `Gunakan teks polos rapi TANPA tanda bintang/Markdown (**, *, _, #, backtick), maksimal 750 karakter.`,
+            `Terdapat item keuangan yang perlu perhatian (${pendingExpCount} draft/error di Expense Center dan ${pendingBankCount} transaksi bank belum rekonsiliasi). ` +
+            `Cek detailnya via finance_get_expense_inputs dan finance_get_odoo_director_snapshot bila perlu, lalu kirim 1 pesan pengingat yang hangat, sopan, dan natural seperti rekan kerja asli ke ${name} via finance_send_private_wa (message_kind="reminder") — contoh gaya: "Halo ${name}, izin mengingatkan sebentar...". ` +
+            `Teks polos rapi TANPA tanda bintang/Markdown (**, *, _, #, backtick), maksimal 700 karakter.`,
         });
         return { action: "reminder_sent", ok: res.ok };
       }
