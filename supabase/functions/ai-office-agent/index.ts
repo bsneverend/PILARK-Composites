@@ -18,6 +18,7 @@ import {
   runAgentTask,
 } from "../_shared/ai-office-engine.ts";
 import { PROACTIVE_JOB_PROMPTS } from "../_shared/ai-office-jobs.ts";
+import { getSocialConnectorStatus, publishPostSimultaneous } from "../_shared/social-connectors.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -70,6 +71,7 @@ function canApproveForAgent(permissions: string[], agentKey: string): boolean {
   if (agentKey === "ops" && (permissions.includes("purchase.manage") || permissions.includes("inventory.manage"))) return true;
   if (agentKey === "admin_ga" && permissions.includes("sales.manage")) return true;
   if (agentKey === "content_rd" && (permissions.includes("cms.content") || permissions.includes("cms.products") || permissions.includes("research.manage"))) return true;
+  if (agentKey === "social_brand" && (permissions.includes("cms.content") || permissions.includes("cms.products"))) return true;
   return false;
 }
 
@@ -243,6 +245,85 @@ Deno.serve(async (req: Request) => {
         userId: auth.user.id,
       });
       return jsonResponse(result, result.ok ? 200 : 502);
+    }
+
+    if (action === "social_status") {
+      return jsonResponse({ ok: true, connectors: getSocialConnectorStatus() });
+    }
+
+    if (action === "social_publish_now") {
+      if (!canApproveForAgent(auth.permissions, "social_brand")) {
+        return jsonResponse({ error: "Permission required to publish social posts." }, 403);
+      }
+      const postId = String(body?.post_id || "").trim();
+      if (!postId) return jsonResponse({ error: "post_id is required." }, 400);
+      const { data: post } = await adminDb.from("social_media_posts").select("*").eq("id", postId).maybeSingle();
+      if (!post) return jsonResponse({ error: "Post not found." }, 404);
+
+      const out = await publishPostSimultaneous(post as Record<string, unknown>);
+      await adminDb
+        .from("social_media_posts")
+        .update({
+          status: out.overallStatus,
+          publish_results: out.results,
+          published_at: out.overallStatus === "published" || out.overallStatus === "partial" ? new Date().toISOString() : null,
+          last_error: Object.values(out.results).find((r) => !r.ok)?.detail || null,
+          updated_at: new Date().toISOString(),
+        })
+        .eq("id", postId);
+
+      await adminDb.from("ai_office_activity_logs").insert({
+        agent_key: "social_brand",
+        event_type: "tool_executed",
+        cms_module: "social",
+        severity: out.overallStatus === "published" ? "success" : "warning",
+        title: `MAYA Publish [${post.post_code}]: ${out.overallStatus}`,
+        detail: `${post.title} → ${Object.entries(out.results).map(([k, v]) => `${k}:${v.status}`).join(", ")}`,
+        payload: out.results,
+      });
+      return jsonResponse({ ok: true, post_id: postId, status: out.overallStatus, results: out.results, connectors: getSocialConnectorStatus() });
+    }
+
+    if (action === "social_simulate_comment") {
+      const platform = ["youtube", "instagram", "tiktok"].includes(String(body?.platform)) ? String(body.platform) : "instagram";
+      const authorName = String(body?.author_name || "Kontraktor Proyek").trim().slice(0, 80);
+      const commentText = String(body?.comment_text || "").trim().slice(0, 600);
+      const postTitle = String(body?.post_title || "O-LINE FRP Sheet Pile (3D HDR)").trim().slice(0, 120);
+      if (!commentText) return jsonResponse({ error: "comment_text is required." }, 400);
+
+      const extId = `sim_${Date.now()}`;
+      const { data: inserted, error: insErr } = await adminDb
+        .from("social_media_comments")
+        .insert({
+          platform,
+          external_comment_id: extId,
+          post_title: postTitle,
+          author_name: authorName,
+          author_handle: `@${authorName.toLowerCase().replace(/[^a-z0-9]+/g, "")}`,
+          comment_text: commentText,
+          status: "pending",
+        })
+        .select("*")
+        .single();
+      if (insErr) return jsonResponse({ error: insErr.message }, 400);
+
+      const prompt = `Ada komentar baru di ${platform.toUpperCase()} pada konten "${postTitle}" dari ${authorName}: "${commentText}" (comment_id="${inserted.id}").
+1. Analisa niat komentar ini (pertanyaan teknis, pujian, atau prospek harga/proyek RFQ).
+2. WAJIB balas komentar lewat social_sync_and_reply_comments (action="reply", comment_id="${inserted.id}") dengan bahasa Indonesia ramah, profesional, dan 100% faktual produk PILARK Composites (arahkan konsultasi detail ke support@pilarkomposit.com atau pilarkomposit.com/links.html).
+3. Jika komentar menunjukkan minat beli/harga/tender proyek, daftarkan prospek baru ke Sales CRM lewat crm_create_prospect agar RAMA segera menindaklanjuti.`;
+
+      const result = await runAgentTask({
+        agentKey: "social_brand",
+        instruction: prompt,
+        taskTitle: `Auto-Reply ${platform.toUpperCase()}: ${authorName}`,
+        triggerSource: "command",
+        priority: "high",
+        userJwt: auth.token,
+        userId: auth.user.id,
+      });
+
+      const { data: updated } = await adminDb.from("social_media_comments").select("*").eq("id", inserted.id).maybeSingle();
+      return jsonResponse({ ok: result.ok, comment: updated, answer: result.answer, toolTrace: result.toolTrace });
     }
 
     return jsonResponse({ error: `Unsupported action: ${action}` }, 400);

@@ -164,6 +164,67 @@
     </div>
 
     <div class="vo-panel-tab" data-vo-panel="social" hidden>
+      <!-- MAYA Autonomous Social Media & Branding Manager Control Center -->
+      <div class="panel vo-maya-panel" id="voMayaAutopilot">
+        <div class="panel-head">
+          <div>
+            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:4px">
+              <span style="display:inline-flex;align-items:center;gap:6px;padding:3px 10px;border-radius:999px;background:#ffe4e6;color:#be123c;font-size:.72rem;font-weight:800;letter-spacing:.04em">SMM · AUTONOMOUS DIGITAL EMPLOYEE</span>
+              <span id="voMayaLiveBadge" style="font-size:.74rem;font-weight:700;color:#059669">● MAYA Standby 24/7</span>
+            </div>
+            <h2>🚀 MAYA — Autonomous Social Media &amp; Branding Manager AI</h2>
+            <p>Mengelola pembuatan konten otomatis standar PILARK, jadwal prime-time WIB, auto-publish simultan YouTube/Instagram/TikTok, IG Story harian 3×/hari, dan auto-reply komentar + eskalasi lead ke Sales CRM.</p>
+          </div>
+          <div style="display:flex;gap:8px;flex-wrap:wrap">
+            <button type="button" class="vo-btn-glow" id="voMayaRunPublishBtn">▶ Cek &amp; Publish Jatuh Tempo</button>
+            <button type="button" class="vo-btn-dark" id="voMayaRunStoryBtn">📱 Auto-Jadwalkan Story Hari Ini</button>
+            <button type="button" class="vo-btn-dark" id="voMayaRunCommentBtn">💬 Patroli Komentar</button>
+            <button type="button" class="vo-btn-dark" id="voMayaChatBtn">✦ Instruksikan MAYA</button>
+          </div>
+        </div>
+
+        <div id="voMayaSwitches" style="display:flex;flex-wrap:wrap;gap:10px;margin:12px 0 16px"></div>
+        <div id="voMayaConnectors" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(240px,1fr));gap:12px;margin-bottom:16px"></div>
+
+        <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:14px;padding:14px 16px;margin-bottom:16px">
+          <div style="font-size:.78rem;font-weight:800;text-transform:uppercase;letter-spacing:.06em;color:#0f172a;margin-bottom:10px">⏰ Jadwal Prime-Time Exposure B2B Indonesia (WIB / UTC+7)</div>
+          <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:10px;font-size:.8rem">
+            <div style="background:#fff;border:1px solid #e2e8f0;border-radius:10px;padding:10px"><b style="color:#be123c">🎬 Video 3D HDR (Simultan)</b><div style="color:#334155;margin-top:4px">Selasa, Kamis, Sabtu · <b>11:30 &amp; 18:30 WIB</b><br><small style="color:#64748b">YT Shorts + IG Reels + TikTok</small></div></div>
+            <div style="background:#fff;border:1px solid #e2e8f0;border-radius:10px;padding:10px"><b style="color:#0284c7">🖼 Carousel Edukasi 4:5</b><div style="color:#334155;margin-top:4px">Senin &amp; Rabu · <b>09:00 WIB</b><br><small style="color:#64748b">IG Feed + TikTok Photo Mode</small></div></div>
+            <div style="background:#fff;border:1px solid #e2e8f0;border-radius:10px;padding:10px"><b style="color:#7c3aed">📱 Instagram Story Harian</b><div style="color:#334155;margin-top:4px">Senin–Sabtu · <b>08:30, 13:00, 17:00 WIB</b><br><small style="color:#64748b">Edukasi · Produk · CTA Katalog</small></div></div>
+            <div style="background:#fff;border:1px solid #e2e8f0;border-radius:10px;padding:10px"><b style="color:#059669">💬 Patroli Komentar &amp; Lead</b><div style="color:#334155;margin-top:4px">Otomatis <b>setiap 30 menit</b><br><small style="color:#64748b">Balas YT/IG/TT + Lead RFQ → RAMA</small></div></div>
+          </div>
+        </div>
+
+        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:16px">
+          <div style="background:#fff;border:1px solid #e2e8f0;border-radius:14px;padding:14px">
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px">
+              <strong style="font-size:.9rem">📅 Antrean Auto-Publish Terjadwal (Live Supabase)</strong>
+              <span id="voMayaQueueBadge" style="font-size:.74rem;font-weight:700;color:#0284c7">0 terjadwal</span>
+            </div>
+            <div id="voMayaPostsList" style="display:flex;flex-direction:column;gap:8px;max-height:380px;overflow-y:auto"></div>
+          </div>
+
+          <div style="background:#fff;border:1px solid #e2e8f0;border-radius:14px;padding:14px">
+            <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px">
+              <strong style="font-size:.9rem">💬 Inbox &amp; Auto-Reply Komentar (YT · IG · TikTok)</strong>
+              <span id="voMayaCommentBadge" style="font-size:.74rem;font-weight:700;color:#059669">0 pending</span>
+            </div>
+            <form id="voMayaSimCommentForm" style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:10px">
+              <select id="voMayaSimPlatform" style="padding:6px 8px;border:1px solid #cbd5e1;border-radius:8px;font-size:.78rem">
+                <option value="instagram">Instagram</option>
+                <option value="youtube">YouTube</option>
+                <option value="tiktok">TikTok</option>
+              </select>
+              <input id="voMayaSimAuthor" type="text" placeholder="Nama akun..." value="Budi Kontraktor" style="width:120px;padding:6px 8px;border:1px solid #cbd5e1;border-radius:8px;font-size:.78rem">
+              <input id="voMayaSimText" type="text" placeholder="Uji komentar masuk (misal: Harga FRP Sheet Pile per meter?)" style="flex:1;min-width:170px;padding:6px 8px;border:1px solid #cbd5e1;border-radius:8px;font-size:.78rem">
+              <button type="submit" class="vo-btn-glow" style="padding:6px 12px;font-size:.75rem">Uji Auto-Reply MAYA</button>
+            </form>
+            <div id="voMayaCommentsList" style="display:flex;flex-direction:column;gap:8px;max-height:310px;overflow-y:auto"></div>
+          </div>
+        </div>
+      </div>
+
       <div class="vo-social-header-grid" id="voSocialChannels"></div>
 
       <div class="panel">
@@ -264,8 +325,8 @@
       <div class="panel vo-social-ai-panel">
         <div class="panel-head">
           <div>
-            <h2>✦ KAI AI Content Generator (Script &amp; Ide Konten Baru)</h2>
-            <p>Buat draft naskah animasi 3D, outline carousel baru, atau script TikTok langsung lewat agen KAI (Brand &amp; R&amp;D AI).</p>
+            <h2>✦ MAYA AI Content Factory (Buat &amp; Jadwalkan Konten Otomatis)</h2>
+            <p>Instruksikan MAYA (Social Media &amp; Branding Manager AI) untuk menyusun naskah 3D standar PILARK, caption multi-platform, sekaligus menjadwalkannya ke slot prime-time WIB.</p>
           </div>
         </div>
         <form id="voSocialGenForm" class="vo-social-gen-form">
@@ -950,4 +1011,8 @@
 <div class="crm-modal" id="purchaseDocumentModal" hidden><div class="crm-modal-backdrop" data-purchase-close></div><div class="crm-modal-card purchase-document-modal-card" role="dialog" aria-modal="true" aria-labelledby="purchaseDocumentTitle"><div class="crm-modal-head"><div><div class="eyebrow">Purchase Document</div><h2 id="purchaseDocumentTitle">RFQ</h2><p id="purchaseDocumentMessage">Review purchase document.</p></div><button id="purchaseDocumentClose" class="crm-modal-close" type="button" aria-label="Close">×</button></div><div id="purchaseDocumentPreview" class="purchase-document-preview"></div><div class="crm-modal-form-actions purchase-document-actions"><button id="purchaseDocumentPrint" class="accounting-small-btn" type="button" hidden>Print / Save PDF</button><button id="purchaseDocumentCloseBtn" class="accounting-small-btn" type="button">Close</button></div></div></div>
 <div class="crm-modal purchase-rfq-modal" id="purchaseRfqModal" hidden><div class="crm-modal-backdrop" data-rfq-close></div><div class="crm-modal-card purchase-rfq-modal-card"><div class="crm-modal-head"><div><div class="eyebrow">Purchase</div><h2 id="purchaseRfqTitle">New Request for Quotation</h2><p id="purchaseRfqDescription">Create a supplier RFQ without leaving the Purchase screen.</p></div><button id="purchaseRfqClose" class="crm-modal-close" type="button" aria-label="Close">×</button></div><form id="purchaseForm" class="accounting-form purchase-rfq-form"><div class="quotation-header-grid"><label>Vendor<select id="purchasePartner" required></select></label><label>RFQ Date<input id="purchaseDate" type="date" required></label><label>Valid Until<input id="purchaseValidity" type="date"></label><label>Payment Terms / Termin Pembayaran<select id="purchasePaymentTerms"><option value="DP 35% dan Pelunasan 65% Sebelum Dikirim" selected>DP 35% dan Pelunasan 65% Sebelum Dikirim</option><option value="Cash Before Delivery">Cash Before Delivery</option><option value="30 Hari">30 Hari</option><option value="45 Hari">45 Hari</option><option value="60 Hari">60 Hari</option><option value="custom">Custom…</option></select><input id="purchasePaymentTermsCustom" type="text" placeholder="Custom payment terms" hidden></label><label class="quotation-reference">Reference<input id="purchaseReference" placeholder="Supplier RFQ / reference"></label></div><div class="quotation-items-section"><div class="quotation-section-title"><div><strong>Purchase Items</strong><span>Enter products, quantities, pricing and expense account. Product source: <b>Inventory → Stock</b> (active inventory master).</span></div><button id="addPurchaseLine" type="button" class="accounting-small-btn">+ Add line</button></div><div class="purchase-line-head"><span>Product (Inventory Master)</span><span>Description</span><span>Qty</span><span>Unit price</span><span>Discount %</span><span>Tax %</span><span>Expense account</span><span></span></div><div id="purchaseLines" class="purchase-lines"></div></div><div class="purchase-totals"><span>Subtotal <b id="purchaseSubtotal">Rp0</b></span><span>Input VAT <b id="purchaseTax">Rp0</b></span><strong>Total <b id="purchaseTotal">Rp0</b></strong></div><div class="quotation-terms-grid"><label class="quotation-wide">Notes<textarea id="purchaseNotes" rows="4" placeholder="Procurement notes / terms"></textarea></label></div><div class="quotation-save-row"><button id="purchaseFormCancel" class="accounting-small-btn" type="button">Cancel</button><button class="primary-btn" type="submit">Create RFQ →</button></div></form></div></div>
 </div>
+<<<<<<< Updated upstream
 </main></div><script src="admin.js?v=20261216-default-hq-v2"></script><script src="whatsapp-inbox.js?v=20261217-clean-v4"></script><script src="sales.js?v=20261111-global-numbering-v8"></script><script src="purchase.js?v=20261116-payment-terms-v1"></script><script src="inventory.js?v=20261010-product-prices-v2"></script><script src="bank-reconciliation.js?v=20261006-stable-pre-floating"></script><script src="general-ledger.js?v=20261009-odoo-gl-v10"></script><script src="transaction-input.js?v=20261009-live-odoo-status-v3"></script><script src="document-register.js?v=20261104-v1"></script><script src="https://cdn.jsdelivr.net/npm/three@0.147.0/build/three.min.js"></script><script src="virtual-office-3d.js?v=20261216-office-v4"></script><script src="virtual-office.js?v=20261217-hdr-cta-v14"></script></body></html>
+=======
+</main></div><script src="admin.js?v=20261216-default-hq-v2"></script><script src="whatsapp-inbox.js?v=20261217-wa-dual-v3"></script><script src="sales.js?v=20261111-global-numbering-v8"></script><script src="purchase.js?v=20261116-payment-terms-v1"></script><script src="inventory.js?v=20261010-product-prices-v2"></script><script src="bank-reconciliation.js?v=20261006-stable-pre-floating"></script><script src="general-ledger.js?v=20261009-odoo-gl-v10"></script><script src="transaction-input.js?v=20261009-live-odoo-status-v3"></script><script src="document-register.js?v=20261104-v1"></script><script src="https://cdn.jsdelivr.net/npm/three@0.147.0/build/three.min.js"></script><script src="virtual-office-3d.js?v=20261217-maya-3d-v5"></script><script src="virtual-office.js?v=20261217-maya-smm-v15"></script></body></html>
+>>>>>>> Stashed changes

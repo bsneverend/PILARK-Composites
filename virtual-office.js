@@ -48,6 +48,12 @@
     document_register_search: "Document Register",
     research_get_schedule_overview: "Jadwal R&D 76W",
     research_update_activity: "Update Riset R&D",
+    social_get_command_overview: "Audit Sosmed & Brand",
+    social_create_scheduled_content: "Buat & Jadwalkan Konten",
+    social_publish_due_posts: "Auto-Publish YT/IG/TT",
+    social_publish_ig_story: "Publish IG Story",
+    social_sync_and_reply_comments: "Balas Komentar Sosmed",
+    social_update_brand_strategy: "Strategi & Prime Slot",
   };
   const prettyTool = (name) => TOOL_LABELS[name] || String(name || "").replace(/_/g, " ");
 
@@ -216,6 +222,7 @@
     { agent_key: "ops", display_name: "DARA — Supply Chain AI", role_title: "Procurement & Warehouse Agent", department: "Purchase & Inventory", desk_zone: "operations", avatar_code: "OPS", accent_color: "#ea580c", status: "active", autonomy_mode: "hybrid", is_enabled: true, heartbeat_minutes: 60, last_activity_summary: "Menjaga stok Main Warehouse, zero-stock alert, draft RFQ/PO & sinkronisasi Odoo.", allowed_tools: ["inventory_get_stock_status", "purchase_create_rfq_draft", "purchase_confirm_and_sync_po", "inventory_post_adjustment"] },
     { agent_key: "admin_ga", display_name: "SINTA — Corporate Admin AI", role_title: "HR/GA & Official Correspondence Agent", department: "Administration & HR/GA", desk_zone: "governance", avatar_code: "ADM", accent_color: "#2563eb", status: "active", autonomy_mode: "hybrid", is_enabled: true, heartbeat_minutes: 120, last_activity_summary: "Menyusun Surat Resmi Perusahaan (REF/HR, EN/ID) bernomor otomatis & audit Document Register.", allowed_tools: ["correspondence_create_company_letter", "correspondence_update_letter_status", "document_register_search"] },
     { agent_key: "content_rd", display_name: "KAI — Brand & R&D AI", role_title: "CMS Content, Product & 76-Week R&D Agent", department: "Content & Research", desk_zone: "innovation", avatar_code: "R&D", accent_color: "#059669", status: "active", autonomy_mode: "hybrid", is_enabled: true, heartbeat_minutes: 180, last_activity_summary: "Mengelola katalog produk website, copy CMS & memantau jadwal riset 76 minggu.", allowed_tools: ["cms_get_website_overview", "cms_update_site_content", "cms_upsert_product", "research_get_schedule_overview", "research_update_activity"] },
+    { agent_key: "social_brand", display_name: "MAYA — Social Media & Branding AI", role_title: "Autonomous Social Media & Branding Manager", department: "Social Media & Branding", desk_zone: "innovation", avatar_code: "SMM", accent_color: "#e11d48", status: "active", autonomy_mode: "auto", is_enabled: true, heartbeat_minutes: 30, last_activity_summary: "Mengelola kalender konten prime-time WIB, auto-publish simultan YT/IG/TikTok, IG Story harian & auto-reply komentar.", allowed_tools: ["social_get_command_overview", "social_create_scheduled_content", "social_publish_due_posts", "social_publish_ig_story", "social_sync_and_reply_comments", "social_update_brand_strategy", "cms_get_website_overview", "crm_create_prospect"] },
   ];
 
   const QUICK_PROMPTS = {
@@ -250,8 +257,13 @@
     content_rd: [
       "Audit jadwal R&D 76 minggu, soroti paket kerja prioritas critical/high & risikonya",
       "Review katalog produk dan copy website PILARK saat ini, usulkan perbaikan SEO B2B",
-      "Susun script animasi 3D (60 detik) + caption Instagram (@pilarkomposit) & TikTok (@pilark.composites) untuk produk FRP Sheet Pile",
-      "Buatkan kalender konten media sosial 2 minggu ke depan untuk YouTube @PilarKomposit, Instagram @pilarkomposit, dan TikTok @pilark.composites",
+    ],
+    social_brand: [
+      "Audit kalender konten 7 hari ke depan, status koneksi YT/IG/TikTok, dan rekomendasikan slot prime-time WIB terbaik",
+      "Buat & jadwalkan 2 ide konten video 3D baru (lengkap hook, mid-roll Like & Subscribe, dan caption faktual) untuk minggu depan",
+      "Jadwalkan 3 Instagram Story harian (08:30, 13:00, 17:00 WIB) untuk @pilarkomposit hari ini",
+      "Cek & balas semua komentar baru di YouTube, Instagram, dan TikTok, lalu teruskan komentar RFQ ke Sales CRM (RAMA)",
+      "Susun laporan audit branding & strategi exposure mingguan PILARK Composites ke Executive Briefing",
     ],
   };
 
@@ -275,6 +287,10 @@
     policies: [],
     briefings: [],
     messages: [],
+    socialConfig: null,
+    socialPosts: [],
+    socialComments: [],
+    socialConnectors: null,
     realtimeChannel: null,
     clockTimer: null,
   };
@@ -312,6 +328,22 @@
     state.clockTimer = setInterval(tick, 1000);
   }
 
+  async function loadSocialConnectorStatus() {
+    const c = client();
+    if (!c) return;
+    try {
+      const { data, error } = await c.functions.invoke("ai-office-agent", {
+        body: { action: "social_status" },
+      });
+      if (!error && data?.connectors) {
+        state.socialConnectors = data.connectors;
+        if (state.activeTab === "social") renderMayaAutopilot();
+      }
+    } catch (err) {
+      console.warn("Unable to check social connector status:", err);
+    }
+  }
+
   async function loadOverview() {
     const c = client();
     if (!c) return;
@@ -328,6 +360,9 @@
       state.schedules = Array.isArray(data?.schedules) ? data.schedules : [];
       state.policies = Array.isArray(data?.policies) ? data.policies : [];
       state.briefings = Array.isArray(data?.briefings) ? data.briefings : [];
+      state.socialConfig = data?.social_config || state.socialConfig;
+      state.socialPosts = Array.isArray(data?.social_posts) ? data.social_posts : [];
+      state.socialComments = Array.isArray(data?.social_comments) ? data.social_comments : [];
       if ($("voSetupNotice")) $("voSetupNotice").hidden = true;
     } catch (err) {
       console.warn("Virtual Office backend not yet migrated or unavailable:", err?.message || err);
@@ -336,6 +371,7 @@
       if ($("voSetupNotice")) $("voSetupNotice").hidden = false;
     }
     renderAll();
+    if (!state.socialConnectors) loadSocialConnectorStatus();
   }
 
   async function loadThreadMessages() {
@@ -1139,6 +1175,7 @@
     renderSchedulesAndPolicies();
     renderBriefingsAndLogs();
     ensure3D();
+    if (state.activeTab === "social") renderMayaAutopilot();
     if (inspectedAgentKey && $("vo3dInspector") && !$("vo3dInspector").hidden) {
       open3DInspector(inspectedAgentKey);
     }
@@ -1667,7 +1704,195 @@
     }
   }
 
+  function renderMayaAutopilot() {
+    const maya = state.agents.find((a) => a.agent_key === "social_brand");
+    const badge = $("voMayaLiveBadge");
+    if (badge) {
+      const mode = maya?.autonomy_mode || "auto";
+      badge.textContent = maya?.status === "working" ? "⚡ MAYA Sedang Bekerja..." : `● MAYA Aktif 24/7 (${mode.toUpperCase()})`;
+    }
+
+    const cfg = state.socialConfig || {
+      auto_generate_content: true,
+      auto_publish_videos: true,
+      auto_publish_stories: true,
+      auto_reply_comments: true,
+      auto_escalate_leads_to_sales: true,
+    };
+
+    const swHost = $("voMayaSwitches");
+    if (swHost) {
+      const toggles = [
+        ["auto_generate_content", "✦ Auto-Buat Konten"],
+        ["auto_publish_videos", "🎬 Auto-Publish Video & Carousel"],
+        ["auto_publish_stories", "📱 Auto-Publish IG Story (3×/hari)"],
+        ["auto_reply_comments", "💬 Auto-Reply Komentar YT/IG/TT"],
+        ["auto_escalate_leads_to_sales", "🎯 Lead Komentar → Sales CRM (RAMA)"],
+      ];
+      swHost.innerHTML = toggles
+        .map(([k, label]) => {
+          const on = cfg[k] !== false;
+          return `<label style="display:inline-flex;align-items:center;gap:7px;padding:7px 12px;border-radius:999px;border:1px solid ${on ? "#bbf7d0" : "#e2e8f0"};background:${on ? "#f0fdf4" : "#f8fafc"};font-size:.76rem;font-weight:700;color:${on ? "#166534" : "#64748b"};cursor:pointer">
+            <input type="checkbox" data-maya-toggle="${esc(k)}" ${on ? "checked" : ""} ${state.canManage ? "" : "disabled"}>
+            <span>${esc(label)}</span>
+          </label>`;
+        })
+        .join("");
+
+      swHost.querySelectorAll("[data-maya-toggle]").forEach((cb) => {
+        cb.addEventListener("change", async () => {
+          const key = cb.dataset.mayaToggle;
+          const val = cb.checked;
+          if (!client()) return;
+          const { error } = await client().from("social_brand_config").update({ [key]: val, updated_at: new Date().toISOString() }).eq("id", "default");
+          if (error) {
+            setStatus("Gagal update pengaturan MAYA: " + error.message, "error");
+            cb.checked = !val;
+            return;
+          }
+          state.socialConfig = { ...cfg, [key]: val };
+          setStatus(`Autopilot MAYA (${key.replace(/_/g, " ")}) ${val ? "AKTIF" : "DIJEDA"}.`, "success");
+          renderMayaAutopilot();
+        });
+      });
+    }
+
+    const connHost = $("voMayaConnectors");
+    if (connHost) {
+      const conn = state.socialConnectors || {
+        youtube: { platform: "youtube", handle: "@PilarKomposit", connected: false, missing_secrets: ["YOUTUBE_CLIENT_ID", "YOUTUBE_CLIENT_SECRET", "YOUTUBE_REFRESH_TOKEN"], capabilities: ["YouTube Shorts", "Comment Auto-Reply"] },
+        instagram: { platform: "instagram", handle: "@pilarkomposit", connected: false, missing_secrets: ["META_IG_ACCESS_TOKEN", "META_IG_USER_ID"], capabilities: ["Reels", "Carousel", "IG Stories", "Comments"] },
+        tiktok: { platform: "tiktok", handle: "@pilark.composites", connected: false, missing_secrets: ["TIKTOK_ACCESS_TOKEN"], capabilities: ["Direct Post Video", "Photo Mode"] },
+      };
+      const items = [
+        { k: "youtube", name: "YouTube Data API v3", badge: "#dc2626", ...conn.youtube },
+        { k: "instagram", name: "Instagram Graph API", badge: "#db2777", ...conn.instagram },
+        { k: "tiktok", name: "TikTok Posting API v2", badge: "#0f172a", ...conn.tiktok },
+      ];
+      connHost.innerHTML = items
+        .map(
+          (it) => `<div style="border:1px solid ${it.connected ? "#86efac" : "#fde68a"};background:${it.connected ? "#f0fdf4" : "#fffbeb"};border-radius:12px;padding:12px">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:8px">
+              <strong style="font-size:.82rem;color:#0f172a">${esc(it.name)}</strong>
+              <span style="font-size:.7rem;font-weight:800;padding:2px 8px;border-radius:999px;background:${it.connected ? "#16a34a" : "#d97706"};color:#fff">${it.connected ? "LIVE CONNECTED" : "NEED API TOKEN"}</span>
+            </div>
+            <div style="font-size:.75rem;color:#475569;margin-top:4px"><b>${esc(it.handle)}</b> · ${(it.capabilities || []).join(" · ")}</div>
+            ${
+              it.connected
+                ? `<div style="font-size:.72rem;color:#15803d;margin-top:6px;font-weight:700">✓ Auto-publish &amp; sync berjalan otomatis sesuai jadwal WIB.</div>`
+                : `<div style="font-size:.7rem;color:#92400e;margin-top:6px">Tambahkan secret Supabase: <code style="font-size:.68rem">${esc((it.missing_secrets || []).join(", "))}</code></div>`
+            }
+          </div>`
+        )
+        .join("");
+    }
+
+    const posts = state.socialPosts || [];
+    const qBadge = $("voMayaQueueBadge");
+    if (qBadge) {
+      const schedN = posts.filter((p) => p.status === "scheduled" || p.status === "awaiting_credentials").length;
+      const pubN = posts.filter((p) => p.status === "published" || p.status === "partial").length;
+      qBadge.textContent = `${schedN} terjadwal · ${pubN} terbit`;
+    }
+
+    const pHost = $("voMayaPostsList");
+    if (pHost) {
+      if (!posts.length) {
+        pHost.innerHTML = `<div style="font-size:.8rem;color:#64748b;padding:10px">Belum ada antrean terjadwal. Klik "Auto-Jadwalkan Story" atau instruksikan MAYA untuk membuat jadwal baru.</div>`;
+      } else {
+        pHost.innerHTML = posts
+          .map((p) => {
+            const plats = Array.isArray(p.platforms) ? p.platforms : [];
+            const schedWib = p.scheduled_at
+              ? new Date(p.scheduled_at).toLocaleString("id-ID", { timeZone: "Asia/Jakarta", weekday: "short", day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" }) + " WIB"
+              : "—";
+            const stColor =
+              p.status === "published" ? "#16a34a" : p.status === "partial" ? "#0284c7" : p.status === "awaiting_credentials" ? "#d97706" : p.status === "paused" ? "#64748b" : "#7c3aed";
+            const typeIcon = p.content_type === "video_short" ? "🎬" : p.content_type === "ig_story" ? "📱" : "🖼";
+            return `<div style="border:1px solid #e2e8f0;border-radius:10px;padding:10px;background:#f8fafc">
+              <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px">
+                <div>
+                  <div style="font-size:.7rem;font-weight:800;color:#475569">${typeIcon} ${esc(p.post_code)} · ${esc(schedWib)}</div>
+                  <div style="font-size:.82rem;font-weight:800;color:#0f172a;margin-top:2px">${esc(p.title)}</div>
+                  <div style="font-size:.71rem;color:#64748b;margin-top:2px">${esc(p.exposure_slot_label || "")} · <b>${esc(plats.join(" + "))}</b></div>
+                  ${p.last_error ? `<div style="font-size:.7rem;color:#b45309;margin-top:4px">ℹ ${esc(p.last_error)}</div>` : ""}
+                </div>
+                <span style="font-size:.68rem;font-weight:800;padding:2px 8px;border-radius:999px;background:${stColor};color:#fff;white-space:nowrap">${esc(p.status)}</span>
+              </div>
+              <div style="display:flex;gap:6px;margin-top:8px;flex-wrap:wrap">
+                <button type="button" class="vo-social-copy-btn" data-maya-pub-now="${esc(p.id)}" style="font-size:.72rem;padding:4px 10px">▶ Publish Sekarang</button>
+                <button type="button" class="vo-social-copy-btn" data-maya-pause-post="${esc(p.id)}" data-maya-cur-status="${esc(p.status)}" style="font-size:.72rem;padding:4px 10px">${p.status === "paused" ? "↻ Aktifkan" : "⏸ Jeda"}</button>
+              </div>
+            </div>`;
+          })
+          .join("");
+
+        pHost.querySelectorAll("[data-maya-pub-now]").forEach((btn) => {
+          btn.addEventListener("click", async () => {
+            btn.disabled = true;
+            btn.textContent = "⏳ Publishing...";
+            try {
+              const { data, error } = await client().functions.invoke("ai-office-agent", {
+                body: { action: "social_publish_now", post_id: btn.dataset.mayaPubNow },
+              });
+              if (error) throw error;
+              if (data?.connectors) state.socialConnectors = data.connectors;
+              setStatus(`MAYA dispatch selesai: status "${data?.status}".`, data?.status === "published" ? "success" : "");
+              await loadOverview();
+            } catch (err) {
+              setStatus("Gagal publish: " + (err?.message || err), "error");
+            } finally {
+              btn.disabled = false;
+            }
+          });
+        });
+
+        pHost.querySelectorAll("[data-maya-pause-post]").forEach((btn) => {
+          btn.addEventListener("click", async () => {
+            const nextStatus = btn.dataset.mayaCurStatus === "paused" ? "scheduled" : "paused";
+            const { error } = await client().from("social_media_posts").update({ status: nextStatus, updated_at: new Date().toISOString() }).eq("id", btn.dataset.mayaPausePost);
+            if (error) setStatus("Gagal ubah status: " + error.message, "error");
+            else await loadOverview();
+          });
+        });
+      }
+    }
+
+    const comments = state.socialComments || [];
+    const cBadge = $("voMayaCommentBadge");
+    if (cBadge) {
+      const pend = comments.filter((c) => c.status === "pending").length;
+      cBadge.textContent = `${pend} pending · ${comments.length} total`;
+    }
+    const cHost = $("voMayaCommentsList");
+    if (cHost) {
+      if (!comments.length) {
+        cHost.innerHTML = `<div style="font-size:.8rem;color:#64748b;padding:10px">Belum ada komentar masuk. Coba ketik simulasi komentar di atas untuk melihat MAYA membalas otomatis &amp; meneruskan lead proyek ke Sales CRM!</div>`;
+      } else {
+        cHost.innerHTML = comments
+          .map((cm) => {
+            const pCol = cm.platform === "youtube" ? "#dc2626" : cm.platform === "instagram" ? "#db2777" : "#0f172a";
+            return `<div style="border:1px solid #e2e8f0;border-radius:10px;padding:10px;background:#f8fafc">
+              <div style="display:flex;justify-content:space-between;align-items:center;gap:6px">
+                <span style="font-size:.68rem;font-weight:800;padding:2px 7px;border-radius:999px;background:${pCol};color:#fff;text-transform:uppercase">${esc(cm.platform)}</span>
+                <b style="font-size:.76rem;color:#0f172a;flex:1">${esc(cm.author_name)}</b>
+                <span style="font-size:.68rem;font-weight:800;color:${cm.status === "escalated_sales" ? "#be123c" : "#059669"}">${esc(cm.status)}</span>
+              </div>
+              <div style="font-size:.78rem;color:#1e293b;margin-top:5px">"${esc(cm.comment_text)}"</div>
+              ${
+                cm.reply_text
+                  ? `<div style="margin-top:6px;padding:7px 9px;border-radius:8px;background:#ecfdf5;border-left:3px solid #10b981;font-size:.75rem;color:#065f46"><b>MAYA Reply:</b> ${esc(cm.reply_text)}</div>`
+                  : `<div style="font-size:.72rem;color:#d97706;margin-top:4px">⏳ Menunggu patroli auto-reply MAYA berikutnya...</div>`
+              }
+            </div>`;
+          })
+          .join("");
+      }
+    }
+  }
+
   function renderSocialStudio() {
+    renderMayaAutopilot();
     const chHost = $("voSocialChannels");
     if (chHost) {
       chHost.innerHTML = SOCIAL_CHANNELS.map(
@@ -1835,12 +2060,109 @@
     });
     if (name === "floor") ensure3D();
     if (name === "command") loadThreadMessages();
-    if (name === "social") renderSocialStudio();
+    if (name === "social") {
+      renderSocialStudio();
+      loadSocialConnectorStatus();
+    }
   }
 
   function bindEvents() {
     document.querySelectorAll("[data-vo-tab]").forEach((btn) => {
       btn.addEventListener("click", () => showTab(btn.dataset.voTab));
+    });
+    $("voMayaRunPublishBtn")?.addEventListener("click", async (e) => {
+      const btn = e.currentTarget;
+      btn.disabled = true;
+      setStatus("MAYA sedang memeriksa jadwal jatuh tempo & mengirim ke YT/IG/TikTok...", "");
+      try {
+        const { data, error } = await client().functions.invoke("ai-office-agent", {
+          body: { action: "run_job", job_key: "social_autopublish_dispatcher" },
+        });
+        if (error) throw error;
+        setStatus("MAYA selesai patroli publikasi multi-platform!", "success");
+        await loadOverview();
+      } catch (err) {
+        setStatus("Gagal menjalankan publish dispatcher: " + (err?.message || err), "error");
+      } finally {
+        btn.disabled = false;
+      }
+    });
+    $("voMayaRunStoryBtn")?.addEventListener("click", async (e) => {
+      const btn = e.currentTarget;
+      btn.disabled = true;
+      setStatus("MAYA sedang menyusun & menjadwalkan 3 IG Story harian (08:30, 13:00, 17:00 WIB)...", "");
+      try {
+        const { error } = await client().functions.invoke("ai-office-agent", {
+          body: { action: "run_job", job_key: "social_daily_story_planner" },
+        });
+        if (error) throw error;
+        setStatus("Jadwal IG Story harian berhasil diperbarui oleh MAYA!", "success");
+        await loadOverview();
+      } catch (err) {
+        setStatus("Gagal menjadwalkan IG Story: " + (err?.message || err), "error");
+      } finally {
+        btn.disabled = false;
+      }
+    });
+    $("voMayaRunCommentBtn")?.addEventListener("click", async (e) => {
+      const btn = e.currentTarget;
+      btn.disabled = true;
+      setStatus("MAYA sedang menyinkronkan & membalas komentar YouTube, Instagram, dan TikTok...", "");
+      try {
+        const { error } = await client().functions.invoke("ai-office-agent", {
+          body: { action: "run_job", job_key: "social_comment_sweep" },
+        });
+        if (error) throw error;
+        setStatus("Patroli komentar multi-platform oleh MAYA selesai!", "success");
+        await loadOverview();
+      } catch (err) {
+        setStatus("Gagal patroli komentar: " + (err?.message || err), "error");
+      } finally {
+        btn.disabled = false;
+      }
+    });
+    $("voMayaChatBtn")?.addEventListener("click", () => {
+      state.selectedAgent = "social_brand";
+      showTab("command");
+      renderCommandRail();
+      loadThreadMessages();
+      $("voCommandInput")?.focus();
+    });
+    $("voMayaSimCommentForm")?.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const textEl = $("voMayaSimText");
+      const commentText = textEl?.value.trim() || "";
+      if (!commentText) {
+        textEl?.focus();
+        return;
+      }
+      const btn = e.currentTarget.querySelector("button[type=submit]");
+      if (btn) {
+        btn.disabled = true;
+        btn.textContent = "⏳ MAYA membalas...";
+      }
+      setStatus("MAYA sedang menganalisa komentar, menyusun balasan & cek potensi lead Sales...", "");
+      try {
+        const { data, error } = await client().functions.invoke("ai-office-agent", {
+          body: {
+            action: "social_simulate_comment",
+            platform: $("voMayaSimPlatform")?.value || "instagram",
+            author_name: $("voMayaSimAuthor")?.value || "Kontraktor Proyek",
+            comment_text: commentText,
+          },
+        });
+        if (error) throw error;
+        if (textEl) textEl.value = "";
+        setStatus("MAYA berhasil membalas komentar & mencatat di Inbox Sosial!", "success");
+        await loadOverview();
+      } catch (err) {
+        setStatus("Gagal simulasi komentar: " + (err?.message || err), "error");
+      } finally {
+        if (btn) {
+          btn.disabled = false;
+          btn.textContent = "Uji Auto-Reply MAYA";
+        }
+      }
     });
     document.querySelectorAll("[data-vo-carousel]").forEach((btn) => {
       btn.addEventListener("click", () => renderCarouselDeck(btn.dataset.voCarousel));
@@ -1874,8 +2196,8 @@
       const topic = $("voSocialTopic")?.value || "GRP Jacking Pipe";
       const format = $("voSocialFormat")?.value || "Script Video Animasi 3D + Caption";
       const platform = $("voSocialPlatform")?.value || "YouTube Shorts, Instagram, dan TikTok";
-      const prompt = `Buatkan paket konten media sosial PILARK Composites (PT Panca Integra Laguna Reksa) untuk topik "${topic}" dalam format "${format}" untuk ${platform}.\nSertakan:\n1. Hook 3 detik pertama yang kuat\n2. Script / outline visual terstruktur (Bahasa Indonesia teknis tapi mudah dipahami)\n3. Caption siap posting + hashtag relevan untuk Instagram (@pilarkomposit) & TikTok (@pilark.composites)\n4. Pinned comment dengan CTA ke https://pilarkomposit.com/links.html dan email support@pilarkomposit.com.`;
-      state.selectedAgent = "content_rd";
+      const prompt = `Sebagai Social Media & Branding Manager PILARK (MAYA), buatkan paket konten 100% faktual untuk topik "${topic}" dalam format "${format}" untuk ${platform}, lalu LANGSUNG jadwalkan ke kalender optimal WIB lewat tool social_create_scheduled_content!\nSertakan:\n1. Hook 3 detik pertama yang kuat\n2. Naskah visual 3D + cuplikan mid-roll Like & Subscribe sebelum bedah struktur\n3. Caption siap posting + hashtag relevan (Instagram @pilarkomposit, TikTok @pilark.composites, YouTube @PilarKomposit)\n4. CTA ke https://pilarkomposit.com/links.html dan support@pilarkomposit.com.`;
+      state.selectedAgent = "social_brand";
       showTab("command");
       renderCommandRail();
       loadThreadMessages();

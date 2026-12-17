@@ -13,6 +13,12 @@
 // ============================================================================
 
 import type { SupabaseClient } from "npm:@supabase/supabase-js@2";
+import {
+  fetchExternalComments,
+  getSocialConnectorStatus,
+  publishPostSimultaneous,
+  sendExternalCommentReply,
+} from "./social-connectors.ts";
 
 export interface ToolContext {
   adminDb: SupabaseClient;
@@ -1431,6 +1437,329 @@ export const PILARK_TOOLS: Record<string, ToolDeclaration> = {
         .single();
       if (error) return { ok: false, error: error.message };
       return { ok: true, created_activity: data };
+    },
+  },
+
+  // --------------------------------------------------------------------------
+  // 9. AUTONOMOUS SOCIAL MEDIA & BRANDING MANAGER (MAYA)
+  // --------------------------------------------------------------------------
+  social_get_command_overview: {
+    name: "social_get_command_overview",
+    description:
+      "Read live PILARK Social Media & Branding status: platform API connector readiness (YouTube, Instagram, TikTok), brand autopilot config, optimal WIB exposure slots, scheduled/published posts, and pending comments.",
+    cms_module: "social",
+    parameters: {
+      type: "OBJECT",
+      properties: {
+        status_filter: { type: "STRING", enum: ["all", "scheduled", "published", "awaiting_credentials", "draft"] },
+      },
+    },
+    execute: async (args, ctx) => {
+      const [{ data: cfg }, { data: posts }, { data: comments }] = await Promise.all([
+        ctx.adminDb.from("social_brand_config").select("*").eq("id", "default").maybeSingle(),
+        ctx.adminDb.from("social_media_posts").select("*").order("scheduled_at", { ascending: true }).limit(40),
+        ctx.adminDb.from("social_media_comments").select("*").order("created_at", { ascending: false }).limit(30),
+      ]);
+      const filter = String(args.status_filter || "all");
+      const filteredPosts = filter === "all" ? (posts || []) : (posts || []).filter((p: Record<string, unknown>) => p.status === filter);
+      const nowMs = Date.now();
+      const dueCount = (posts || []).filter((p: Record<string, unknown>) => p.status === "scheduled" && new Date(String(p.scheduled_at)).getTime() <= nowMs).length;
+      const pendingComments = (comments || []).filter((c: Record<string, unknown>) => c.status === "pending");
+      return {
+        ok: true,
+        connectors: getSocialConnectorStatus(),
+        config: cfg || {},
+        summary: {
+          total_posts: (posts || []).length,
+          scheduled_count: (posts || []).filter((p: Record<string, unknown>) => p.status === "scheduled").length,
+          due_now_count: dueCount,
+          published_count: (posts || []).filter((p: Record<string, unknown>) => p.status === "published" || p.status === "partial").length,
+          pending_comments: pendingComments.length,
+        },
+        posts: filteredPosts.slice(0, 25),
+        pending_comments: pendingComments.slice(0, 15),
+      };
+    },
+  },
+
+  social_create_scheduled_content: {
+    name: "social_create_scheduled_content",
+    description:
+      "Create and schedule a new PILARK-standard social media post (video_short, carousel, ig_story, or feed_post) into an optimal WIB exposure time slot for simultaneous publishing across YouTube, Instagram, and TikTok.",
+    cms_module: "social",
+    parameters: {
+      type: "OBJECT",
+      properties: {
+        content_type: { type: "STRING", enum: ["video_short", "carousel", "ig_story", "feed_post"] },
+        product_focus: { type: "STRING", description: "Official PILARK product name (e.g. O-LINE FRP Sheet Pile, O-LINE FRP Cable Ladder, O-MAX IPAL Komunal, GRP Jacking Pipe)." },
+        title: { type: "STRING" },
+        script_hook: { type: "STRING", description: "Opening 3-second hook / script outline (for video_short include mid-roll Like & Subscribe CTA before X-Ray)." },
+        caption_ig: { type: "STRING" },
+        caption_tiktok: { type: "STRING" },
+        caption_youtube: { type: "STRING" },
+        hashtags: { type: "STRING" },
+        media_urls: { type: "ARRAY", items: { type: "STRING" }, description: "Public HTTPS URLs of MP4 video or PNG slides/stories on pilarkomposit.com." },
+        cover_url: { type: "STRING" },
+        platforms: { type: "ARRAY", items: { type: "STRING" }, description: "Target platforms: youtube, instagram, tiktok, instagram_story." },
+        scheduled_at_iso: { type: "STRING", description: "ISO 8601 timestamp with +07:00 WIB offset (e.g. 2026-12-19T11:30:00+07:00). Defaults to next optimal WIB prime slot." },
+        exposure_slot_label: { type: "STRING" },
+      },
+      required: ["content_type", "product_focus", "title", "caption_ig"],
+    },
+    execute: async (args, ctx) => {
+      const ctype = String(args.content_type || "video_short");
+      const defaultPlatforms = ctype === "ig_story" ? ["instagram_story"] : ctype === "carousel" ? ["instagram", "tiktok"] : ["youtube", "instagram", "tiktok"];
+      const platforms = Array.isArray(args.platforms) && args.platforms.length ? args.platforms.map(String) : defaultPlatforms;
+      const defaultMedia = ctype === "ig_story"
+        ? ["https://pilarkomposit.com/assets/social/stories/story-02-produk.png"]
+        : ["https://pilarkomposit.com/assets/social/scenes/sheet-piling-3d.jpg"];
+      const mediaUrls = Array.isArray(args.media_urls) && args.media_urls.length ? args.media_urls.map(String) : defaultMedia;
+
+      let scheduledIso = String(args.scheduled_at_iso || "").trim();
+      if (!scheduledIso) {
+        const d = new Date(Date.now() + 24 * 3600 * 1000);
+        const hr = ctype === "ig_story" ? "08:30:00" : ctype === "carousel" ? "09:00:00" : "11:30:00";
+        scheduledIso = `${d.toISOString().slice(0, 10)}T${hr}+07:00`;
+      }
+
+      const prefix = ctype === "ig_story" ? "SMM-STR" : ctype === "carousel" ? "SMM-CAR" : "SMM-VID";
+      const code = `${prefix}-${Date.now().toString(36).slice(-5).toUpperCase()}`;
+      const row = {
+        post_code: code,
+        content_type: ctype,
+        product_focus: String(args.product_focus).replace(/Sheet Piling/gi, "Sheet Pile"),
+        title: String(args.title).replace(/Sheet Piling/gi, "Sheet Pile"),
+        script_hook: args.script_hook ? String(args.script_hook) : null,
+        caption_ig: String(args.caption_ig).replace(/Sheet Piling/gi, "Sheet Pile"),
+        caption_tiktok: args.caption_tiktok ? String(args.caption_tiktok).replace(/Sheet Piling/gi, "Sheet Pile") : null,
+        caption_youtube: args.caption_youtube ? String(args.caption_youtube).replace(/Sheet Piling/gi, "Sheet Pile") : null,
+        hashtags: args.hashtags ? String(args.hashtags) : "#PILARKComposites #GFRP #FRP #TeknikSipil",
+        media_urls: mediaUrls,
+        cover_url: args.cover_url ? String(args.cover_url) : mediaUrls[0],
+        platforms,
+        scheduled_at: scheduledIso,
+        exposure_slot_label: String(args.exposure_slot_label || `Auto Prime Slot (${ctype})`),
+        status: "scheduled",
+        created_by_agent: ctx.agentKey || "social_brand",
+      };
+      const { data, error } = await ctx.adminDb.from("social_media_posts").insert(row).select("id, post_code, title, content_type, platforms, scheduled_at, status").single();
+      if (error) return { ok: false, error: error.message };
+      return { ok: true, created_post: data };
+    },
+  },
+
+  social_publish_due_posts: {
+    name: "social_publish_due_posts",
+    description:
+      "Dispatch and publish all scheduled social_media_posts that are due now (or a specific post_id immediately) simultaneously across YouTube Shorts, Instagram (Reels/Carousel/Stories), and TikTok.",
+    cms_module: "social",
+    parameters: {
+      type: "OBJECT",
+      properties: {
+        post_id: { type: "STRING", description: "Optional specific post UUID to publish right now regardless of scheduled_at." },
+        limit: { type: "INTEGER", description: "Max due posts to dispatch in one sweep (default 3)." },
+      },
+    },
+    execute: async (args, ctx) => {
+      const nowIso = new Date().toISOString();
+      let posts: Array<Record<string, unknown>> = [];
+      if (args.post_id) {
+        const { data } = await ctx.adminDb.from("social_media_posts").select("*").eq("id", String(args.post_id)).limit(1);
+        posts = (data || []) as Array<Record<string, unknown>>;
+      } else {
+        const lim = Math.min(Math.max(1, Number(args.limit || 3)), 6);
+        const { data } = await ctx.adminDb
+          .from("social_media_posts")
+          .select("*")
+          .eq("status", "scheduled")
+          .lte("scheduled_at", nowIso)
+          .order("scheduled_at", { ascending: true })
+          .limit(lim);
+        posts = (data || []) as Array<Record<string, unknown>>;
+      }
+
+      if (!posts.length) {
+        return { ok: true, dispatched: 0, message: "Belum ada konten terjadwal yang jatuh tempo saat ini.", connectors: getSocialConnectorStatus() };
+      }
+
+      const reports: Array<Record<string, unknown>> = [];
+      for (const post of posts) {
+        await ctx.adminDb.from("social_media_posts").update({ status: "publishing", updated_at: nowIso }).eq("id", post.id);
+        const out = await publishPostSimultaneous(post);
+        await ctx.adminDb
+          .from("social_media_posts")
+          .update({
+            status: out.overallStatus,
+            publish_results: out.results,
+            published_at: out.overallStatus === "published" || out.overallStatus === "partial" ? new Date().toISOString() : null,
+            last_error: Object.values(out.results).find((r) => !r.ok)?.detail || null,
+            updated_at: new Date().toISOString(),
+          })
+          .eq("id", post.id);
+        reports.push({ post_code: post.post_code, title: post.title, status: out.overallStatus, results: out.results });
+      }
+      return { ok: true, dispatched: reports.length, reports, connectors: getSocialConnectorStatus() };
+    },
+  },
+
+  social_publish_ig_story: {
+    name: "social_publish_ig_story",
+    description: "Publish an Instagram Story (1080x1920 PNG/MP4) immediately to @pilarkomposit via Meta Instagram Graph API and log it in social_media_posts.",
+    cms_module: "social",
+    parameters: {
+      type: "OBJECT",
+      properties: {
+        title: { type: "STRING" },
+        story_image_url: { type: "STRING", description: "Public HTTPS URL of 1080x1920 story image (e.g. https://pilarkomposit.com/assets/social/stories/story-01-about.png)." },
+        caption_note: { type: "STRING" },
+      },
+      required: ["title", "story_image_url"],
+    },
+    execute: async (args, ctx) => {
+      const code = `SMM-STR-${Date.now().toString(36).slice(-5).toUpperCase()}`;
+      const nowIso = new Date().toISOString();
+      const postObj = {
+        post_code: code,
+        content_type: "ig_story",
+        product_focus: "PILARK Brand Story",
+        title: String(args.title),
+        caption_ig: String(args.caption_note || "Cek katalog & link bio pilarkomposit.com/links.html"),
+        media_urls: [String(args.story_image_url)],
+        cover_url: String(args.story_image_url),
+        platforms: ["instagram_story"],
+        scheduled_at: nowIso,
+        exposure_slot_label: "Instant IG Story Dispatch",
+        status: "publishing",
+        created_by_agent: ctx.agentKey || "social_brand",
+      };
+      const { data: inserted, error } = await ctx.adminDb.from("social_media_posts").insert(postObj).select("*").single();
+      if (error) return { ok: false, error: error.message };
+      const out = await publishPostSimultaneous(inserted as Record<string, unknown>);
+      await ctx.adminDb
+        .from("social_media_posts")
+        .update({
+          status: out.overallStatus,
+          publish_results: out.results,
+          published_at: out.overallStatus === "published" ? new Date().toISOString() : null,
+          last_error: Object.values(out.results).find((r) => !r.ok)?.detail || null,
+          updated_at: new Date().toISOString(),
+        })
+        .eq("id", inserted.id);
+      return { ok: true, post_code: code, status: out.overallStatus, results: out.results };
+    },
+  },
+
+  social_sync_and_reply_comments: {
+    name: "social_sync_and_reply_comments",
+    description:
+      "Sync incoming comments from YouTube, Instagram, and TikTok into social_media_comments (action='sync') OR post an AI-crafted reply to a specific comment (action='reply').",
+    cms_module: "social",
+    parameters: {
+      type: "OBJECT",
+      properties: {
+        action: { type: "STRING", enum: ["sync", "reply"] },
+        comment_id: { type: "STRING", description: "UUID of social_media_comments row (required when action='reply')." },
+        reply_text: { type: "STRING", description: "Polite, factual Indonesian brand reply (required when action='reply')." },
+        sentiment: { type: "STRING", enum: ["positive", "question", "lead_rfq", "neutral", "negative", "spam"] },
+        intent: { type: "STRING", enum: ["general", "technical_question", "price_rfq", "partnership", "compliment", "complaint"] },
+      },
+      required: ["action"],
+    },
+    execute: async (args, ctx) => {
+      const act = String(args.action || "sync");
+      if (act === "sync") {
+        const fetched = await fetchExternalComments();
+        let inserted = 0;
+        for (const cm of fetched.comments) {
+          const { error } = await ctx.adminDb.from("social_media_comments").upsert(
+            {
+              platform: cm.platform,
+              external_comment_id: cm.external_comment_id,
+              post_external_id: cm.post_external_id,
+              post_title: cm.post_title,
+              author_name: cm.author_name,
+              author_handle: cm.author_handle,
+              comment_text: cm.comment_text,
+              status: "pending",
+            },
+            { onConflict: "platform,external_comment_id", ignoreDuplicates: true },
+          );
+          if (!error) inserted++;
+        }
+        const { data: pending } = await ctx.adminDb
+          .from("social_media_comments")
+          .select("*")
+          .eq("status", "pending")
+          .order("created_at", { ascending: true })
+          .limit(20);
+        return {
+          ok: true,
+          newly_synced: inserted,
+          connectors: fetched.connectors,
+          pending_count: (pending || []).length,
+          pending_comments: pending || [],
+        };
+      }
+
+      const commentId = String(args.comment_id || "").trim();
+      const replyText = String(args.reply_text || "").trim();
+      if (!commentId || !replyText) return { ok: false, error: "comment_id and reply_text are required for action='reply'." };
+
+      const { data: cm } = await ctx.adminDb.from("social_media_comments").select("*").eq("id", commentId).maybeSingle();
+      if (!cm) return { ok: false, error: "Comment not found." };
+
+      const sendRes = await sendExternalCommentReply(String(cm.platform), String(cm.external_comment_id), replyText);
+      const intent = String(args.intent || cm.intent || "general");
+      const sentiment = String(args.sentiment || (intent === "price_rfq" ? "lead_rfq" : "positive"));
+      const finalStatus = sendRes.ok ? (intent === "price_rfq" ? "escalated_sales" : "replied") : sendRes.status;
+
+      await ctx.adminDb
+        .from("social_media_comments")
+        .update({
+          reply_text: replyText,
+          sentiment,
+          intent,
+          status: finalStatus,
+          external_reply_id: sendRes.external_reply_id || null,
+          replied_at: sendRes.ok ? new Date().toISOString() : null,
+          updated_at: new Date().toISOString(),
+        })
+        .eq("id", commentId);
+
+      return {
+        ok: true,
+        comment_id: commentId,
+        platform: cm.platform,
+        status: finalStatus,
+        external_reply_id: sendRes.external_reply_id || null,
+        detail: sendRes.detail || "Balasan tersimpan & terkirim.",
+      };
+    },
+  },
+
+  social_update_brand_strategy: {
+    name: "social_update_brand_strategy",
+    description: "Update PILARK social media autopilot flags, optimal WIB schedule notes, or weekly brand & exposure audit notes in social_brand_config.",
+    cms_module: "social",
+    parameters: {
+      type: "OBJECT",
+      properties: {
+        auto_generate_content: { type: "BOOLEAN" },
+        auto_publish_videos: { type: "BOOLEAN" },
+        auto_publish_stories: { type: "BOOLEAN" },
+        auto_reply_comments: { type: "BOOLEAN" },
+        auto_escalate_leads_to_sales: { type: "BOOLEAN" },
+        weekly_audit_notes: { type: "STRING" },
+      },
+    },
+    execute: async (args, ctx) => {
+      const patch: Record<string, unknown> = { updated_at: new Date().toISOString() };
+      for (const k of ["auto_generate_content", "auto_publish_videos", "auto_publish_stories", "auto_reply_comments", "auto_escalate_leads_to_sales", "weekly_audit_notes"]) {
+        if (args[k] !== undefined && args[k] !== null) patch[k] = args[k];
+      }
+      const { data, error } = await ctx.adminDb.from("social_brand_config").update(patch).eq("id", "default").select("*").single();
+      if (error) return { ok: false, error: error.message };
+      return { ok: true, config: data };
     },
   },
 };

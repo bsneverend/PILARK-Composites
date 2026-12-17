@@ -13,6 +13,7 @@ import {
   runAgentTask,
 } from "../_shared/ai-office-engine.ts";
 import { PROACTIVE_JOB_PROMPTS } from "../_shared/ai-office-jobs.ts";
+import { fetchExternalComments, publishPostSimultaneous } from "../_shared/social-connectors.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -36,6 +37,87 @@ async function checkJobNeedsAi(
   jobKey: string,
 ): Promise<{ needed: boolean; skipSummary?: string }> {
   try {
+    if (jobKey === "social_autopublish_dispatcher") {
+      const nowIso = new Date().toISOString();
+      const { data: cfg } = await adminDb.from("social_brand_config").select("auto_publish_videos, auto_publish_stories").eq("id", "default").maybeSingle();
+      const { data: duePosts } = await adminDb
+        .from("social_media_posts")
+        .select("*")
+        .eq("status", "scheduled")
+        .lte("scheduled_at", nowIso)
+        .order("scheduled_at", { ascending: true })
+        .limit(3);
+
+      if (!duePosts || duePosts.length === 0) {
+        return { needed: false, skipSummary: "Antrean publikasi YT/IG/TikTok terpantau — belum ada jadwal yang jatuh tempo." };
+      }
+
+      // Deterministic zero-AI-token simultaneous dispatch!
+      let dispatched = 0;
+      const summaries: string[] = [];
+      for (const post of duePosts as Array<Record<string, unknown>>) {
+        const isStory = post.content_type === "ig_story";
+        if (isStory && cfg?.auto_publish_stories === false) continue;
+        if (!isStory && cfg?.auto_publish_videos === false) continue;
+
+        const out = await publishPostSimultaneous(post);
+        await adminDb
+          .from("social_media_posts")
+          .update({
+            status: out.overallStatus,
+            publish_results: out.results,
+            published_at: out.overallStatus === "published" || out.overallStatus === "partial" ? new Date().toISOString() : null,
+            last_error: Object.values(out.results).find((r) => !r.ok)?.detail || null,
+            updated_at: new Date().toISOString(),
+          })
+          .eq("id", post.id);
+
+        await adminDb.from("ai_office_activity_logs").insert({
+          agent_key: "social_brand",
+          event_type: "tool_executed",
+          cms_module: "social",
+          severity: out.overallStatus === "published" ? "success" : "warning",
+          title: `MAYA Auto-Publish [${post.post_code}]: ${out.overallStatus}`,
+          detail: `${post.title} → ${Object.entries(out.results).map(([k, v]) => `${k}:${v.status}`).join(", ")}`,
+          payload: out.results,
+        });
+        dispatched++;
+        summaries.push(`${post.post_code}:${out.overallStatus}`);
+      }
+      return {
+        needed: false,
+        skipSummary: dispatched > 0 ? `Auto-dispatch ${dispatched} konten (${summaries.join(", ")}).` : "Autopilot publish sedang dijeda di pengaturan.",
+      };
+    }
+
+    if (jobKey === "social_comment_sweep") {
+      const { data: cfg } = await adminDb.from("social_brand_config").select("auto_reply_comments").eq("id", "default").maybeSingle();
+      if (cfg?.auto_reply_comments === false) {
+        return { needed: false, skipSummary: "Auto-reply komentar sedang dijeda di pengaturan." };
+      }
+      const fetched = await fetchExternalComments();
+      for (const cm of fetched.comments) {
+        await adminDb.from("social_media_comments").upsert(
+          {
+            platform: cm.platform,
+            external_comment_id: cm.external_comment_id,
+            post_external_id: cm.post_external_id,
+            post_title: cm.post_title,
+            author_name: cm.author_name,
+            author_handle: cm.author_handle,
+            comment_text: cm.comment_text,
+            status: "pending",
+          },
+          { onConflict: "platform,external_comment_id", ignoreDuplicates: true },
+        );
+      }
+      const { data: pending } = await adminDb.from("social_media_comments").select("id").eq("status", "pending").limit(5);
+      if (!pending || pending.length === 0) {
+        return { needed: false, skipSummary: "Inbox komentar YouTube/Instagram/TikTok bersih — belum ada komentar baru menunggu balasan." };
+      }
+      return { needed: true };
+    }
+
     if (jobKey === "cs_inbox_sweep") {
       // Check Live Chat: any open/pending conversation whose latest message is from 'visitor'
       const { data: openChats } = await adminDb

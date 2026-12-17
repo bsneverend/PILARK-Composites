@@ -42,7 +42,26 @@ Berikan ringkasan pipeline terbaru dan tindakan prioritas hari ini.`,
 3. Susun ringkasan progres R&D dan rekomendasi mitigasi risiko.`,
 
   coo_executive_briefing: `Susun Executive Shift Briefing 24/7 untuk Direktur PILARK Composites:
-1. Kumpulkan data live lintas departemen dengan memanggil: crm_get_pipeline_summary, chat_list_open_conversations, finance_get_odoo_director_snapshot, inventory_get_stock_status, document_register_search, dan research_get_schedule_overview.
-2. Analisa kondisi operasional secara menyeluruh (Sales, Customer Care, Finance/Odoo, Procurement & Inventory, Admin/Dokumen, dan R&D).
+1. Kumpulkan data live lintas departemen dengan memanggil: crm_get_pipeline_summary, chat_list_open_conversations, finance_get_odoo_director_snapshot, inventory_get_stock_status, document_register_search, research_get_schedule_overview, dan social_get_command_overview.
+2. Analisa kondisi operasional secara menyeluruh (Sales, Customer Care, Finance/Odoo, Procurement & Inventory, Admin/Dokumen, R&D, dan Social Media & Branding).
 3. WAJIB panggil office_publish_briefing untuk menyimpan Executive Briefing resmi lengkap dengan headline tajam, summary_markdown terstruktur dalam Bahasa Indonesia, kpi_snapshot numerik, dan 3–5 action_items prioritas tertinggi untuk Direktur.`,
+
+  social_autopublish_dispatcher: `Jalankan patroli Auto-Publish Multi-Platform (YouTube Shorts, Instagram Reels/Carousel/Stories, dan TikTok):
+1. Panggil social_publish_due_posts untuk memeriksa seluruh jadwal konten yang sudah jatuh tempo dan mengunggahnya secara simultan ke semua platform target.
+2. Laporkan hasil unggahan per platform, atau sebutkan dengan jelas jika ada kanal yang masih menunggu API token.`,
+
+  social_comment_sweep: `Jalankan patroli balasan komentar lintas YouTube (@PilarKomposit), Instagram (@pilarkomposit), dan TikTok (@pilark.composites):
+1. Panggil social_sync_and_reply_comments dengan action="sync" untuk menarik komentar baru dan melihat daftar komentar status='pending'.
+2. Untuk setiap komentar yang menunggu balasan, panggil cms_get_website_overview bila perlu verifikasi produk PILARK (selalu faktual, tanpa overclaim, gunakan nama resmi "O-LINE FRP Sheet Pile"), lalu balas secara ramah, teknis akurat, dan mengarahkan konsultasi ke support@pilarkomposit.com / pilarkomposit.com/links.html lewat social_sync_and_reply_comments (action="reply").
+3. Jika komentar menanyakan harga, spesifikasi proyek, atau penawaran (RFQ), wajib set intent="price_rfq" dan segera daftarkan prospek ke CRM via crm_create_prospect agar RAMA (Sales AI) langsung menindaklanjuti!`,
+
+  social_daily_story_planner: `Jalankan Daily Instagram Story Autopilot untuk @pilarkomposit:
+1. Panggil social_get_command_overview untuk melihat apakah hari ini sudah ada 3 jadwal IG Story (08:30, 13:00, 17:00 WIB).
+2. Jika slot IG Story hari ini belum lengkap, jadwalkan Story yang kurang lewat social_create_scheduled_content (content_type="ig_story", platforms=["instagram_story"]) memakai aset Story PILARK yang relevan (About, Produk, Sertifikasi TKDN/ISO, Edukasi 3D, Proyek, atau Katalog 2026) dengan CTA link bio pilarkomposit.com/links.html.
+3. Ringkas jadwal Story hari ini secara padat.`,
+
+  social_weekly_content_factory: `Jalankan Weekly Brand Audit & Auto Content Factory sebagai Social Media & Branding Manager PILARK:
+1. Panggil social_get_command_overview dan cms_get_website_overview untuk meninjau kalender 7 hari ke depan, proporsi pilar konten (45% Edukasi 3D, 25% Perbandingan Material, 20% Trust B2B TKDN/ISO, 10% Story CTA), serta status eksekusi minggu ini.
+2. Jika ada slot prime-time WIB minggu depan (Selasa/Kamis/Sabtu 11:30 atau 18:30 WIB untuk Video; Senin/Rabu 09:00 WIB untuk Carousel) yang masih kosong, buat & jadwalkan minimal 2 rencana konten baru lengkap dengan hook 3 detik, konsep visual 3D, cuplikan ajakan Like & Subscribe di pertengahan video, dan caption faktual multi-platform via social_create_scheduled_content.
+3. Perbarui catatan audit branding mingguan via social_update_brand_strategy dan terbitkan ringkasan performa & rencana konten lewat office_publish_briefing.`,
 };

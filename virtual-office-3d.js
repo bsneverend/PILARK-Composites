@@ -14,26 +14,28 @@
 // ============================================================================
 
 (function () {
-  // Architectural workstation layout inside the 22m x 18m office floor
+  // Architectural workstation layout inside the 22m x 18m office floor (8 AI Employees)
   const DESK_LAYOUT = {
-    coo:        { x: 0,    z: -5.4, rot: 0,            zone: "Executive Office",  accent: "#0284c7", chairZ: -0.68, standX: 0,    standZ: -3.5 },
-    sales:      { x: -6.5, z: -2.0, rot: Math.PI / 2,  zone: "Sales & CRM",       accent: "#0369a1", chairZ: -0.64, standX: -4.2, standZ: -2.0 },
-    cs:         { x: 6.5,  z: -2.0, rot: -Math.PI / 2, zone: "Customer Care",     accent: "#0d9488", chairZ: -0.64, standX: 4.2,  standZ: -2.0 },
-    finance:    { x: -6.5, z: 2.6,  rot: Math.PI / 2,  zone: "Finance & Odoo",    accent: "#6d28d9", chairZ: -0.64, standX: -4.2, standZ: 2.6 },
-    ops:        { x: 6.5,  z: 2.6,  rot: -Math.PI / 2, zone: "Supply Chain",      accent: "#d97706", chairZ: -0.64, standX: 4.2,  standZ: 2.6 },
-    admin_ga:   { x: -5.2, z: 6.4,  rot: Math.PI,      zone: "Admin & HR/GA",     accent: "#2563eb", chairZ: -0.64, standX: -5.2, standZ: 4.4 },
-    content_rd: { x: 5.2,  z: 6.4,  rot: Math.PI,      zone: "Brand & R&D",       accent: "#059669", chairZ: -0.64, standX: 5.2,  standZ: 4.4 },
+    coo:          { x: 0,    z: -5.4, rot: 0,            zone: "Executive Office",  accent: "#0284c7", chairZ: -0.68, standX: 0,    standZ: -3.5 },
+    sales:        { x: -6.5, z: -2.0, rot: Math.PI / 2,  zone: "Sales & CRM",       accent: "#0369a1", chairZ: -0.64, standX: -4.2, standZ: -2.0 },
+    cs:           { x: 6.5,  z: -2.0, rot: -Math.PI / 2, zone: "Customer Care",     accent: "#0d9488", chairZ: -0.64, standX: 4.2,  standZ: -2.0 },
+    finance:      { x: -6.5, z: 2.6,  rot: Math.PI / 2,  zone: "Finance & Odoo",    accent: "#6d28d9", chairZ: -0.64, standX: -4.2, standZ: 2.6 },
+    ops:          { x: 6.5,  z: 2.6,  rot: -Math.PI / 2, zone: "Supply Chain",      accent: "#d97706", chairZ: -0.64, standX: 4.2,  standZ: 2.6 },
+    admin_ga:     { x: -5.2, z: 6.4,  rot: Math.PI,      zone: "Admin & HR/GA",     accent: "#2563eb", chairZ: -0.64, standX: -5.2, standZ: 4.4 },
+    content_rd:   { x: 5.2,  z: 6.4,  rot: Math.PI,      zone: "Brand & R&D",       accent: "#059669", chairZ: -0.64, standX: 5.2,  standZ: 4.4 },
+    social_brand: { x: -6.5, z: -5.6, rot: Math.PI / 2,  zone: "Social & Branding", accent: "#e11d48", chairZ: -0.64, standX: -4.2, standZ: -5.6 },
   };
 
-  // Realistic human corporate appearance profiles for the 7 PILARK AI employees
+  // Realistic human corporate appearance profiles for the 8 PILARK AI employees
   const EMPLOYEE_PROFILES = {
-    coo:        { gender: "f", skin: 0xf1c29b, hair: 0x1c1917, jacket: 0x0f2942, shirt: 0xffffff, pants: 0x1e293b, tie: 0x0284c7, hairStyle: "bun" },
-    sales:      { gender: "m", skin: 0xe6b48a, hair: 0x1e1b18, jacket: 0x1e3a5f, shirt: 0xe0f2fe, pants: 0x1f2937, tie: 0x0369a1, hairStyle: "short" },
-    cs:         { gender: "f", skin: 0xf3c8a4, hair: 0x2c1d14, jacket: 0x0f766e, shirt: 0xffffff, pants: 0x1e293b, tie: null,     hairStyle: "bob", headset: true },
-    finance:    { gender: "m", skin: 0xe8b992, hair: 0x171717, jacket: 0x312e81, shirt: 0xf8fafc, pants: 0x1e293b, tie: 0x4f46e5, hairStyle: "short", glasses: true },
-    ops:        { gender: "f", skin: 0xdfac82, hair: 0x231810, jacket: 0x334155, shirt: 0xfff7ed, pants: 0x1e293b, tie: 0xd97706, hairStyle: "ponytail" },
-    admin_ga:   { gender: "f", skin: 0xf0c49e, hair: 0x1f1916, jacket: 0x1d4ed8, shirt: 0xffffff, pants: 0x1e293b, tie: null,     hairStyle: "bob" },
-    content_rd: { gender: "m", skin: 0xe9bc95, hair: 0x271d16, jacket: 0x065f46, shirt: 0xf0fdf4, pants: 0x334155, tie: null,     hairStyle: "short", glasses: true },
+    coo:          { gender: "f", skin: 0xf1c29b, hair: 0x1c1917, jacket: 0x0f2942, shirt: 0xffffff, pants: 0x1e293b, tie: 0x0284c7, hairStyle: "bun" },
+    sales:        { gender: "m", skin: 0xe6b48a, hair: 0x1e1b18, jacket: 0x1e3a5f, shirt: 0xe0f2fe, pants: 0x1f2937, tie: 0x0369a1, hairStyle: "short" },
+    cs:           { gender: "f", skin: 0xf3c8a4, hair: 0x2c1d14, jacket: 0x0f766e, shirt: 0xffffff, pants: 0x1e293b, tie: null,     hairStyle: "bob", headset: true },
+    finance:      { gender: "m", skin: 0xe8b992, hair: 0x171717, jacket: 0x312e81, shirt: 0xf8fafc, pants: 0x1e293b, tie: 0x4f46e5, hairStyle: "short", glasses: true },
+    ops:          { gender: "f", skin: 0xdfac82, hair: 0x231810, jacket: 0x334155, shirt: 0xfff7ed, pants: 0x1e293b, tie: 0xd97706, hairStyle: "ponytail" },
+    admin_ga:     { gender: "f", skin: 0xf0c49e, hair: 0x1f1916, jacket: 0x1d4ed8, shirt: 0xffffff, pants: 0x1e293b, tie: null,     hairStyle: "bob" },
+    content_rd:   { gender: "m", skin: 0xe9bc95, hair: 0x271d16, jacket: 0x065f46, shirt: 0xf0fdf4, pants: 0x334155, tie: null,     hairStyle: "short", glasses: true },
+    social_brand: { gender: "f", skin: 0xf2c59f, hair: 0x241712, jacket: 0x9f1239, shirt: 0xfff1f2, pants: 0x1e293b, tie: null,     hairStyle: "ponytail" },
   };
 
   // Shared office destinations for realistic autonomous walking simulation
@@ -791,6 +793,20 @@
         const papers = new THREE.Mesh(new THREE.BoxGeometry(0.26, 0.04, 0.32), new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.8 }));
         papers.position.set(-0.75, 0.82, 0.14);
         deskGroup.add(papers);
+
+        if (agentKey === "social_brand") {
+          // Studio Creator Ring Light on mini desk tripod for MAYA (Social Media & Branding AI)
+          const rStand = new THREE.Mesh(new THREE.CylinderGeometry(0.015, 0.02, 0.42, 8), bezelMat);
+          rStand.position.set(0.76, 1.01, 0.34);
+          deskGroup.add(rStand);
+          const rRing = new THREE.Mesh(
+            new THREE.TorusGeometry(0.13, 0.016, 10, 24),
+            new THREE.MeshStandardMaterial({ color: 0xfff1f2, emissive: 0xfb7185, emissiveIntensity: 0.9, roughness: 0.2 })
+          );
+          rRing.position.set(0.76, 1.32, 0.34);
+          rRing.rotation.y = -0.35;
+          deskGroup.add(rRing);
+        }
 
         // Ergonomic Swivel Chair at Desk
         const chair = this.createOfficeChair(0x1e293b);
