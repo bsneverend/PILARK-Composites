@@ -1482,8 +1482,8 @@
       meta: "MP4 1080×1920 · 65 dtk · 30fps 3D HDR Dusk Substation + Mid-roll Like/Subscribe · VO + SFX (-15 LUFS)",
       file: "assets/social/videos/video-02-frp-cable-tray.mp4",
       poster: "assets/social/covers/3d-02-frp-cable-tray.jpg",
-      igCaption: "Di gardu induk listrik, pembangkit & pabrik kimia, jalur kabel besi menyimpan 2 risiko besar: cepat berkarat akibat uap asam DAN bersifat konduktif! ⚡🏭\n\nUpgrade jalur kabel industri Anda ke O-LINE FRP Cable Ladder dari PILARK Composites:\n🔹 Non-konduktif (isolator dielektrik — saat kabel bocor, rangka tetap aman 0 Volt)\n🔹 Profil pultrusion serat kaca kontinu tahan uap asam + formulasi Fire Retardant\n🔹 70% lebih ringan dari baja — pemasangan cepat & beban hanger jauh lebih hemat\n\nCek tabel beban & katalog lengkap 2026 di link bio (pilarkomposit.com/links.html) atau email support@pilarkomposit.com! 👇\n\n#FRPCableTray #CableLadder #OLINE #TeknikElektro #MEP #PowerPlant #GarduInduk #K3Listrik #PILARK",
-      ttCaption: "Kabel 380V terkelupas kena tray besi bisa mengalirkan listrik ke seluruh rangka! ⚡ Ini alasan gardu & pabrik modern pakai O-LINE FRP Cable Ladder PILARK—non-konduktif 0V aman, anti uap asam & 70% lebih ringan! 👇 #cabletray #teknikelektro #pabrik #engineering #pilark",
+      igCaption: "Di gardu induk listrik, pembangkit & pabrik kimia, jalur kabel besi menyimpan 2 risiko besar: cepat berkarat akibat uap asam DAN bisa menghantarkan listrik! ⚡🏭\n\nUpgrade jalur kabel industri Anda ke O-LINE FRP Cable Ladder dari PILARK Composites:\n🔹 Tidak menghantarkan listrik (aman dari risiko setrum meski kabel terkelupas)\n🔹 Profil pultrusion serat kaca kontinu tahan uap asam + tahan rambat api\n🔹 Jauh lebih ringan dari baja — pemasangan cepat & beban penyangga lebih hemat\n\nCek tabel beban & katalog lengkap 2026 di link bio (pilarkomposit.com/links.html) atau email support@pilarkomposit.com! 👇\n\n#FRPCableTray #CableLadder #OLINE #TeknikElektro #MEP #PowerPlant #GarduInduk #K3Listrik #PILARK",
+      ttCaption: "Kabel terkelupas kena tray besi bisa bikin seluruh rangka nyetrum! ⚡ Ini alasan gardu & pabrik modern pakai O-LINE FRP Cable Ladder PILARK—tidak menghantarkan listrik, anti-karat & ringan dipasang! 👇 #cabletray #teknikelektro #pabrik #engineering #pilark",
     },
   ];
 
@@ -1693,7 +1693,7 @@
     if (gridHost) {
       gridHost.innerHTML = [1, 2, 3, 4, 5, 6]
         .map((n) => {
-          const p = `${deck.dir}/slide-0${n}.png?v=20261217-uniform7`;
+          const p = `${deck.dir}/slide-0${n}.png?v=20261217-uniform8`;
           return `<article class="vo-slide-card">
             <a href="${esc(p)}" target="_blank" rel="noopener"><img src="${esc(p)}" alt="Slide ${n}" loading="lazy"></a>
             <span>Slide ${n} / 6</span>
@@ -1828,7 +1828,7 @@
                 <label style="font-size:.74rem;font-weight:700;color:#334155">Pilih Video PILARK
                   <select id="voTtVideoSelect" style="width:100%;margin-top:4px;padding:7px 9px;border:1px solid #cbd5e1;border-radius:8px;font-size:.78rem">
                     <option value="https://pilarkomposit.com/assets/social/videos/video-01-frp-sheet-pile.mp4" data-caption="O-LINE FRP Sheet Pile PILARK Composites — Anti-Karat, Ringan & Material Aman Anti-UV untuk Tanggul Laut & Infrastruktur Indonesia! #PILARKComposites #FRPSheetPile #InfrastrukturIndonesia #TeknikSipil">O-LINE FRP Sheet Pile (3D HDR · 61s)</option>
-                    <option value="https://pilarkomposit.com/assets/social/videos/video-02-frp-cable-tray.mp4" data-caption="O-LINE FRP Cable Ladder PILARK Composites — Non-Konduktif (0V Dielektrik), Anti-Karat untuk Gardu Induk & Industri! #PILARKComposites #FRPCableLadder #MEPIndonesia #ListrikIndustri">O-LINE FRP Cable Ladder (3D HDR · 64s)</option>
+                    <option value="https://pilarkomposit.com/assets/social/videos/video-02-frp-cable-tray.mp4" data-caption="O-LINE FRP Cable Ladder PILARK Composites — Tidak Menghantarkan Listrik (Aman Listrik) & Anti-Karat untuk Gardu Induk dan Industri! #PILARKComposites #FRPCableLadder #MEPIndonesia #ListrikIndustri">O-LINE FRP Cable Ladder (3D HDR · 64s)</option>
                   </select>
                 </label>
                 <label style="font-size:.74rem;font-weight:700;color:#334155">Mode Posting (Scope)
@@ -2112,7 +2112,7 @@
           ? new Date(p.scheduled_at).toLocaleString("id-ID", { timeZone: "Asia/Jakarta", day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" }) + " WIB"
           : "—";
         mergedStories.push({
-          path: mediaUrl ? `${mediaUrl}${mediaUrl.includes("?") ? "&" : "?"}v=20261217-uniform7` : "",
+          path: mediaUrl ? `${mediaUrl}${mediaUrl.includes("?") ? "&" : "?"}v=20261217-uniform8` : "",
           label: `${p.post_code || "STR"} · ${p.title || "IG Story"}`,
           sub: `${schedWib} · ${p.status || "scheduled"}`,
           status: p.status || "scheduled",
@@ -2123,7 +2123,7 @@
       SOCIAL_STORIES.forEach((s) => {
         if (!seenSt.has(s.path)) {
           mergedStories.push({
-            path: `${s.path}?v=20261217-uniform7`,
+            path: `${s.path}?v=20261217-uniform8`,
             label: s.label,
             sub: "Editorial 9:16 Ready",
             status: "ready",
