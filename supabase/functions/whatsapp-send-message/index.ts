@@ -111,6 +111,56 @@ Deno.serve(async (req: Request) => {
       message ||
       `[Template: ${templateName} (${language})]` + (rawVars.length ? ` — ${rawVars.join(" · ")}` : "");
   } else {
+    // Check if this conversation has an active website WhatsApp Chat session WITHOUT a real mobile Meta 24h inbound.
+    // Meta cannot deliver free-form text to mobile WA outside the 24h mobile window (causes async failed webhook 131047/131026),
+    // so deliver cleanly to the visitor's live Website WhatsApp Chat window instead.
+    const since24h = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
+    const { data: recentInbounds } = await db
+      .from("whatsapp_messages")
+      .select("raw_payload")
+      .eq("conversation_id", conversation.id)
+      .eq("direction", "inbound")
+      .gte("created_at", since24h)
+      .order("created_at", { ascending: false })
+      .limit(20);
+
+    const hasMetaInbound24h = (recentInbounds ?? []).some(
+      (m: any) => !(m.raw_payload && typeof m.raw_payload === "object" && m.raw_payload.source === "web_widget"),
+    );
+    const hasWebInbound24h = (recentInbounds ?? []).some(
+      (m: any) => m.raw_payload && typeof m.raw_payload === "object" && m.raw_payload.source === "web_widget",
+    );
+
+    if (hasWebInbound24h && !hasMetaInbound24h) {
+      const now = new Date().toISOString();
+      const { error: saveErr } = await db.from("whatsapp_messages").insert({
+        conversation_id: conversation.id,
+        wa_message_id: `web.reply.${crypto.randomUUID()}`,
+        direction: "outbound",
+        message_type: "text",
+        message_text: message,
+        delivery_status: "web_delivered",
+        raw_payload: {
+          delivered_via: "web_widget",
+        },
+      });
+      if (saveErr) {
+        console.error("Could not store web_delivered WhatsApp reply", saveErr);
+        return jsonResponse({ success: false, error: "Could not save reply." }, 500);
+      }
+      await db
+        .from("whatsapp_conversations")
+        .update({ last_message_at: now, updated_at: now })
+        .eq("id", conversation.id);
+      return jsonResponse({
+        success: true,
+        delivered_via: "web_widget",
+        message_type: "text",
+        warning:
+          "Balasan terkirim langsung ke jendela WhatsApp Chat di Website pengunjung. (Gunakan Template Message jika ingin mengirim notifikasi ke WA HP pelanggan.)",
+      });
+    }
+
     payload = {
       messaging_product: "whatsapp",
       recipient_type: "individual",
