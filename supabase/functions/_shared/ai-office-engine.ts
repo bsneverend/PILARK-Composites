@@ -428,6 +428,7 @@ OPERATIONAL RULES (PILARK DIGITAL / VIRTUAL OFFICE 24/7):
     userId: opts.userId,
     agentKey: agent.agent_key,
     taskId,
+    privateMode: isPrivate,
     delegateFn: async (targetAgentKey, title, instruction, priority = "normal") => {
       if (depth >= 1) {
         const { data } = await adminDb
@@ -532,7 +533,8 @@ OPERATIONAL RULES (PILARK DIGITAL / VIRTUAL OFFICE 24/7):
           continue;
         }
 
-        if (gate.decision === "require_approval") {
+        const usePrivateOdooConfirmation = isPrivate && toolName === "odoo_execute_sensitive_action";
+        if (gate.decision === "require_approval" && !usePrivateOdooConfirmation) {
           const preview = tool.buildPreview ? tool.buildPreview(toolArgs) : toolArgs;
           const actionTitle = policy?.label || toolName;
           const { data: approvalRow, error: apErr } = await adminDb

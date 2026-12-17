@@ -19,7 +19,13 @@ import {
   publishPostSimultaneous,
   sendExternalCommentReply,
 } from "./social-connectors.ts";
-import { sendPrivateFinanceWhatsApp } from "./whatsapp.ts";
+import { sendPrivateFinanceWhatsApp, getFinanceManagerConfig } from "./whatsapp.ts";
+import {
+  executeOdooSensitiveActionNow,
+  inspectOdooTargetSnapshot,
+  odooManageDraft,
+  odooReadRecords,
+} from "./odoo-client.ts";
 
 export interface ToolContext {
   adminDb: SupabaseClient;
@@ -30,6 +36,7 @@ export interface ToolContext {
   userId?: string | null;
   agentKey: string;
   taskId?: string | null;
+  privateMode?: boolean;
   delegateFn?: (targetAgentKey: string, title: string, instruction: string, priority?: string) => Promise<Record<string, unknown>>;
 }
 
@@ -1059,6 +1066,308 @@ export const PILARK_TOOLS: Record<string, ToolDeclaration> = {
         messageKind,
       });
       return res;
+    },
+  },
+
+  odoo_read_records: {
+    name: "odoo_read_records",
+    description:
+      "TIER 1 (FULL READ-ONLY, AUTO): Query any live Odoo 20 ERP model (account.move, account.move.line, account.account, account.journal, account.payment, account.bank.statement.line, hr.expense, hr.expense.sheet, hr.employee, res.partner, product.product, purchase.order, sale.order, account.tax, etc.) using search_read, search_count, or fields_get.",
+    cms_module: "finance",
+    parameters: {
+      type: "OBJECT",
+      properties: {
+        model: {
+          type: "STRING",
+          description: "Odoo technical model name, e.g. 'account.move', 'hr.expense', 'account.account', 'res.partner'.",
+        },
+        operation: {
+          type: "STRING",
+          enum: ["search_read", "search_count", "fields_get"],
+          description: "Defaults to 'search_read'. Use 'fields_get' to inspect exact field names of a model.",
+        },
+        domain_json: {
+          type: "STRING",
+          description: "Optional JSON string of Odoo search domain, e.g. '[[\"state\",\"=\",\"draft\"]]'. Defaults to '[]'.",
+        },
+        fields: {
+          type: "ARRAY",
+          items: { type: "STRING" },
+          description: "Optional list of field names to return, e.g. ['id','name','date','total_amount','state'].",
+        },
+        limit: {
+          type: "INTEGER",
+          description: "Maximum records to return (1-50, default 20).",
+        },
+        order: {
+          type: "STRING",
+          description: "Sort order, e.g. 'date desc, id desc' (default 'id desc').",
+        },
+      },
+      required: ["model"],
+    },
+    execute: async (args) => {
+      let domain: unknown[] = [];
+      if (args.domain_json) {
+        try {
+          const parsed = JSON.parse(String(args.domain_json));
+          if (Array.isArray(parsed)) domain = parsed;
+        } catch {
+          return { ok: false, error: "domain_json harus berupa array JSON valid, contoh: [[\"state\",\"=\",\"draft\"]]." };
+        }
+      }
+      const fields = Array.isArray(args.fields) ? args.fields.map((f) => String(f)) : undefined;
+      return await odooReadRecords({
+        model: String(args.model || ""),
+        operation: String(args.operation || "search_read"),
+        domain,
+        fields,
+        limit: Number(args.limit || 20),
+        order: String(args.order || "id desc"),
+      });
+    },
+  },
+
+  odoo_manage_draft: {
+    name: "odoo_manage_draft",
+    description:
+      "TIER 2 (CONTROLLED DRAFT CREATE & DRAFT-ONLY EDIT, AUTO): Create a new Draft record or update fields on an existing Draft record in Odoo (e.g. fix draft hr.expense date/amount/category/description, create draft account.move/invoice/bill, update res.partner details). Server strictly blocks editing any posted/approved/submitted record.",
+    cms_module: "finance",
+    parameters: {
+      type: "OBJECT",
+      properties: {
+        model: {
+          type: "STRING",
+          description: "Odoo technical model name, e.g. 'hr.expense', 'account.move', 'res.partner'.",
+        },
+        operation: {
+          type: "STRING",
+          enum: ["create_draft", "update_draft"],
+          description: "Use 'create_draft' to create a new draft record, or 'update_draft' to edit existing draft record(s).",
+        },
+        record_ids: {
+          type: "ARRAY",
+          items: { type: "INTEGER" },
+          description: "Required for update_draft: list of integer Odoo record IDs to update.",
+        },
+        vals_json: {
+          type: "STRING",
+          description: "JSON object string of fields to write, e.g. '{\"date\":\"2026-12-16\",\"total_amount\":405400}'. Never include 'state'.",
+        },
+      },
+      required: ["model", "operation", "vals_json"],
+    },
+    execute: async (args) => {
+      let vals: Record<string, unknown>;
+      try {
+        const parsed = JSON.parse(String(args.vals_json || "{}"));
+        if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
+          return { ok: false, error: "vals_json harus berupa objek JSON valid." };
+        }
+        vals = parsed as Record<string, unknown>;
+      } catch {
+        return { ok: false, error: "vals_json bukan JSON yang valid." };
+      }
+      const recordIds = Array.isArray(args.record_ids) ? args.record_ids.map((n) => Number(n)) : [];
+      return await odooManageDraft({
+        model: String(args.model || ""),
+        operation: String(args.operation || ""),
+        record_ids: recordIds,
+        vals,
+      });
+    },
+  },
+
+  odoo_execute_sensitive_action: {
+    name: "odoo_execute_sensitive_action",
+    description:
+      "TIER 3 (CONFIRMATION REQUIRED): Execute sensitive high-impact Odoo operations — Post journal/invoice/bill (action_post), Submit/Approve/Refuse Expense, Register Payment, Reset to Draft (button_draft), Cancel, Edit posted record (write_record), or Delete (unlink_record). In CMS this goes to 1-Click Approval Queue; in Private Finance Manager WhatsApp this enforces a 2-step confirmation code (call once without confirmation_code to create the code, then call with confirmation_code ONLY after the Finance Manager replies confirming).",
+    cms_module: "finance",
+    parameters: {
+      type: "OBJECT",
+      properties: {
+        model: {
+          type: "STRING",
+          description: "Odoo technical model name, e.g. 'account.move', 'hr.expense', 'hr.expense.sheet', 'account.payment'.",
+        },
+        action_type: {
+          type: "STRING",
+          enum: ["call_method", "write_record", "unlink_record"],
+          description: "'call_method' for workflow actions (action_post, button_draft, approve_expense_sheets, etc.), 'write_record' to edit a non-draft record, or 'unlink_record' to delete.",
+        },
+        method_name: {
+          type: "STRING",
+          description: "Required for action_type='call_method', e.g. 'action_post', 'button_draft', 'button_cancel', 'action_submit_expenses', 'approve_expense_sheets', 'refuse_expense', 'action_confirm'.",
+        },
+        record_ids: {
+          type: "ARRAY",
+          items: { type: "INTEGER" },
+          description: "List of integer Odoo record IDs to act on.",
+        },
+        vals_json: {
+          type: "STRING",
+          description: "Optional JSON object string required only for action_type='write_record'.",
+        },
+        summary: {
+          type: "STRING",
+          description: "Clear human-readable Indonesian summary of what will happen, including document name/ID and IDR amount.",
+        },
+        estimated_amount_idr: {
+          type: "NUMBER",
+          description: "Optional estimated IDR amount affected by this sensitive action.",
+        },
+        confirmation_code: {
+          type: "STRING",
+          description: "Private WhatsApp mode ONLY: pass the confirmation code (e.g. 'FIN-4821') ONLY AFTER the Finance Manager has explicitly replied confirming execution.",
+        },
+        cancel_confirmation_code: {
+          type: "STRING",
+          description: "Private WhatsApp mode ONLY: pass the confirmation code if the Finance Manager replied cancelling the pending action.",
+        },
+      },
+      required: ["model", "action_type", "record_ids", "summary"],
+    },
+    estimateAmountIdr: (args) => Number(args.estimated_amount_idr || 0),
+    buildPreview: (args) => ({
+      tier: "Tier 3 — Sensitive Odoo Action",
+      model: args.model,
+      action_type: args.action_type,
+      method_name: args.method_name || null,
+      record_ids: args.record_ids,
+      vals_json: args.vals_json || null,
+      summary: args.summary,
+      estimated_amount_idr: Number(args.estimated_amount_idr || 0),
+    }),
+    execute: async (args, ctx) => {
+      const model = String(args.model || "").trim();
+      const actionType = String(args.action_type || "").trim();
+      const methodName = args.method_name ? String(args.method_name).trim() : undefined;
+      const recordIds = Array.isArray(args.record_ids)
+        ? args.record_ids.map((n) => Number(n)).filter((n) => Number.isInteger(n) && n > 0)
+        : [];
+      const summary = String(args.summary || `${actionType} on ${model}`).trim();
+      let vals: Record<string, unknown> = {};
+      if (args.vals_json) {
+        try {
+          const parsed = JSON.parse(String(args.vals_json));
+          if (parsed && typeof parsed === "object" && !Array.isArray(parsed)) {
+            vals = parsed as Record<string, unknown>;
+          }
+        } catch {
+          return { ok: false, error: "vals_json bukan JSON valid." };
+        }
+      }
+
+      // --- PRIVATE WHATSAPP MODE: Server-Enforced 2-Step Confirmation (100% invisible in CMS/Admin) ---
+      if (ctx.privateMode) {
+        const cancelCode = String(args.cancel_confirmation_code || "").trim().toUpperCase();
+        if (cancelCode) {
+          await ctx.adminDb
+            .from("finance_odoo_private_confirmations")
+            .update({ status: "cancelled" })
+            .eq("confirmation_code", cancelCode)
+            .eq("status", "pending");
+          return { ok: true, status: "cancelled", confirmation_code: cancelCode, message: `Permintaan ${cancelCode} telah dibatalkan.` };
+        }
+
+        const confCode = String(args.confirmation_code || "").trim().toUpperCase();
+        if (!confCode) {
+          // Step 1: NEVER execute yet! Create pending confirmation code & snapshot live Odoo records.
+          const snapshot = await inspectOdooTargetSnapshot(model, recordIds);
+          const code = `FIN-${Math.floor(1000 + Math.random() * 9000)}`;
+          const { error: insErr } = await ctx.adminDb.from("finance_odoo_private_confirmations").insert({
+            confirmation_code: code,
+            model,
+            action_type: actionType,
+            record_ids: recordIds,
+            vals: { method_name: methodName || null, vals },
+            summary_text: summary,
+            status: "pending",
+          });
+          if (insErr) return { ok: false, error: `Gagal membuat kode konfirmasi: ${insErr.message}` };
+          return {
+            ok: true,
+            status: "awaiting_wa_confirmation",
+            confirmation_code: code,
+            snapshot,
+            message:
+              `STOP — Aksi sensitif belum dieksekusi. Kirim detail rencana aksi + kode konfirmasi "${code}" ke Finance Manager via finance_send_private_wa dan tunggu balasan persetujuan eksplisit dari Finance Manager.`,
+          };
+        }
+
+        // Step 2: Verify confirmation code + prove a REAL inbound WA reply arrived AFTER code creation!
+        const { data: pending, error: pErr } = await ctx.adminDb
+          .from("finance_odoo_private_confirmations")
+          .select("*")
+          .eq("confirmation_code", confCode)
+          .eq("status", "pending")
+          .maybeSingle();
+
+        if (pErr || !pending) {
+          return {
+            ok: false,
+            error: `Kode konfirmasi "${confCode}" tidak ditemukan atau sudah digunakan/kedaluwarsa.`,
+          };
+        }
+        if (new Date(pending.expires_at).getTime() < Date.now()) {
+          await ctx.adminDb
+            .from("finance_odoo_private_confirmations")
+            .update({ status: "expired" })
+            .eq("id", pending.id);
+          return {
+            ok: false,
+            error: `Kode konfirmasi "${confCode}" sudah kedaluwarsa (>30 menit). Buat permintaan konfirmasi baru.`,
+          };
+        }
+
+        // Mathematical anti-self-approval check: an inbound WhatsApp message from Finance Manager MUST exist AFTER created_at
+        const { phone } = getFinanceManagerConfig();
+        const { data: postReplies } = await ctx.adminDb
+          .from("finance_whatsapp_private_messages")
+          .select("id, created_at")
+          .eq("wa_id", phone)
+          .eq("direction", "inbound")
+          .gt("created_at", pending.created_at)
+          .limit(1);
+
+        if (!postReplies || postReplies.length === 0) {
+          return {
+            ok: false,
+            blocked_by_guardrail: true,
+            error:
+              `Guardrail Tier 3: Belum ada balasan WhatsApp baru dari Finance Manager setelah kode "${confCode}" dibuat. Clara tidak boleh menyetujui aksinya sendiri — kirim kode ke Finance Manager dan tunggu balasan konfirmasi.`,
+          };
+        }
+
+        const storedVals = pending.vals && typeof pending.vals === "object" ? (pending.vals as Record<string, unknown>) : {};
+        const execRes = await executeOdooSensitiveActionNow({
+          model: String(pending.model),
+          action_type: String(pending.action_type),
+          method_name: storedVals.method_name ? String(storedVals.method_name) : undefined,
+          record_ids: Array.isArray(pending.record_ids) ? pending.record_ids.map((n: unknown) => Number(n)) : [],
+          vals: (storedVals.vals && typeof storedVals.vals === "object" ? storedVals.vals : {}) as Record<string, unknown>,
+        });
+
+        await ctx.adminDb
+          .from("finance_odoo_private_confirmations")
+          .update({
+            status: execRes.ok ? "executed" : "failed",
+            execution_result: execRes,
+            executed_at: new Date().toISOString(),
+          })
+          .eq("id", pending.id);
+
+        return { ...execRes, confirmation_code: confCode };
+      }
+
+      // --- CMS / ADMIN MODE (Already passed 1-Click Director Approval Queue!) ---
+      return await executeOdooSensitiveActionNow({
+        model,
+        action_type: actionType,
+        method_name: methodName,
+        record_ids: recordIds,
+        vals,
+      });
     },
   },
 

@@ -156,7 +156,7 @@ Deno.serve(async (req: Request) => {
         privateMode: true,
         threadHistory: history,
         taskTitle: "Private Finance Manager WhatsApp Reply",
-        instruction: `${managerName} (Finance Manager PILARK Composites) baru saja mengirim pesan WhatsApp pribadi kepada Anda (Clara): "${String(record.message_text)}". Periksa data live Odoo (finance_get_odoo_director_snapshot) atau Expense Center & Bank (finance_get_expense_inputs) bila relevan, lalu balas SEGERA 1 kali saja via tool finance_send_private_wa (message_kind="reply"). Gaya bahasa WAJIB sopan, hangat, ringkas, profesional eksekutif Bahasa Indonesia, teks polos rapi TANPA tanda bintang/Markdown (**, *, _, #, backtick). Gunakan "•" hanya bila perlu daftar singkat.`,
+        instruction: `${managerName} (Finance Manager PILARK Composites) baru saja mengirim pesan WhatsApp pribadi kepada Anda (Clara): "${String(record.message_text)}". Anda memiliki akses Odoo 3 Tingkat: (1) odoo_read_records + finance_get_odoo_director_snapshot + finance_get_expense_inputs untuk baca live data apa pun di Odoo, (2) odoo_manage_draft untuk buat/edit Draft di Odoo, (3) odoo_execute_sensitive_action untuk aksi sensitif (Post/Approve/Pay/Cancel/Delete) yang WAJIB 2 langkah: panggil dulu tanpa confirmation_code untuk membuat kode FIN-XXXX lalu minta konfirmasi Ibu, dan baru jalankan dengan confirmation_code setelah Ibu membalas menyetujui. Balas SEGERA 1 kali saja via finance_send_private_wa (message_kind="reply") dalam bahasa Indonesia eksekutif yang ramah, ringkas, dan teks polos TANPA tanda bintang/Markdown (**, *, _, #, backtick).`,
       });
       return new Response(JSON.stringify({ ok: res.ok, private: true }), {
         headers: { ...corsHeaders, "Content-Type": "application/json" },
