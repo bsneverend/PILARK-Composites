@@ -271,6 +271,25 @@ Deno.serve(async (req: Request) => {
       });
     }
 
+    if (channel === "render_universal_report_preview") {
+      const { generateUniversalExecutiveReport } = await import("../_shared/executive-visual-reports.ts");
+      const rendered = await generateUniversalExecutiveReport(adminDb, {
+        reportType: (body?.report_type || "executive_briefing") as any,
+        searchFilter: body?.search_filter ? String(body.search_filter) : null,
+      });
+      const wantPdf = String(body?.output || "png").toLowerCase() === "pdf";
+      return new Response(wantPdf ? rendered.pdfBytes : rendered.previewPngBytes, {
+        status: 200,
+        headers: {
+          ...corsHeaders,
+          "Content-Type": wantPdf ? "application/pdf" : "image/png",
+          "X-Report-Filename": wantPdf ? rendered.pdfFilename : rendered.pngFilename,
+          "X-Item-Count": String(rendered.itemCount),
+          "X-Page-Count": String(rendered.pageCount),
+        },
+      });
+    }
+
     if (channel === "test_odoo_attachments") {
       const { odooSearchAttachments, odooDownloadAttachmentBinary } = await import("../_shared/odoo-client.ts");
       if (body?.download_id) {
@@ -414,17 +433,18 @@ Deno.serve(async (req: Request) => {
             : "") +
           `PENTING — BEDAKAN REIMBURSEMENT vs VENDOR BILL DI ODOO:\n` +
           `• Reimbursement karyawan di Odoo berada di model "hr.expense" (JANGAN tertukar dengan Vendor Bill di "account.move" seperti tagihan PT Harsa Avirodha Nawasena / BILL/2026/11/0003!). Jika ${managerName} menanyakan "draft reimburse", "pengeluaran karyawan", atau "reimbursement Dhiego", WAJIB cek hr.expense (state="draft") — JANGAN malah mengirim atau menawarkan posting Vendor Bill!\n` +
-          `• LAPORAN PDF & GAMBAR EKSEKUTIF PREMIUM: Jika ${managerName} meminta daftar/rekap/PDF/gambar untuk draft reimbursement (semua atau per karyawan mis. Dhiego) atau draft vendor bill, LANGSUNG eksekusi tool finance_send_executive_report_wa di giliran ini juga (pilih report_type="draft_reimbursements" / "all_reimbursements" / "draft_bills", isi employee_name bila menyebut nama karyawan, format="both" agar Ibu menerima ringkasan gambar HD sekaligus file PDF akuntansi resmi multi-halaman, dan set include_receipts=true bila Ibu meminta lampiran bukti/struk!).\n` +
+          `• LAPORAN PDF & GAMBAR EKSEKUTIF PREMIUM: Jika ${managerName} meminta daftar/rekap/PDF/gambar untuk draft reimbursement (semua atau per karyawan mis. Dhiego) atau draft vendor bill, LANGSUNG eksekusi tool finance_send_executive_report_wa di giliran ini juga (pilih report_type="draft_reimbursements" / "all_reimbursements" / "draft_bills", isi employee_name bila menyebut nama karyawan, format="both" agar Ibu menerima ringkasan gambar HD sekaligus file PDF akuntansi resmi multi-halaman, dan set include_receipts=true bila Ibu meminta lampiran bukti/struk!). Untuk ringkasan posisi keuangan AR/AP/Odoo atau briefing eksekutif lintas divisi dalam bentuk gambar & PDF, panggil pilark_send_executive_report_wa (report_type="finance_snapshot" atau "executive_briefing").\n` +
           `• DOKUMEN & LAMPIRAN SPESIFIK ODOO: Jika ${managerName} meminta 1 dokumen/scan/PDF/faktur/PO/bukti bayar tertentu di Odoo, WAJIB panggil odoo_list_attachments lalu kirim file ASLINYA via odoo_send_attachment_wa.\n` +
           `• DILARANG MENUNDA ("Sebentar ya Bu saya cek dulu" / "Ini lagi saya download") tanpa mengeksekusi tool-nya di giliran ini juga, dan DILARANG mengaku sudah mengirim file jika tool pengiriman belum benar-benar sukses (ok=true)!\n` +
-          `Akses Odoo 3 Tingkat aktif: (1) odoo_read_records / odoo_list_attachments / finance_send_executive_report_wa / finance_get_odoo_director_snapshot / finance_get_expense_inputs untuk cek & lapor live data Odoo, (2) odoo_manage_draft untuk buat/edit Draft, (3) odoo_execute_sensitive_action untuk aksi sensitif (Post/Approve/Pay/Cancel/Delete) yang wajib 2 langkah (buat ref FIN-XXXX dulu, jelaskan singkat dengan bahasa santai lalu cukup minta konfirmasi — JANGAN pernah membuat permintaan posting/approval yang tidak diminta oleh ${managerName}!).${pendingNote}\n` +
-          `Kirim balasan 1 kali saja via finance_send_private_wa (message_kind="reply") kecuali sudah mengirim laporan/file lengkap dengan caption jelas via finance_send_executive_report_wa atau odoo_send_attachment_wa.`,
+          `Akses Odoo 3 Tingkat aktif: (1) odoo_read_records / odoo_list_attachments / finance_send_executive_report_wa / pilark_send_executive_report_wa / finance_get_odoo_director_snapshot / finance_get_expense_inputs untuk cek & lapor live data Odoo, (2) odoo_manage_draft untuk buat/edit Draft, (3) odoo_execute_sensitive_action untuk aksi sensitif (Post/Approve/Pay/Cancel/Delete) yang wajib 2 langkah (buat ref FIN-XXXX dulu, jelaskan singkat dengan bahasa santai lalu cukup minta konfirmasi — JANGAN pernah membuat permintaan posting/approval yang tidak diminta oleh ${managerName}!).${pendingNote}\n` +
+          `Kirim balasan 1 kali saja via finance_send_private_wa (message_kind="reply") kecuali sudah mengirim laporan/file lengkap dengan caption jelas via finance_send_executive_report_wa, pilark_send_executive_report_wa, atau odoo_send_attachment_wa.`,
       });
 
       const calledFinSend = (res.toolTrace || []).some(
         (t) =>
           (t.tool === "finance_send_private_wa" ||
             t.tool === "finance_send_executive_report_wa" ||
+            t.tool === "pilark_send_executive_report_wa" ||
             t.tool === "odoo_send_attachment_wa") &&
           t.status === "executed",
       );
@@ -557,14 +577,26 @@ Deno.serve(async (req: Request) => {
 
       const rosterTip =
         `Catatan tim internal: ${execMember.short_name} bisa kapan saja menyebut nama rekan divisi lain (Aria/COO, Clara/Finance, Rama/Sales, Nadia/CS, Dara/Ops & Inventory, Sinta/Admin & HR/GA, Kai/Content & R&D, Maya/Social Media) jika ingin berdiskusi langsung dengan divisi tersebut.`;
+      const universalVisualReportTip =
+        `\nKEMAMPUAN RENDER LAPORAN GAMBAR HD & PDF EKSEKUTIF (AKTIF UNTUK SEMUA 8 DIVISI): Kapan pun ${execMember.short_name} meminta laporan, rekap, progres terbaru, aktual penjualan, prospek komersial, branding/medsos, stok/PO, customer service, surat/dokumen, keuangan, atau briefing eksekutif dalam bentuk gambar/PDF/list rapi, LANGSUNG eksekusi tool pilark_send_executive_report_wa di giliran ini juga (format="both" agar terkirim Gambar HD Ringkasan sekaligus Dokumen PDF A4 resmi multi-halaman!). Pilih report_type yang sesuai:\n` +
+        `• "executive_briefing" (Aria/COO — ringkasan lintas 7 divisi)\n` +
+        `• "sales_pipeline" (Rama — prospek B2B CRM & pipeline nilai proyek)\n` +
+        `• "sales_commercial" (Rama — aktual penjualan, Sales Order & Quotation)\n` +
+        `• "social_branding" (Maya — konten media sosial, branding & interaksi)\n` +
+        `• "ops_inventory_procurement" (Dara — stok gudang SKU & Purchase Order)\n` +
+        `• "cs_communication" (Nadia — layanan pelanggan WA Center & Live Chat)\n` +
+        `• "admin_documents" (Sinta — Document Register & surat resmi perusahaan)\n` +
+        `• "finance_snapshot" (Clara — ringkasan posisi AR/AP/draft Odoo)\n` +
+        `• "rd_catalog_schedule" (Kai — progres R&D 76 minggu & katalog produk)\n` +
+        `DILARANG menunda ("sebentar saya buatkan/download dulu") tanpa memanggil tool-nya langsung di giliran ini!`;
       const rdVisualTip = targetAgent === "content_rd"
-        ? `\nKEMAMPUAN KIRIM GAMBAR VISUAL R&D: Jika ${execMember.short_name} meminta screenshot jadwal, gambar timetable, Gantt chart, grafik progres, atau visual progress report riset, LANGSUNG panggil tool research_send_visual_report_wa (pilih report_type="progress_report" untuk grafik progres KPI & Group 1–11, atau report_type="gantt_timetable" dengan opsional group_code mis. "8" atau "8.1" untuk tampilan Gantt jadwal). Kamu boleh mengirim gambar via research_send_visual_report_wa dan menyertakan pengantar singkat di caption atau via executive_send_private_wa.`
+        ? `\nGAMBAR GANTT TIMETABLE R&D: Jika ${execMember.short_name} secara khusus meminta gambar Gantt chart 76 minggu atau progress chart R&D per Group, gunakan research_send_visual_report_wa (report_type="progress_report" atau "gantt_timetable" + opsional group_code). Jika meminta dokumen PDF resmi R&D & katalog, gunakan pilark_send_executive_report_wa (report_type="rd_catalog_schedule").`
         : "";
       const odooAttachmentTip = ["finance", "ops", "sales", "admin_ga", "coo"].includes(targetAgent)
         ? `\nDOKUMEN & LAMPIRAN ODOO (WAJIB PATUH): Jika ${execMember.short_name} bertanya apakah ada file/scan/PDF/faktur/PO/bukti bayar di Odoo atau meminta dikirimkan dokumennya, WAJIB panggil odoo_list_attachments (otomatis mencari lintas Bill/Invoice/Jurnal, PO, SO, Expense, dan Payment dalam 1 panggilan!) lalu kirim file PDF/gambar ASLINYA ke WhatsApp via odoo_send_attachment_wa. DILARANG KERAS menunda ("sebentar saya cek/download dulu") atau mengaku sudah mengirim file jika belum dieksekusi dengan ok=true!`
         : "";
       const financeReportTip = ["finance", "coo"].includes(targetAgent)
-        ? `\nLAPORAN AKUNTANSI PDF & GAMBAR EKSEKUTIF: Ingat reimbursement karyawan di Odoo berada di model "hr.expense" (bukan Vendor Bill "account.move"). Jika ${execMember.short_name} meminta daftar/rekap/PDF/gambar untuk draft reimbursement (semua atau per karyawan mis. Dhiego) atau draft vendor bill, LANGSUNG eksekusi finance_send_executive_report_wa di giliran ini juga (format="both" agar terkirim ringkasan gambar HD sekaligus dokumen PDF akuntansi resmi multi-halaman; set include_receipts=true bila meminta lampiran bukti/struk!).`
+        ? `\nLAPORAN AKUNTANSI DETAIL & BUKTI STRUK ODOO: Ingat reimbursement karyawan di Odoo berada di model "hr.expense" (bukan Vendor Bill "account.move"). Jika ${execMember.short_name} meminta daftar/PDF/gambar draft reimbursement (semua atau per karyawan mis. Dhiego) atau draft vendor bill beserta lampiran buktinya, LANGSUNG eksekusi finance_send_executive_report_wa (format="both", include_receipts=true bila meminta bukti/struk!).`
         : "";
       const mediaNote = mediaAttachment
         ? `\nLAMPIRAN VISUAL: ${execMember.short_name} melampirkan gambar/screenshot/dokumen secara langsung pada pesan ini${mediaAttachment.filename ? ` (${mediaAttachment.filename})` : ""}. Amati seluruh isi teks, kolom, tanggal, angka, kode WBS, atau detail visual di gambar secara cermat dan bandingkan dengan data live sistem Anda sebelum menjawab!`
@@ -587,15 +619,16 @@ Deno.serve(async (req: Request) => {
           (switchedAgent
             ? `Karena ini awal obrolan atau baru berpindah ke Anda, buka dengan menyapa natural sambil menyebut nama Anda secara ringan (mis. "Halo ${execMember.short_name}, ini ${agentInfo.name}..." atau "Siap ${execMember.short_name}, ini ${agentInfo.name}...") supaya ${execMember.short_name} langsung tahu sedang berbicara dengan ${agentInfo.name}.\n`
             : "") +
-          `Periksa data live CMS/ERP/Odoo menggunakan tools Anda sebelum menjawab pertanyaan angka/status agar 100% akurat (jangan mengarang data).${pendingOdooNote}${rdVisualTip}${odooAttachmentTip}${financeReportTip}\n` +
+          `Periksa data live CMS/ERP/Odoo menggunakan tools Anda sebelum menjawab pertanyaan angka/status agar 100% akurat (jangan mengarang data).${pendingOdooNote}${universalVisualReportTip}${rdVisualTip}${odooAttachmentTip}${financeReportTip}\n` +
           `${rosterTip}\n` +
-          `WAJIB kirim balasan 1 kali saja via tool executive_send_private_wa (kecuali kamu sudah mengirim file/laporan/gambar lengkap dengan caption jelas via finance_send_executive_report_wa, odoo_send_attachment_wa, atau research_send_visual_report_wa dan tidak perlu pesan teks tambahan).`,
+          `WAJIB kirim balasan 1 kali saja via tool executive_send_private_wa (kecuali kamu sudah mengirim file/laporan/gambar lengkap dengan caption jelas via pilark_send_executive_report_wa, finance_send_executive_report_wa, odoo_send_attachment_wa, atau research_send_visual_report_wa dan tidak perlu pesan teks tambahan).`,
       });
 
       // Safety net: if model answered directly without calling a WA delivery tool, deliver its reply cleanly
       const calledPrivateSend = (res.toolTrace || []).some(
         (t) =>
           (t.tool === "executive_send_private_wa" ||
+            t.tool === "pilark_send_executive_report_wa" ||
             t.tool === "research_send_visual_report_wa" ||
             t.tool === "finance_send_executive_report_wa" ||
             t.tool === "odoo_send_attachment_wa") &&
@@ -692,18 +725,20 @@ Deno.serve(async (req: Request) => {
           `2. Jika ${memberName} melaporkan progres (mis. "8.1.2 udah 60%" atau "1.1.1 selesai"), langsung eksekusi research_update_activity (isi progress, status, dan log_note sekaligus!).\n` +
           `3. Jika ${memberName} meminta memajukan/memundurkan jadwal (mis. "mundur 2 minggu karena hujan" atau "maju 1 minggu"), langsung eksekusi research_shift_schedule (gunakan cascade_children=true jika satu work package ikut bergeser, dan tulis alasannya di reason).\n` +
           `4. Jika ${memberName} memberi temuan lab, hasil uji, atau kendala/blocker, langsung catat permanen via research_add_activity_note (pilih note_type: finding / blocker / update / milestone).\n` +
-          `5. Jika ${memberName} meminta screenshot jadwal, gambar timetable, Gantt chart, grafik progres, atau progress report visual, LANGSUNG kirim gambar HD-nya via research_send_visual_report_wa (pilih "progress_report" atau "gantt_timetable" + opsional group_code).\n` +
+          `5. Jika ${memberName} meminta screenshot jadwal, gambar timetable, Gantt chart, grafik progres, atau progress report visual, LANGSUNG kirim gambar HD-nya via research_send_visual_report_wa (pilih "progress_report" atau "gantt_timetable" + opsional group_code). Jika ${memberName} meminta laporan PDF resmi progres R&D 76 minggu, panggil pilark_send_executive_report_wa (report_type="rd_catalog_schedule", format="both").\n` +
           `6. Jika ${memberName} meminta mengabari rekan engineer/researcher lain yang terdaftar, gunakan research_notify_team_wa.\n` +
           `7. Hak akses edit jadwal ${memberName}: ${canEdit ? "BOLEH EDIT (penuh)" : "READ-ONLY (hanya boleh tanya & tambah catatan, tidak boleh geser jadwal)"}.\n\n` +
           `GAYA BICARA (WAJIB): Ngobrol persis seperti rekan koordinator R&D manusia asli — akrab, tanggap, teknis tapi santai, hangat, dan suportif. DILARANG pakai Markdown (**, *, _, #, backtick) atau bahasa robot.` +
           (isFirstChat
-            ? ` Karena ini chat pertama dengan ${memberName}, buka dengan perkenalan singkat yang ramah sebagai Kai dari tim R&D PILARK yang siap bantu koordinasi jadwal 76 minggu, catat progres, geser jadwal, kirim gambar timetable/chart, dan simpan temuan lab langsung lewat WA ini.\n`
+            ? ` Karena ini chat pertama dengan ${memberName}, buka dengan perkenalan singkat yang ramah sebagai Kai dari tim R&D PILARK yang siap bantu koordinasi jadwal 76 minggu, catat progres, geser jadwal, kirim gambar timetable/chart & PDF, dan simpan temuan lab langsung lewat WA ini.\n`
             : "\n") +
-          `PENTING: Tulis jawaban akhir langsung sebagai teks balasan WhatsApp untuk ${memberName} (sistem akan otomatis mengirimkannya ke WA ${memberName}). Jika kamu baru saja mengirim gambar via research_send_visual_report_wa yang sudah punya caption lengkap, cukup tulis balasan teks singkat 1 kalimat saja.`,
+          `PENTING: Tulis jawaban akhir langsung sebagai teks balasan WhatsApp untuk ${memberName} (sistem akan otomatis mengirimkannya ke WA ${memberName}). Jika kamu baru saja mengirim gambar/PDF via research_send_visual_report_wa atau pilark_send_executive_report_wa yang sudah punya caption lengkap, cukup tulis balasan teks singkat 1 kalimat saja.`,
       });
 
       const sentVisual = (res.toolTrace || []).some(
-        (t) => t.tool === "research_send_visual_report_wa" && t.status === "executed",
+        (t) =>
+          (t.tool === "research_send_visual_report_wa" || t.tool === "pilark_send_executive_report_wa") &&
+          t.status === "executed",
       );
       const replyBody = (res.answer || "").trim() || (sentVisual ? "" : `Siap ${memberName}, pesan sudah saya terima. Boleh bantu infokan kode aktivitas WBS-nya biar langsung saya cek di jadwal riset ya.`);
       const relatedCodes = Array.from(

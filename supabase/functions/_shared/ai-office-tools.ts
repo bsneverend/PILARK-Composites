@@ -30,6 +30,10 @@ import {
 import { generateResearchVisualReportPng } from "./research-visual-report.ts";
 import { generateExecutiveFinanceReport } from "./finance-visual-report.ts";
 import {
+  generateUniversalExecutiveReport,
+  type UniversalExecutiveReportType,
+} from "./executive-visual-reports.ts";
+import {
   executeOdooSensitiveActionNow,
   inspectOdooTargetSnapshot,
   odooDownloadAttachmentBinary,
@@ -1374,6 +1378,135 @@ export const PILARK_TOOLS: Record<string, ToolDeclaration> = {
         ledger_pages: rendered.ledgerPageCount,
         receipt_appendix_pages: rendered.receiptPagesAdded,
         merged_pdf_pages: rendered.mergedPdfPagesAdded,
+        pdf_filename: rendered.pdfFilename,
+        pdf_sent: Boolean((pdfResult as any)?.ok),
+        image_sent: Boolean((imgResult as any)?.ok),
+        error: !overallOk ? ((pdfResult as any)?.error || (imgResult as any)?.error || "Gagal mengirim laporan.") : null,
+      };
+    },
+  },
+
+  pilark_send_executive_report_wa: {
+    name: "pilark_send_executive_report_wa",
+    description:
+      "Generate and ACTUALLY send a Big-4 / McKinsey-grade PILARK Composites Executive Visual Report (HD PNG preview + Multi-Page A4 PDF) directly into the current authorized WhatsApp chat from LIVE CMS/CRM/Odoo data. Available to ALL 8 AI Department Heads! Supported report_type: 'executive_briefing' (Aria COO 7-division boardroom pack), 'sales_pipeline' (Rama B2B CRM pipeline & prospects), 'sales_commercial' (Rama actual sales orders & quotations), 'social_branding' (Maya social media, branding & engagement), 'ops_inventory_procurement' (Dara warehouse stock & POs), 'cs_communication' (Nadia WA Center & Live Chat omnichannel), 'admin_documents' (Sinta official letters & document register), 'finance_snapshot' (Clara AR/AP/draft Odoo executive snapshot), 'rd_catalog_schedule' (Kai 76-week R&D progress & product catalog).",
+    cms_module: "office",
+    parameters: {
+      type: "OBJECT",
+      required: ["report_type"],
+      properties: {
+        report_type: {
+          type: "STRING",
+          enum: [
+            "executive_briefing",
+            "sales_pipeline",
+            "sales_commercial",
+            "social_branding",
+            "ops_inventory_procurement",
+            "cs_communication",
+            "admin_documents",
+            "finance_snapshot",
+            "rd_catalog_schedule",
+          ],
+          description: "Exact division report type matching what the director/manager/employee requested.",
+        },
+        search_filter: {
+          type: "STRING",
+          description: "Optional keyword filter (e.g. product name, client name, or stage for sales_pipeline).",
+        },
+        format: {
+          type: "STRING",
+          enum: ["both", "pdf", "image"],
+          description: "'both' sends instant HD PNG preview + complete A4 PDF document (default 'both').",
+        },
+        caption: {
+          type: "STRING",
+          description: "Optional warm, concise plain-text Indonesian caption (no Markdown).",
+        },
+      },
+    },
+    execute: async (args, ctx) => {
+      const targetPhone = ctx.executiveWaPhone || ctx.researchTeamMember?.phone || "";
+      if (!ctx.privateMode || !targetPhone) {
+        return {
+          ok: false,
+          error: "Laporan visual/PDF eksekutif hanya dapat dikirim pada chat WhatsApp internal PILARK yang terotorisasi.",
+        };
+      }
+
+      const validTypes: UniversalExecutiveReportType[] = [
+        "executive_briefing",
+        "sales_pipeline",
+        "sales_commercial",
+        "social_branding",
+        "ops_inventory_procurement",
+        "cs_communication",
+        "admin_documents",
+        "finance_snapshot",
+        "rd_catalog_schedule",
+      ];
+      const rawType = String(args.report_type || "executive_briefing") as UniversalExecutiveReportType;
+      const reportType: UniversalExecutiveReportType = validTypes.includes(rawType) ? rawType : "executive_briefing";
+      const deliveryFmt = ["pdf", "image", "both"].includes(String(args.format || "both"))
+        ? String(args.format || "both")
+        : "both";
+
+      const rendered = await generateUniversalExecutiveReport(ctx.adminDb, {
+        reportType,
+        searchFilter: args.search_filter ? String(args.search_filter) : null,
+      });
+
+      const channel: "executive_private" | "finance_private" | "research_team" = ctx.researchTeamMember?.phone
+        ? "research_team"
+        : ctx.agentKey === "finance" && targetPhone === getFinanceManagerConfig().phone
+        ? "finance_private"
+        : "executive_private";
+
+      const baseCaption = args.caption ? String(args.caption) : rendered.summaryText;
+      let imgResult: Record<string, unknown> | null = null;
+      let pdfResult: Record<string, unknown> | null = null;
+
+      if (deliveryFmt === "image" || deliveryFmt === "both") {
+        imgResult = await sendWhatsAppFileMedia(ctx.adminDb, {
+          waPhone: targetPhone,
+          fileBytes: rendered.previewPngBytes,
+          mimeType: "image/png",
+          filename: rendered.pngFilename,
+          caption: deliveryFmt === "both" ? `Ringkasan visual: ${baseCaption}` : baseCaption,
+          channel,
+          agentKey: ctx.agentKey || "coo",
+          teamMemberId: ctx.researchTeamMember?.id ?? null,
+          memberName: ctx.researchTeamMember?.name,
+          memberRole: ctx.researchTeamMember?.role ?? null,
+        });
+      }
+
+      if (deliveryFmt === "pdf" || deliveryFmt === "both") {
+        pdfResult = await sendWhatsAppFileMedia(ctx.adminDb, {
+          waPhone: targetPhone,
+          fileBytes: rendered.pdfBytes,
+          mimeType: "application/pdf",
+          filename: rendered.pdfFilename,
+          caption: baseCaption,
+          channel,
+          agentKey: ctx.agentKey || "coo",
+          teamMemberId: ctx.researchTeamMember?.id ?? null,
+          memberName: ctx.researchTeamMember?.name,
+          memberRole: ctx.researchTeamMember?.role ?? null,
+        });
+      }
+
+      const overallOk =
+        (deliveryFmt === "both" && Boolean((imgResult as any)?.ok || (pdfResult as any)?.ok)) ||
+        (deliveryFmt === "pdf" && Boolean((pdfResult as any)?.ok)) ||
+        (deliveryFmt === "image" && Boolean((imgResult as any)?.ok));
+
+      return {
+        ok: overallOk,
+        report_type: reportType,
+        report_title: rendered.reportTitle,
+        item_count: rendered.itemCount,
+        page_count: rendered.pageCount,
         pdf_filename: rendered.pdfFilename,
         pdf_sent: Boolean((pdfResult as any)?.ok),
         image_sent: Boolean((imgResult as any)?.ok),

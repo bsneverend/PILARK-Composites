@@ -500,14 +500,22 @@ function renderLedgerPageSvg(opts: {
 
 function renderSvgToPng(svg: string, fontBuffers: Uint8Array[]): Uint8Array {
   const resvg = new Resvg(svg, {
-    fitTo: { mode: "width", value: PAGE_W },
+    fitTo: { mode: "width", value: 1320 },
     font: {
       fontBuffers,
       loadSystemFonts: false,
       defaultFontFamily: "Liberation Sans",
     },
   });
-  return resvg.render().asPng();
+  const rendered = resvg.render();
+  const copy = new Uint8Array(rendered.asPng());
+  try {
+    rendered.free?.();
+    resvg.free?.();
+  } catch {
+    // ignore
+  }
+  return copy;
 }
 
 export async function generateExecutiveFinanceReport(
