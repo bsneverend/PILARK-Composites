@@ -304,7 +304,10 @@ Deno.serve(async (req: Request) => {
       const { generateExecutiveFinanceReport, VALID_FINANCE_REPORT_TYPES } = await import("../_shared/finance-visual-report.ts");
       const rawType = String(body?.report_type || "").trim() as any;
       if (!VALID_FINANCE_REPORT_TYPES.includes(rawType)) {
-        return json({ ok: false, error: `Invalid report_type: ${rawType}`, valid_types: VALID_FINANCE_REPORT_TYPES }, 400);
+        return new Response(
+          JSON.stringify({ ok: false, error: `Invalid report_type: ${rawType}`, valid_types: VALID_FINANCE_REPORT_TYPES }),
+          { status: 400, headers: { ...corsHeaders, "Content-Type": "application/json" } },
+        );
       }
       const reportType = rawType;
       const rendered = await generateExecutiveFinanceReport(adminDb, {
