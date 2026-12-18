@@ -1329,7 +1329,7 @@ export const PILARK_TOOLS: Record<string, ToolDeclaration> = {
   finance_send_executive_report_wa: {
     name: "finance_send_executive_report_wa",
     description:
-      "FULL-ODOO EXECUTIVE ACCOUNTING PDF & HD PNG GENERATOR: Pulls LIVE data + real Odoo attachments from ANY part of Odoo 20 Accounting & ERP and sends an ultra-premium Big-4/CFO-grade HD visual PNG + multi-page A4 PDF directly into the current private Management / Finance Manager WhatsApp chat! Supports ALL 11 report types: 'draft_reimbursements', 'misc_reimbursements' (ERF MISC non-hr.expense + receipts + transfer PDF), 'all_reimbursements' (unified hr.expense + non-duplicate MISC), 'draft_bills', 'all_bills' (ALL Vendor Bills & Receipts AP across draft/posted/paid), 'customer_invoices' (ALL Customer Invoices AR), 'journal_entries' (ALL account.move journals: MISC, Bank, Cash, Purchase, Sales — filterable by journal_code!), 'general_ledger' (TRUE Buku Besar account.move.line filterable by account_query / journal_code / partner!), 'trial_balance' (Neraca Saldo aggregated per CoA account!), 'payments' (ALL Bank/Cash Inbound & Outbound Payments), and 'custom_odoo_query' (ANY Odoo model e.g. purchase.order, sale.order, stock.picking, etc. with custom_domain!).",
+      "FULL-ODOO EXECUTIVE ACCOUNTING PDF & HD PNG GENERATOR: Pulls LIVE data + real Odoo attachments from ANY part of Odoo 20 Accounting & ERP and sends an ultra-premium Big-4/CFO-grade HD visual PNG + multi-page A4 PDF directly into the current private Management / Finance Manager WhatsApp chat! Supports ALL 13 report types: 'bank_outflows' (STRICTLY Pengeluaran/Dana Keluar dari rekening bank/kas seperti Bank Mandiri — set account_query='Mandiri'!), 'bank_mutations' (Mutasi lengkap dana masuk & keluar rekening bank/kas + saldo akhir — set account_query='Mandiri'!), 'draft_reimbursements', 'misc_reimbursements' (ERF MISC non-hr.expense + receipts + transfer PDF), 'all_reimbursements' (unified hr.expense + non-duplicate MISC), 'draft_bills', 'all_bills' (ALL Vendor Bills & Receipts AP across draft/posted/paid), 'customer_invoices' (ALL Customer Invoices AR), 'journal_entries' (ALL account.move journals: MISC, Bank, Cash, Purchase, Sales — filterable by journal_code!), 'general_ledger' (TRUE Buku Besar account.move.line filterable by account_query / journal_code / partner!), 'trial_balance' (Neraca Saldo aggregated per CoA account!), 'payments' (ALL Bank/Cash Inbound & Outbound Payments), and 'custom_odoo_query' (ANY Odoo model e.g. purchase.order, sale.order, stock.picking, etc. with custom_domain!). NEVER pass 'finance_snapshot' here.",
     cms_module: "finance",
     parameters: {
       type: "OBJECT",
@@ -1338,6 +1338,8 @@ export const PILARK_TOOLS: Record<string, ToolDeclaration> = {
         report_type: {
           type: "STRING",
           enum: [
+            "bank_outflows",
+            "bank_mutations",
             "draft_reimbursements",
             "misc_reimbursements",
             "all_reimbursements",
@@ -1351,7 +1353,7 @@ export const PILARK_TOOLS: Record<string, ToolDeclaration> = {
             "custom_odoo_query",
           ],
           description:
-            "Choose exact Odoo report scope: 'draft_reimbursements', 'misc_reimbursements', 'all_reimbursements', 'draft_bills', 'all_bills', 'customer_invoices', 'journal_entries', 'general_ledger', 'trial_balance', 'payments', or 'custom_odoo_query'.",
+            "Choose exact Odoo report scope: 'bank_outflows' (pengeluaran rekening bank mis. Mandiri), 'bank_mutations' (mutasi lengkap masuk & keluar bank), 'draft_reimbursements', 'misc_reimbursements', 'all_reimbursements', 'draft_bills', 'all_bills', 'customer_invoices', 'journal_entries', 'general_ledger', 'trial_balance', 'payments', or 'custom_odoo_query'.",
         },
         employee_name: {
           type: "STRING",
@@ -1363,11 +1365,11 @@ export const PILARK_TOOLS: Record<string, ToolDeclaration> = {
         },
         journal_code: {
           type: "STRING",
-          description: "Optional journal code/name filter for journal_entries or general_ledger (e.g. 'MISC', 'BILL', 'INV', 'BNK1', 'CSH1'). Leave empty for ALL journals.",
+          description: "Optional journal code/name filter for journal_entries, bank_outflows, bank_mutations, or general_ledger (e.g. 'MISC', 'BILL', 'INV', 'BNK1', 'CSH1'). Leave empty for ALL journals.",
         },
         account_query: {
           type: "STRING",
-          description: "Optional CoA account code or name filter for general_ledger or trial_balance (e.g. '111', 'Kas', 'Bank', '661', 'Biaya', 'Hutang', 'Piutang').",
+          description: "Optional CoA account code or name filter for bank_outflows, bank_mutations, general_ledger, or trial_balance (e.g. 'Mandiri', '11120004', 'Kas', 'Bank', '661', 'Biaya', 'Hutang', 'Piutang').",
         },
         search_query: {
           type: "STRING",
@@ -1412,7 +1414,7 @@ export const PILARK_TOOLS: Record<string, ToolDeclaration> = {
         },
         caption: {
           type: "STRING",
-          description: "Optional warm, concise plain-text Indonesian caption (no Markdown).",
+          description: "Optional warm, concise plain-text Indonesian caption (no Markdown). Must accurately match the chosen report_type.",
         },
       },
     },
@@ -1425,10 +1427,17 @@ export const PILARK_TOOLS: Record<string, ToolDeclaration> = {
         };
       }
 
-      const reportTypeRaw = String(args.report_type || "draft_reimbursements") as FinanceExecutiveReportType;
-      const reportType: FinanceExecutiveReportType = VALID_FINANCE_REPORT_TYPES.includes(reportTypeRaw)
-        ? reportTypeRaw
-        : "draft_reimbursements";
+      const reportTypeRaw = String(args.report_type || "").trim() as FinanceExecutiveReportType;
+      if (!VALID_FINANCE_REPORT_TYPES.includes(reportTypeRaw)) {
+        return {
+          ok: false,
+          error:
+            `Invalid report_type "${reportTypeRaw}". NEVER guess or use "finance_snapshot" here. ` +
+            `Choose the EXACT valid report_type: ${VALID_FINANCE_REPORT_TYPES.join(", ")}. ` +
+            `(For Bank Mandiri spending/pengeluaran use report_type="bank_outflows" with account_query="Mandiri"; for full bank inflow/outflow mutasi use report_type="bank_mutations" with account_query="Mandiri".)`,
+        };
+      }
+      const reportType: FinanceExecutiveReportType = reportTypeRaw;
       const deliveryFmt = ["pdf", "image", "both"].includes(String(args.format || "both"))
         ? String(args.format || "both")
         : "both";
@@ -1511,7 +1520,9 @@ export const PILARK_TOOLS: Record<string, ToolDeclaration> = {
 
       return {
         ok: overallOk,
+        actual_report_type: reportType,
         report_title: rendered.reportTitle,
+        summary_text: rendered.summaryText,
         item_count: rendered.itemCount,
         total_amount_idr: rendered.totalAmountIdr,
         with_receipt_count: rendered.withReceiptCount,
@@ -1985,8 +1996,14 @@ export const PILARK_TOOLS: Record<string, ToolDeclaration> = {
         "finance_snapshot",
         "rd_catalog_schedule",
       ];
-      const rawType = String(args.report_type || "executive_briefing") as UniversalExecutiveReportType;
-      const reportType: UniversalExecutiveReportType = validTypes.includes(rawType) ? rawType : "executive_briefing";
+      const rawType = String(args.report_type || "").trim() as UniversalExecutiveReportType;
+      if (!validTypes.includes(rawType)) {
+        return {
+          ok: false,
+          error: `Invalid report_type "${rawType}" for pilark_send_executive_report_wa. Allowed values: ${validTypes.join(", ")}. For detailed Odoo finance/bank/GL/reimbursement reports, use finance_send_executive_report_wa instead.`,
+        };
+      }
+      const reportType: UniversalExecutiveReportType = rawType;
       const deliveryFmt = ["pdf", "image", "both"].includes(String(args.format || "both"))
         ? String(args.format || "both")
         : "both";

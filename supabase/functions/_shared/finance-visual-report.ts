@@ -855,6 +855,8 @@ async function fetchModelAttachmentsMap(
 }
 
 export type FinanceExecutiveReportType =
+  | "bank_outflows"
+  | "bank_mutations"
   | "draft_reimbursements"
   | "misc_reimbursements"
   | "all_reimbursements"
@@ -868,6 +870,8 @@ export type FinanceExecutiveReportType =
   | "custom_odoo_query";
 
 export const VALID_FINANCE_REPORT_TYPES: FinanceExecutiveReportType[] = [
+  "bank_outflows",
+  "bank_mutations",
   "draft_reimbursements",
   "misc_reimbursements",
   "all_reimbursements",
@@ -1085,6 +1089,127 @@ export async function generateExecutiveFinanceReport(
         attachments: attMap.get(Number(m.id)) || [],
       };
     });
+  } else if (opts.reportType === "bank_outflows" || opts.reportType === "bank_mutations") {
+    const isOutflowsOnly = opts.reportType === "bank_outflows";
+    const bankLabel = accountQuery || journalCode || "Bank & Kas";
+    docRefPrefix = isOutflowsOnly ? "BANK-OUT" : "BANK-MUT";
+    partyPluralUnit = "Pihak / Bank";
+    kicker = isOutflowsOnly
+      ? "EXECUTIVE BANK TREASURY · ODOO PENGELUARAN REKENING BANK"
+      : "EXECUTIVE BANK TREASURY · ODOO MUTASI REKENING BANK";
+    reportTitle = isOutflowsOnly
+      ? `Rekapitulasi Pengeluaran Rekening — ${bankLabel}`
+      : `Mutasi Lengkap Rekening Bank — ${bankLabel}`;
+
+    const lineDomain: unknown[] = [["parent_state", "=", "posted"]];
+    if (accountQuery) {
+      lineDomain.push("|", ["account_id.code", "ilike", accountQuery], ["account_id.name", "ilike", accountQuery]);
+    } else if (journalCode) {
+      lineDomain.push("|", ["journal_id.code", "ilike", journalCode], ["journal_id.name", "ilike", journalCode]);
+    } else {
+      lineDomain.push("|", ["account_id.account_type", "=", "asset_cash"], ["account_id.code", "ilike", "111"]);
+    }
+    if (partnerFilter) {
+      lineDomain.push("|", ["partner_id.name", "ilike", partnerFilter], ["name", "ilike", partnerFilter]);
+    }
+    if (searchQuery) {
+      lineDomain.push("|", ["name", "ilike", searchQuery], ["move_name", "ilike", searchQuery]);
+    }
+    if (dateFrom) lineDomain.push(["date", ">=", dateFrom]);
+    if (dateTo) lineDomain.push(["date", "<=", dateTo]);
+
+    const rawLines = normalizeOdooRecords(
+      await odooJson2("account.move.line", "search_read", {
+        domain: lineDomain,
+        fields: ["id", "date", "move_id", "move_name", "journal_id", "account_id", "partner_id", "name", "debit", "credit", "balance", "parent_state"],
+        limit: 400,
+        order: "date asc, id asc",
+      }),
+    );
+
+    const parentMoveIds = Array.from(
+      new Set(rawLines.map((l: any) => (Array.isArray(l.move_id) ? Number(l.move_id[0]) : 0)).filter(Boolean)),
+    );
+    const attMap = await fetchAccountMoveAttachmentsMap(parentMoveIds);
+
+    const cleanBankMemo = (raw: string, fallback: string, amount: number): string => {
+      const cleaned = String(raw || "")
+        .replace(/"+/g, " ")
+        .replace(/\s+/g, " ")
+        .trim();
+      if (!cleaned) {
+        return amount > 0 && amount <= 25000 ? "Biaya Transfer / Admin Bank" : fallback;
+      }
+      return cleaned;
+    };
+
+    const classifyBankCategory = (memo: string, partner: string, isInflow: boolean, amount: number): string => {
+      const s = `${memo} ${partner}`.toLowerCase();
+      if (isInflow) {
+        if (/bunga|interest/.test(s)) return "Bunga Bank";
+        if (/inhousetrf|setor|modal|transfer|masuk/.test(s)) return "Dana Masuk / Setoran";
+        return "Penerimaan Bank";
+      }
+      if (/sewa|rent|kantor|gudang|tri energi/.test(s)) return "Sewa & Properti";
+      if (/konsult|jasa|legal|notaris|akta|fee/.test(s) && !/hutang pph|pph 21|pph 23|pph final/.test(s)) return "Biaya Konsultan & Jasa";
+      if (/pph|ppn|pajak|tax|spt/.test(s)) return "Pajak (PPh / PPN)";
+      if (/reimb|erf|expense|perjalanan|dinas/.test(s)) return "Reimbursement & Perjalanan";
+      if (/gaji|salary|payroll|tunjangan|bpjs/.test(s)) return "Gaji & SDM";
+      if (/tarik tunai|cash|atm/.test(s)) return "Tarik Tunai / Kas";
+      if (/adm|admin|monthly card|card charge|materai|biaya bank|bi-fast|rtgs|kliring/.test(s) || amount <= 25000) {
+        return "Biaya Admin & Bank";
+      }
+      if (/prf|pembayaran|bayar|vendor|supplier|po\b|material|bahan/.test(s)) return "Pembayaran Vendor / PRF";
+      return "Pengeluaran Operasional";
+    };
+
+    let totalIn = 0;
+    let totalOut = 0;
+    let resolvedAccountName = bankLabel;
+    for (const l of rawLines as any[]) {
+      totalIn += Number(l.debit || 0);
+      totalOut += Number(l.credit || 0);
+      if (resolvedAccountName === bankLabel && l.account_id) {
+        resolvedAccountName = many2oneName(l.account_id) || bankLabel;
+      }
+    }
+    const endingBalance = Math.round((totalIn - totalOut) * 100) / 100;
+    const filteredLines = isOutflowsOnly
+      ? (rawLines as any[]).filter((l) => Number(l.credit || 0) > 0)
+      : (rawLines as any[]);
+
+    subtitleLead = isOutflowsOnly
+      ? `Pengeluaran resmi dari ${resolvedAccountName} (Odoo 20) · Total Masuk ${formatIdr(totalIn)} | Total Keluar ${formatIdr(totalOut)} | Saldo Akhir ${formatIdr(endingBalance)}`
+      : `Mutasi resmi ${resolvedAccountName} (Odoo 20) · Total Masuk ${formatIdr(totalIn)} | Total Keluar ${formatIdr(totalOut)} | Saldo Akhir ${formatIdr(endingBalance)}`;
+
+    ledgerItems = filteredLines.map((l: any) => {
+      const d = Number(l.debit || 0);
+      const c = Number(l.credit || 0);
+      const isInflow = d > 0 && c === 0;
+      const moveId = Array.isArray(l.move_id) ? Number(l.move_id[0]) : 0;
+      const moveCode = String(l.move_name || many2oneName(l.move_id) || `BNK#${l.id}`);
+      const partner = many2oneName(l.partner_id) || many2oneName(l.journal_id) || "Bank";
+      const amtAbs = isOutflowsOnly ? c : (isInflow ? d : c);
+      const memo = cleanBankMemo(String(l.name || ""), moveCode, amtAbs);
+      return {
+        id: Number(l.id),
+        code: moveCode,
+        date: String(l.date || ""),
+        title: isOutflowsOnly ? memo : `${isInflow ? "[MASUK]" : "[KELUAR]"} ${memo}`,
+        category: classifyBankCategory(memo, partner, isInflow, amtAbs),
+        party: partner,
+        state: String(l.parent_state || "posted"),
+        amount: isOutflowsOnly
+          ? Math.round(c * 100) / 100
+          : Math.round((d - c) * 100) / 100,
+        attachments: attMap.get(moveId) || [],
+      };
+    });
+
+    overrideGrandTotal = isOutflowsOnly
+      ? Math.round(totalOut * 100) / 100
+      : endingBalance;
+    customSummarySuffix = ` (${resolvedAccountName}: Total Dana Masuk ${formatIdr(totalIn)} | Total Pengeluaran Keluar ${formatIdr(totalOut)} | Saldo Akhir ${formatIdr(endingBalance)})`;
   } else if (opts.reportType === "general_ledger") {
     docRefPrefix = "GL";
     partyPluralUnit = "Pihak / Akun";

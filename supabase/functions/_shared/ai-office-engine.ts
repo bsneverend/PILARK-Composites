@@ -407,6 +407,7 @@ export async function runAgentTask(opts: RunAgentOptions): Promise<RunAgentResul
     ["finance", "coo"].includes(agent.agent_key);
   const canUseUniversalVisualReport =
     isPrivate &&
+    agent.agent_key !== "finance" &&
     (Boolean(opts.executiveWaPhone) ||
       opts.triggerSource === "finance_private_wa" ||
       Boolean(opts.researchTeamMember?.phone));
@@ -426,9 +427,12 @@ export async function runAgentTask(opts: RunAgentOptions): Promise<RunAgentResul
       : []),
     ...(canUseUniversalVisualReport ? ["pilark_send_executive_report_wa"] : []),
   ];
+  const baseFiltered = agent.agent_key === "finance"
+    ? baseAllowed.filter((n) => n !== "pilark_send_executive_report_wa")
+    : baseAllowed;
   const allowedToolNames = isExecPrivateChannel
-    ? Array.from(new Set([...baseAllowed.filter((n) => n !== "finance_send_private_wa"), ...extraPrivateTools]))
-    : Array.from(new Set([...baseAllowed, ...extraPrivateTools]));
+    ? Array.from(new Set([...baseFiltered.filter((n) => n !== "finance_send_private_wa"), ...extraPrivateTools]))
+    : Array.from(new Set([...baseFiltered, ...extraPrivateTools]));
   const activeDeclarations = allowedToolNames
     .filter((name) => Boolean(PILARK_TOOLS[name]) && policyMap.get(name)?.execution_policy !== "disabled")
     .map((name) => {
