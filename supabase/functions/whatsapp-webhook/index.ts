@@ -1,6 +1,8 @@
 import { createClient } from "https://esm.sh/@supabase/supabase-js@2";
 import {
+  classifyWhatsAppMediaForReimbursement,
   detectExplicitAgentMention,
+  downloadMetaWhatsAppMedia,
   findExecutiveByPhone,
   isFinanceManagerPhone,
   isLikelyReimbursementMessage,
@@ -160,21 +162,12 @@ Deno.serve(async (req: Request) => {
 
           // --- PRIORITY 1: Real PILARK Management (Secret Backend Roster & Finance Manager) ---
           // Rule:
-          //   • Receipt photo/PDF OR reimbursement chat/quoted-reimburse -> Expense Center (visible in WA Reimburse History)
-          //   • All other chats with any of the 8 AI Employees -> 100% PRIVATE (invisible in WhatsApp Center & Expense Center!)
+          //   • Real receipt photo/PDF (verified by caption OR Gemini Vision) OR reimbursement chat/quoted-reimburse
+          //       -> Expense Center (visible in WA Reimburse History)
+          //   • Non-receipt screenshots/photos/PDFs (e.g. Gantt schedule, dashboard, product photo, drawing) & all other chats
+          //       -> 100% PRIVATE with the active/matching AI Employee (with full Gemini Vision!) — invisible in WhatsApp Center & Expense Center!
           if (execMember || isFinanceMgr) {
-            let isQuotedReimb = false;
-            if (message.context?.id) {
-              const { data: qReimb } = await db
-                .from("employee_reimbursement_wa_logs")
-                .select("id")
-                .eq("wa_message_id", message.context.id)
-                .eq("wa_phone", normalizedSender)
-                .maybeSingle();
-              if (qReimb?.id) isQuotedReimb = true;
-            }
-
-            if (isReceiptAttachment || isQuotedReimb || isLikelyReimbursementMessage(text)) {
+            const dispatchManagementExpense = async () => {
               const { data: regEmpRow } = await db
                 .from("employee_whatsapp_directory")
                 .select("id, employee_name, role_type, odoo_employee_id, odoo_partner_id")
@@ -192,52 +185,109 @@ Deno.serve(async (req: Request) => {
                 odoo_employee_id: regEmpRow?.odoo_employee_id ?? execMember?.odoo_employee_id ?? null,
                 odoo_partner_id: regEmpRow?.odoo_partner_id ?? execMember?.odoo_partner_id ?? null,
               });
-              continue;
-            }
+            };
 
-            // Determine whether Finance Manager is chatting with Clara (dedicated finance_private_wa) or another AI Employee
-            let useDedicatedFinanceChannel = false;
-            if (isFinanceMgr) {
-              const explicitAgent = detectExplicitAgentMention(text);
-              if (explicitAgent && explicitAgent !== "finance") {
-                useDedicatedFinanceChannel = false;
-              } else if (explicitAgent === "finance") {
-                useDedicatedFinanceChannel = true;
-              } else {
-                const [{ data: sessRow }, { data: pendingOdoo }] = await Promise.all([
-                  db
-                    .from("executive_whatsapp_sessions")
-                    .select("active_agent_key")
-                    .eq("wa_id", normalizedSender)
-                    .maybeSingle(),
-                  db
-                    .from("finance_odoo_private_confirmations")
-                    .select("id")
-                    .eq("status", "pending")
-                    .gt("expires_at", new Date().toISOString())
-                    .limit(1),
-                ]);
-                const hasPendingOdoo = Array.isArray(pendingOdoo) && pendingOdoo.length > 0;
-                const activeKey = String(sessRow?.active_agent_key || "finance");
-                useDedicatedFinanceChannel = hasPendingOdoo || activeKey === "finance";
+            const dispatchManagementPrivate = async (mediaMeta?: {
+              mediaId?: string | null;
+              mimeType?: string | null;
+              filename?: string | null;
+              mediaSummary?: string | null;
+              mediaBase64?: string | null;
+            } | null) => {
+              const effectiveText =
+                (text && text.trim()) ||
+                (mediaMeta?.mediaSummary ? `[Lampiran: ${mediaMeta.mediaSummary}]` : mediaMeta?.mediaId ? "[Lampiran gambar/dokumen]" : "");
+              if (!effectiveText && !mediaMeta?.mediaId) return;
+
+              // Determine whether Finance Manager is chatting with Clara (dedicated finance_private_wa) or another AI Employee
+              let useDedicatedFinanceChannel = false;
+              if (isFinanceMgr) {
+                const explicitAgent = detectExplicitAgentMention(text);
+                if (explicitAgent && explicitAgent !== "finance") {
+                  useDedicatedFinanceChannel = false;
+                } else if (explicitAgent === "finance") {
+                  useDedicatedFinanceChannel = true;
+                } else {
+                  const [{ data: sessRow }, { data: pendingOdoo }] = await Promise.all([
+                    db
+                      .from("executive_whatsapp_sessions")
+                      .select("active_agent_key")
+                      .eq("wa_id", normalizedSender)
+                      .maybeSingle(),
+                    db
+                      .from("finance_odoo_private_confirmations")
+                      .select("id")
+                      .eq("status", "pending")
+                      .gt("expires_at", new Date().toISOString())
+                      .limit(1),
+                  ]);
+                  const hasPendingOdoo = Array.isArray(pendingOdoo) && pendingOdoo.length > 0;
+                  const activeKey = String(sessRow?.active_agent_key || "finance");
+                  useDedicatedFinanceChannel = hasPendingOdoo || activeKey === "finance";
+                }
               }
-            }
 
-            if (useDedicatedFinanceChannel) {
-              await db
-                .from("executive_whatsapp_sessions")
-                .upsert({ wa_id: normalizedSender, active_agent_key: "finance", updated_at: new Date().toISOString() });
+              const hookSecret = Deno.env.get("AI_OFFICE_WEBHOOK_SECRET") || "";
 
-              const { data: privRow, error: privErr } = await db
-                .from("finance_whatsapp_private_messages")
+              if (useDedicatedFinanceChannel) {
+                await db
+                  .from("executive_whatsapp_sessions")
+                  .upsert({ wa_id: normalizedSender, active_agent_key: "finance", updated_at: new Date().toISOString() });
+
+                const { data: privRow, error: privErr } = await db
+                  .from("finance_whatsapp_private_messages")
+                  .upsert(
+                    {
+                      wa_id: normalizedSender,
+                      wa_message_id: message.id ?? null,
+                      direction: "inbound",
+                      message_kind: "reply",
+                      message_type: msgType,
+                      message_text: effectiveText,
+                      delivery_status: "received",
+                      raw_payload: enrichedRaw,
+                    },
+                    { onConflict: "wa_message_id", ignoreDuplicates: true },
+                  )
+                  .select("id")
+                  .maybeSingle();
+                if (privErr) throw privErr;
+
+                if (privRow?.id) {
+                  await fetch(`${supabaseUrl}/functions/v1/ai-office-webhook`, {
+                    method: "POST",
+                    headers: {
+                      "Content-Type": "application/json",
+                      ...(hookSecret ? { "x-ai-office-webhook-secret": hookSecret } : {}),
+                    },
+                    body: JSON.stringify({
+                      channel: "finance_private_wa",
+                      record: {
+                        id: privRow.id,
+                        message_text: effectiveText,
+                        media_id: mediaMeta?.mediaId ?? null,
+                        mime_type: mediaMeta?.mimeType ?? null,
+                        filename: mediaMeta?.filename ?? null,
+                        media_summary: mediaMeta?.mediaSummary ?? null,
+                        media_base64: mediaMeta?.mediaBase64 ?? null,
+                      },
+                    }),
+                  }).catch((e) => console.error("CLARA private WhatsApp trigger error:", e));
+                }
+                return;
+              }
+
+              // Strictly Private Executive Multi-Agent WhatsApp Channel (invisible in WhatsApp Center & Expense Center!)
+              const { data: execRow, error: execErr } = await db
+                .from("executive_whatsapp_private_messages")
                 .upsert(
                   {
                     wa_id: normalizedSender,
                     wa_message_id: message.id ?? null,
                     direction: "inbound",
-                    message_kind: "reply",
+                    agent_key: null,
                     message_type: msgType,
-                    message_text: text,
+                    message_text: effectiveText,
                     delivery_status: "received",
                     raw_payload: enrichedRaw,
                   },
@@ -245,68 +295,120 @@ Deno.serve(async (req: Request) => {
                 )
                 .select("id")
                 .maybeSingle();
-              if (privErr) throw privErr;
+              if (execErr) throw execErr;
 
-              if (privRow?.id && text) {
-                const hookSecret = Deno.env.get("AI_OFFICE_WEBHOOK_SECRET") || "";
-                const notifyClara = fetch(`${supabaseUrl}/functions/v1/ai-office-webhook`, {
+              if (execRow?.id) {
+                await fetch(`${supabaseUrl}/functions/v1/ai-office-webhook`, {
                   method: "POST",
                   headers: {
                     "Content-Type": "application/json",
                     ...(hookSecret ? { "x-ai-office-webhook-secret": hookSecret } : {}),
                   },
                   body: JSON.stringify({
-                    channel: "finance_private_wa",
+                    channel: "executive_private_wa",
                     record: {
-                      id: privRow.id,
-                      message_text: text,
+                      id: execRow.id,
+                      wa_id: normalizedSender,
+                      message_text: effectiveText,
+                      media_id: mediaMeta?.mediaId ?? null,
+                      mime_type: mediaMeta?.mimeType ?? null,
+                      filename: mediaMeta?.filename ?? null,
+                      media_summary: mediaMeta?.mediaSummary ?? null,
+                      media_base64: mediaMeta?.mediaBase64 ?? null,
                     },
                   }),
-                }).catch((e) => console.error("CLARA private WhatsApp trigger error:", e));
-                (globalThis as any).EdgeRuntime?.waitUntil?.(notifyClara);
+                }).catch((e) => console.error("Executive private multi-agent WhatsApp trigger error:", e));
               }
+            };
+
+            let isQuotedReimb = false;
+            if (message.context?.id) {
+              const { data: qReimb } = await db
+                .from("employee_reimbursement_wa_logs")
+                .select("id")
+                .eq("wa_message_id", message.context.id)
+                .eq("wa_phone", normalizedSender)
+                .maybeSingle();
+              if (qReimb?.id) isQuotedReimb = true;
+            }
+
+            if (isQuotedReimb || isLikelyReimbursementMessage(text)) {
+              await dispatchManagementExpense();
               continue;
             }
 
-            // Strictly Private Executive Multi-Agent WhatsApp Channel (invisible in WhatsApp Center & Expense Center!)
-            const { data: execRow, error: execErr } = await db
-              .from("executive_whatsapp_private_messages")
-              .upsert(
-                {
-                  wa_id: normalizedSender,
-                  wa_message_id: message.id ?? null,
-                  direction: "inbound",
-                  agent_key: null,
-                  message_type: msgType,
-                  message_text: text,
-                  delivery_status: "received",
-                  raw_payload: enrichedRaw,
-                },
-                { onConflict: "wa_message_id", ignoreDuplicates: true },
-              )
-              .select("id")
-              .maybeSingle();
-            if (execErr) throw execErr;
+            if (isReceiptAttachment && mediaObj?.id) {
+              const explicitAgent = detectExplicitAgentMention(text);
+              if (explicitAgent && explicitAgent !== "finance") {
+                // Management explicitly addressed a non-finance agent with an image/PDF (e.g. "Kai, lihat ini")
+                const bgTask = dispatchManagementPrivate({
+                  mediaId: String(mediaObj.id),
+                  mimeType: mediaObj?.mime_type ?? null,
+                  filename: message.document?.filename ?? null,
+                }).catch((e) => console.error("Private media dispatch error:", e));
+                (globalThis as any).EdgeRuntime?.waitUntil?.(bgTask);
+                continue;
+              }
 
-            if (execRow?.id && text) {
-              const hookSecret = Deno.env.get("AI_OFFICE_WEBHOOK_SECRET") || "";
-              const notifyExecAi = fetch(`${supabaseUrl}/functions/v1/ai-office-webhook`, {
-                method: "POST",
-                headers: {
-                  "Content-Type": "application/json",
-                  ...(hookSecret ? { "x-ai-office-webhook-secret": hookSecret } : {}),
-                },
-                body: JSON.stringify({
-                  channel: "executive_private_wa",
-                  record: {
-                    id: execRow.id,
-                    wa_id: normalizedSender,
-                    message_text: text,
-                  },
-                }),
-              }).catch((e) => console.error("Executive private multi-agent WhatsApp trigger error:", e));
-              (globalThis as any).EdgeRuntime?.waitUntil?.(notifyExecAi);
+              // Smart Gemini Vision triage in background so Meta webhook returns 200 OK immediately:
+              // Real financial receipt/bill -> Expense Center; non-receipt screenshot/work image -> Private AI Agent with Vision!
+              const triageTask = (async () => {
+                try {
+                  // Deduplicate in case Meta retries the same wamid
+                  if (message.id) {
+                    const [{ data: seenExec }, { data: seenFin }, { data: seenReimb }] = await Promise.all([
+                      db.from("executive_whatsapp_private_messages").select("id").eq("wa_message_id", message.id).maybeSingle(),
+                      db.from("finance_whatsapp_private_messages").select("id").eq("wa_message_id", message.id).maybeSingle(),
+                      db.from("employee_reimbursement_wa_logs").select("id").eq("wa_message_id", message.id).maybeSingle(),
+                    ]);
+                    if (seenExec?.id || seenFin?.id || seenReimb?.id) return;
+                  }
+
+                  const { data: sessRow } = await db
+                    .from("executive_whatsapp_sessions")
+                    .select("active_agent_key")
+                    .eq("wa_id", normalizedSender)
+                    .maybeSingle();
+                  const activeAgent = String(sessRow?.active_agent_key || execMember?.default_agent || "finance");
+
+                  const dl = await downloadMetaWhatsAppMedia(String(mediaObj.id));
+                  const cls = await classifyWhatsAppMediaForReimbursement({
+                    base64: dl.base64,
+                    mimeType: dl.mimeType,
+                    caption: text,
+                    activeAgentKey: activeAgent,
+                    filename: message.document?.filename ?? null,
+                  });
+
+                  if (cls.is_receipt) {
+                    await dispatchManagementExpense();
+                  } else {
+                    await dispatchManagementPrivate({
+                      mediaId: String(mediaObj.id),
+                      mimeType: dl.mimeType,
+                      filename: message.document?.filename ?? null,
+                      mediaSummary: cls.summary,
+                      mediaBase64: dl.base64.length <= 5_000_000 ? dl.base64 : null,
+                    });
+                  }
+                } catch (err) {
+                  console.error("Management media Vision triage error (falling back to private AI):", err);
+                  await dispatchManagementPrivate({
+                    mediaId: String(mediaObj.id),
+                    mimeType: mediaObj?.mime_type ?? null,
+                    filename: message.document?.filename ?? null,
+                  });
+                }
+              })();
+              (globalThis as any).EdgeRuntime?.waitUntil?.(triageTask);
+              continue;
             }
+
+            // Text-only non-reimbursement management chat -> Private Channel
+            const bgTextTask = dispatchManagementPrivate(null).catch((e) =>
+              console.error("Private management text dispatch error:", e)
+            );
+            (globalThis as any).EdgeRuntime?.waitUntil?.(bgTextTask);
             continue;
           }
 

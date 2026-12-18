@@ -1,4 +1,5 @@
 // Shared helpers for PILARK WhatsApp Cloud API Edge Functions
+import { encodeBase64 } from "https://deno.land/std@0.224.0/encoding/base64.ts";
 
 export const WA_CORS_HEADERS: Record<string, string> = {
   "Access-Control-Allow-Origin": "*",
@@ -347,6 +348,126 @@ export function isLikelyReimbursementMessage(text: unknown): boolean {
   return /\b(reimburse\w*|reimburs\w*|reimbur\w*|rembes\w*|struk\b|bon\b|kwitansi|kuitansi|nota\b|klaim\s*(biaya|reimburse|struk)|receipt|hapus\s+(struk|expense|reimburse)|revisi\s+(struk|nominal|reimburse)|ganti\s+nominal|pisah\s+dp|bayar\s+dp)\b/i.test(
     s,
   );
+}
+
+const MEDIA_CLASSIFIER_MODELS = [
+  "gemini-3.1-flash-lite",
+  "gemini-3.5-flash-lite",
+  "gemini-3.5-flash",
+  "gemini-3.6-flash",
+  "gemini-3.8-flash",
+  "gemini-2.5-flash-lite",
+  "gemini-3-flash-preview",
+];
+
+export async function downloadMetaWhatsAppMedia(
+  mediaId: string,
+): Promise<{ bytes: Uint8Array; base64: string; mimeType: string }> {
+  const { apiToken, graphVersion } = getWhatsAppConfig();
+  if (!apiToken) throw new Error("WHATSAPP_ACCESS_TOKEN missing");
+
+  const metaRes = await fetch(`https://graph.facebook.com/${graphVersion}/${encodeURIComponent(mediaId)}`, {
+    headers: { Authorization: `Bearer ${apiToken}` },
+  });
+  const metaJson = await metaRes.json().catch(() => ({}));
+  if (!metaRes.ok || !metaJson?.url) {
+    throw new Error(metaJson?.error?.message || `Could not fetch Meta media URL (${metaRes.status})`);
+  }
+
+  const binRes = await fetch(metaJson.url, {
+    headers: { Authorization: `Bearer ${apiToken}` },
+  });
+  if (!binRes.ok) {
+    throw new Error(`Could not download Meta media binary (${binRes.status})`);
+  }
+  const ab = await binRes.arrayBuffer();
+  const bytes = new Uint8Array(ab);
+  const mimeType = String(metaJson.mime_type || binRes.headers.get("content-type") || "image/jpeg")
+    .split(";")[0]
+    .trim();
+  const base64 = encodeBase64(bytes);
+  return { bytes, base64, mimeType };
+}
+
+export async function classifyWhatsAppMediaForReimbursement(opts: {
+  base64: string;
+  mimeType: string;
+  caption?: string | null;
+  activeAgentKey?: string | null;
+  filename?: string | null;
+}): Promise<{ is_receipt: boolean; document_type: string; summary: string }> {
+  const apiKey = (Deno.env.get("GEMINI_API_KEY") ?? "").trim();
+  const caption = String(opts.caption || "").trim();
+  const activeAgent = String(opts.activeAgentKey || "").trim();
+  if (!apiKey) {
+    return {
+      is_receipt: false,
+      document_type: "unknown",
+      summary: caption || "Lampiran gambar/dokumen",
+    };
+  }
+
+  const prompt =
+    `You are an intelligent triage classifier for PILARK Composites management WhatsApp messages.\n` +
+    `Determine whether this attached image/PDF is a PERSONAL/EMPLOYEE REIMBURSEMENT RECEIPT/BILL/PAYMENT PROOF, OR a general work/discussion image (e.g., screenshot of a project Gantt chart/WBS/schedule, dashboard, ERP/CMS screen, engineering/CAD drawing, product photo, factory photo, website UI, WhatsApp/chat screenshot, letter, slide, table, or non-receipt document).\n` +
+    `Context:\n` +
+    `- Currently active AI department in this WhatsApp chat: "${activeAgent || "unknown"}" (note: "content_rd"=Kai R&D/Gantt, "coo"=Aria, "sales"=Rama, "ops"=Dara, "admin_ga"=Sinta, "cs"=Nadia, "social_brand"=Maya, "finance"=Clara).\n` +
+    (opts.filename ? `- Filename: "${opts.filename}"\n` : "") +
+    (caption ? `- Sender WhatsApp caption: "${caption}"\n` : `- Sender WhatsApp caption: (empty)\n`) +
+    `STRICT RULES:\n` +
+    `1. Set "is_receipt": true ONLY if the image/PDF clearly depicts a real financial transaction receipt, store/restaurant bill, nota/bon/kwitansi, toll/parking/fuel/hotel/transport ticket, bank/QRIS/e-wallet payment proof, or purchase invoice with paid/payable amounts intended to be submitted as an expense claim.\n` +
+    `2. Set "is_receipt": false for ANY app/web/CMS screenshot (Gantt chart, schedule, WBS, dashboard, table, report, chat, calendar), engineering diagram, product/site photo, marketing graphic, or if the caption is clearly asking a non-reimbursement question (e.g. "Ini apa? Kok dari Desember?").\n` +
+    `3. If unsure, ALWAYS set "is_receipt": false.\n` +
+    `Return ONLY valid JSON:\n` +
+    `{\n` +
+    `  "is_receipt": true | false,\n` +
+    `  "document_type": "short label e.g. receipt | transfer_proof | gantt_screenshot | dashboard_screenshot | chat_screenshot | product_photo | drawing | document",\n` +
+    `  "summary": "1 concise Indonesian sentence describing what is visible in the image/PDF (max 180 chars)"\n` +
+    `}`;
+
+  for (const model of MEDIA_CLASSIFIER_MODELS) {
+    try {
+      const res = await fetch(
+        `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            contents: [
+              {
+                parts: [
+                  { text: prompt },
+                  { inline_data: { mime_type: opts.mimeType, data: opts.base64 } },
+                ],
+              },
+            ],
+            generationConfig: { temperature: 0, responseMimeType: "application/json" },
+          }),
+          signal: AbortSignal.timeout(15000),
+        },
+      );
+      if (!res.ok) continue;
+      const json = await res.json();
+      const raw = json?.candidates?.[0]?.content?.parts?.[0]?.text || "";
+      if (!raw) continue;
+      const parsed = JSON.parse(raw.replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/i, "").trim());
+      if (parsed && typeof parsed === "object") {
+        return {
+          is_receipt: Boolean((parsed as Record<string, unknown>).is_receipt === true),
+          document_type: String((parsed as Record<string, unknown>).document_type || "unknown"),
+          summary: String((parsed as Record<string, unknown>).summary || caption || "Lampiran gambar/dokumen").slice(0, 220),
+        };
+      }
+    } catch {
+      // Try next model
+    }
+  }
+
+  return {
+    is_receipt: false,
+    document_type: "unknown",
+    summary: caption || "Lampiran gambar/dokumen",
+  };
 }
 
 export async function sendPrivateExecutiveWhatsApp(

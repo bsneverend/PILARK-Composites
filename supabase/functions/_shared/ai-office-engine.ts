@@ -44,6 +44,11 @@ export interface RunAgentOptions {
   privateMode?: boolean;
   executiveWaPhone?: string;
   executiveName?: string;
+  mediaAttachment?: {
+    base64: string;
+    mimeType: string;
+    filename?: string | null;
+  } | null;
 }
 
 export interface RunAgentResult {
@@ -423,7 +428,16 @@ OPERATIONAL & HUMAN-FIRST COMMUNICATION STANDARD (PILARK COMPOSITES):
   const userMessage = opts.inputContext && Object.keys(opts.inputContext).length
     ? `${opts.instruction}\n\n[Live Trigger Context JSON]:\n${JSON.stringify(opts.inputContext).slice(0, 4000)}`
     : opts.instruction;
-  contents.push({ role: "user", parts: [{ text: userMessage }] });
+  const userParts: Array<Record<string, unknown>> = [{ text: userMessage }];
+  if (opts.mediaAttachment?.base64 && opts.mediaAttachment?.mimeType) {
+    userParts.push({
+      inline_data: {
+        mime_type: opts.mediaAttachment.mimeType,
+        data: opts.mediaAttachment.base64,
+      },
+    });
+  }
+  contents.push({ role: "user", parts: userParts });
 
   const toolTrace: RunAgentResult["toolTrace"] = [];
   const approvalsCreated: RunAgentResult["approvalsCreated"] = [];

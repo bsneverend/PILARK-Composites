@@ -21,6 +21,7 @@ import { PROACTIVE_JOB_PROMPTS } from "../_shared/ai-office-jobs.ts";
 import {
   ALL_AI_AGENT_KEYS,
   detectExplicitAgentMention,
+  downloadMetaWhatsAppMedia,
   findExecutiveByPhone,
   getFinanceManagerConfig,
   isFinanceManagerPhone,
@@ -51,6 +52,7 @@ async function routeExecutiveAgentWithGemini(opts: {
   currentAgent: string;
   allowedAgents: string[];
   recentDialogue: Array<{ who: string; text: string }>;
+  mediaSummary?: string | null;
 }): Promise<string> {
   const apiKey = (Deno.env.get("GEMINI_API_KEY") ?? "").trim();
   if (!apiKey || opts.allowedAgents.length <= 1) return opts.currentAgent;
@@ -68,10 +70,11 @@ async function routeExecutiveAgentWithGemini(opts: {
     `Daftar karyawan AI yang tersedia:\n${rosterDesc}\n\n` +
     `Agent yang sedang aktif saat ini: "${opts.currentAgent}" (${AGENT_LABELS[opts.currentAgent]?.name || opts.currentAgent}).\n` +
     `Riwayat chat terakhir:\n${JSON.stringify(opts.recentDialogue.slice(-6))}\n\n` +
-    `Pesan terbaru manajemen: "${opts.message}"\n\n` +
-    `ATURAN ROUTING:\n` +
-    `1. Jika pesan adalah lanjutan alami dari obrolan sebelumnya (mis. "detailnya?", "lanjut", "oke", "berapa totalnya?", "siapa PIC-nya?", "coba buatkan"), PERTAHANKAN agent aktif "${opts.currentAgent}".\n` +
-    `2. Jika pesan jelas membahas topik/divisi lain (mis. tiba-tiba tanya stok -> "ops", tanya prospek/quotation -> "sales", tanya kas/Odoo/AR/AP -> "finance", tanya konten IG/LinkedIn -> "social_brand", tanya R&D/website -> "content_rd", tanya surat resmi -> "admin_ga", tanya chat customer -> "cs", tanya rangkuman seluruh kantor -> "coo"), pindahkan ke agent spesialis tersebut.\n` +
+    `Pesan terbaru manajemen: "${opts.message}"\n` +
+    (opts.mediaSummary ? `Ringkasan gambar/dokumen yang dilampirkan: "${opts.mediaSummary}"\n` : "") +
+    `\nATURAN ROUTING:\n` +
+    `1. Jika pesan adalah lanjutan alami dari obrolan sebelumnya (mis. "detailnya?", "lanjut", "oke", "berapa totalnya?", "siapa PIC-nya?", "ini apa?", "coba buatkan", atau screenshot terkait topik yang sedang dibahas), PERTAHANKAN agent aktif "${opts.currentAgent}".\n` +
+    `2. Jika pesan atau isi gambarnya jelas membahas topik/divisi lain (mis. tiba-tiba tanya stok -> "ops", tanya prospek/quotation -> "sales", tanya kas/Odoo/AR/AP -> "finance", tanya konten IG/LinkedIn -> "social_brand", tanya R&D/jadwal/Gantt/website -> "content_rd", tanya surat resmi -> "admin_ga", tanya chat customer -> "cs", tanya rangkuman seluruh kantor -> "coo"), pindahkan ke agent spesialis tersebut.\n` +
     `3. Balas HANYA JSON valid: {"agent_key":"..."} dengan nilai salah satu dari ${JSON.stringify(opts.allowedAgents)}.`;
 
   for (const model of ROUTER_MODELS) {
@@ -216,8 +219,37 @@ Deno.serve(async (req: Request) => {
     const table = String(body?.table || "");
     const record = (body?.record || {}) as Record<string, unknown>;
 
-    if (channel === "finance_private_wa" && record.message_text) {
-      const [{ data: recentPriv }, { data: pendingConfs }] = await Promise.all([
+    const resolveRecordMedia = async (): Promise<{
+      base64: string;
+      mimeType: string;
+      filename?: string | null;
+    } | null> => {
+      if (record.media_base64 && record.mime_type) {
+        return {
+          base64: String(record.media_base64),
+          mimeType: String(record.mime_type),
+          filename: record.filename ? String(record.filename) : null,
+        };
+      }
+      if (record.media_id) {
+        try {
+          const dl = await downloadMetaWhatsAppMedia(String(record.media_id));
+          if (dl.base64.length <= 6_500_000) {
+            return {
+              base64: dl.base64,
+              mimeType: dl.mimeType,
+              filename: record.filename ? String(record.filename) : null,
+            };
+          }
+        } catch (err) {
+          console.warn("Could not download WA media attachment for private AI agent:", err);
+        }
+      }
+      return null;
+    };
+
+    if (channel === "finance_private_wa" && (record.message_text || record.media_id)) {
+      const [{ data: recentPriv }, { data: pendingConfs }, mediaAttachment] = await Promise.all([
         adminDb
           .from("finance_whatsapp_private_messages")
           .select("direction, message_text, created_at")
@@ -231,6 +263,7 @@ Deno.serve(async (req: Request) => {
           .gt("expires_at", new Date().toISOString())
           .order("created_at", { ascending: false })
           .limit(5),
+        resolveRecordMedia(),
       ]);
 
       const history = (recentPriv || [])
@@ -247,6 +280,9 @@ Deno.serve(async (req: Request) => {
       const pendingNote = pendingConfs && pendingConfs.length > 0
         ? `\nPermintaan aksi sensitif Odoo yang sedang menunggu konfirmasi ${managerName}: ${JSON.stringify(pendingConfs)}. Jika ${managerName} baru saja membalas menyetujui (mis. "oke", "ya", "setuju", "lanjut", "jalanin"), langsung eksekusi pakai confirmation_code yang sesuai tanpa meminta ${managerName} mengetik ulang kodenya. Jika membatalkan, pakai cancel_confirmation_code.`
         : "";
+      const mediaNote = mediaAttachment
+        ? `\n${managerName} melampirkan gambar/dokumen secara langsung pada pesan ini${mediaAttachment.filename ? ` (${mediaAttachment.filename})` : ""}. Amati seluruh teks, angka, tabel, tanggal, dan detail visual pada lampiran secara cermat sebelum menjawab.`
+        : "";
 
       const res = await runAgentTask({
         agentKey: "finance",
@@ -254,9 +290,10 @@ Deno.serve(async (req: Request) => {
         priority: "urgent",
         privateMode: true,
         threadHistory: history,
+        mediaAttachment,
         taskTitle: "Private Finance Manager WhatsApp Reply",
         instruction:
-          `${managerName} (Finance Manager PILARK Composites) baru saja mengirim chat WhatsApp pribadi kepada Anda (Clara): "${String(record.message_text)}".\n` +
+          `${managerName} (Finance Manager PILARK Composites) baru saja mengirim chat WhatsApp pribadi kepada Anda (Clara): "${String(record.message_text || "[Lampiran gambar/dokumen]")}".${mediaNote}\n` +
           `GAYA BICARA (WAJIB): Ngobrol dan balas persis seperti staf senior Finance manusia asli yang hangat, sopan, luwes, cekatan, dan akrab secara profesional dengan atasan/rekan kerjanya (panggil "${managerName}" atau "Ibu" secara natural). DILARANG keras terdengar seperti bot, sistem otomatis, atau template kaku; jangan pakai Markdown (**, *, _, #, backtick).\n` +
           (isFirstChat
             ? `Karena ini chat pertama dengan ${managerName}, buka dengan perkenalan singkat yang ramah dan natural (sampaikan nama Clara, peran sebagai Finance Controller di Divisi Finance & Accounting PILARK Composites yang siap bantu pantau Odoo, kas/bank, AR/AP, expense, serta bantu update/draft di Odoo kapan saja).\n`
@@ -269,9 +306,10 @@ Deno.serve(async (req: Request) => {
       });
     }
 
-    if (channel === "executive_private_wa" && record.message_text && record.wa_id) {
+    if (channel === "executive_private_wa" && (record.message_text || record.media_id) && record.wa_id) {
       const waId = normalizeWaPhone(record.wa_id);
-      const msgText = String(record.message_text || "").trim();
+      const msgText = String(record.message_text || "[Lampiran gambar/dokumen]").trim();
+      const mediaSummary = record.media_summary ? String(record.media_summary).trim() : null;
       const execMember =
         findExecutiveByPhone(waId) ||
         (isFinanceManagerPhone(waId)
@@ -295,7 +333,7 @@ Deno.serve(async (req: Request) => {
         });
       }
 
-      const [{ data: sessRow }, { data: recentExec }] = await Promise.all([
+      const [{ data: sessRow }, { data: recentExec }, mediaAttachment] = await Promise.all([
         adminDb
           .from("executive_whatsapp_sessions")
           .select("active_agent_key")
@@ -307,6 +345,7 @@ Deno.serve(async (req: Request) => {
           .eq("wa_id", waId)
           .order("created_at", { ascending: false })
           .limit(12),
+        resolveRecordMedia(),
       ]);
 
       const previousAgent =
@@ -327,6 +366,7 @@ Deno.serve(async (req: Request) => {
           message: msgText,
           currentAgent: previousAgent,
           allowedAgents: execMember.allowed_agents,
+          mediaSummary,
           recentDialogue: priorRows.slice(-6).map((m: Record<string, unknown>) => ({
             who:
               m.direction === "inbound"
@@ -383,6 +423,9 @@ Deno.serve(async (req: Request) => {
 
       const rosterTip =
         `Catatan tim internal: ${execMember.short_name} bisa kapan saja menyebut nama rekan divisi lain (Aria/COO, Clara/Finance, Rama/Sales, Nadia/CS, Dara/Ops & Inventory, Sinta/Admin & HR/GA, Kai/Content & R&D, Maya/Social Media) jika ingin berdiskusi langsung dengan divisi tersebut.`;
+      const mediaNote = mediaAttachment
+        ? `\nLAMPIRAN VISUAL: ${execMember.short_name} melampirkan gambar/screenshot/dokumen secara langsung pada pesan ini${mediaAttachment.filename ? ` (${mediaAttachment.filename})` : ""}. Amati seluruh isi teks, kolom, tanggal, angka, kode WBS, atau detail visual di gambar secara cermat dan bandingkan dengan data live sistem Anda sebelum menjawab!`
+        : "";
 
       const res = await runAgentTask({
         agentKey: targetAgent,
@@ -392,10 +435,11 @@ Deno.serve(async (req: Request) => {
         executiveWaPhone: waId,
         executiveName: execMember.short_name,
         threadHistory: history,
+        mediaAttachment,
         taskTitle: `Private Management WhatsApp (${agentInfo.name})`,
         instruction:
           `${execMember.name} (${execMember.role} PILARK Composites) baru saja menghubungi Anda (${agentInfo.name} — ${agentInfo.role}) lewat WhatsApp pribadi:\n` +
-          `"${msgText}"\n\n` +
+          `"${msgText}"${mediaNote}\n\n` +
           `GAYA BICARA (WAJIB): Ngobrol dan balas persis seperti kepala divisi / staf senior manusia asli yang hangat, sopan, luwes, cekatan, dan akrab secara profesional dengan manajemen (panggil "${execMember.short_name}" secara natural). DILARANG terdengar seperti robot, sistem otomatis, atau template kaku; jangan pakai Markdown (**, *, _, #, backtick).\n` +
           (switchedAgent
             ? `Karena ini awal obrolan atau baru berpindah ke Anda, buka dengan menyapa natural sambil menyebut nama Anda secara ringan (mis. "Halo ${execMember.short_name}, ini ${agentInfo.name}..." atau "Siap ${execMember.short_name}, ini ${agentInfo.name}...") supaya ${execMember.short_name} langsung tahu sedang berbicara dengan ${agentInfo.name}.\n`
@@ -409,11 +453,11 @@ Deno.serve(async (req: Request) => {
       const calledPrivateSend = (res.toolTrace || []).some(
         (t) => t.tool === "executive_send_private_wa" && t.status === "executed",
       );
-      if (!calledPrivateSend && res.summary && res.summary.trim()) {
+      if (!calledPrivateSend && res.answer && res.answer.trim()) {
         await sendPrivateExecutiveWhatsApp(adminDb, {
           waId,
           agentKey: targetAgent,
-          message: res.summary.trim(),
+          message: res.answer.trim(),
         });
       }
 

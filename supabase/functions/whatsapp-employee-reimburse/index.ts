@@ -161,6 +161,7 @@ async function extractReceiptWithGemini(
     (caption ? `Employee WhatsApp caption: "${caption}"\n` : "") +
     `Return ONLY valid JSON with these exact keys:\n` +
     `{\n` +
+    `  "is_financial_receipt": true | false (set false if the image is NOT a financial receipt/bill/invoice/payment proof, e.g. a dashboard/Gantt/app/chat screenshot, selfie, product photo, or document with no payment/expense transaction),\n` +
     `  "document_date": "YYYY-MM-DD or null if unreadable",\n` +
     `  "vendor_name": "merchant/store/provider name or null",\n` +
     `  "document_number": "receipt/invoice number or null",\n` +
@@ -661,6 +662,40 @@ Deno.serve(async (req: Request) => {
       const totalAmount = Math.max(0, Number(extracted.total_amount || 0) || 0);
       const extractedDesc = String(extracted.description || "").trim();
       const category = String(extracted.expense_category || "other").trim();
+      const isFinancialReceipt = extracted.is_financial_receipt !== false;
+
+      if (!isFinancialReceipt && totalAmount === 0) {
+        if (logId) {
+          await db
+            .from("employee_reimbursement_wa_logs")
+            .update({
+              receipt_path: receiptPath,
+              receipt_name: receiptName,
+              mime_type: mimeType,
+              extracted_data: extracted,
+              processing_status: "non_receipt",
+            })
+            .eq("id", logId);
+        }
+        const politeReply =
+          `Halo ${emp.employee_name}, gambar yang barusan dikirim sepertinya bukan struk/nota transaksi keuangan` +
+          (extractedDesc ? ` (terbaca sebagai: ${extractedDesc})` : "") +
+          `, jadi belum saya masukkan ke Expense Center ya. Kalau memang ingin diajukan reimburse, boleh kirim foto struk/bukti pembayarannya atau tulis nominal & keterangannya di sini.`;
+        const sendRes = await sendEmployeeWaText(waPhone, politeReply);
+        await db.from("employee_reimbursement_wa_logs").insert({
+          employee_id: emp.id || null,
+          employee_name: emp.employee_name,
+          wa_phone: waPhone,
+          wa_message_id: sendRes.wamid,
+          direction: "outbound",
+          message_type: "text",
+          caption_or_text: politeReply,
+          processing_status: sendRes.ok ? "replied" : "error",
+          error_message: sendRes.ok ? null : sendRes.error || "WA send failed",
+        });
+        return jsonResponse({ ok: true, mode: "non_receipt_skipped" });
+      }
+
       const roleType = String(emp.role_type || "employee");
       const beneficiaryRole = roleType === "director" ? "director" : "employee";
 
