@@ -2,12 +2,36 @@
    PILARK Composites — Word-Style A4 Company Letter Editor & Multi-Page PDF UI
    ============================================================================ */
 
+#companyLetterForm {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+#companyLetterForm > * {
+  min-width: 0;
+  max-width: 100%;
+}
+
+#companyLetterForm .quotation-terms-grid {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
 .letter-editor-field {
   grid-column: 1 / -1;
   display: flex;
   flex-direction: column;
   gap: 10px;
   min-width: 0;
+  max-width: 100%;
+  width: 100%;
+}
+
+#letterWordEditorMount {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+  max-width: 100%;
+  width: 100%;
 }
 
 .letter-editor-field-head {
@@ -16,6 +40,9 @@
   align-items: center;
   justify-content: space-between;
   gap: 8px 12px;
+  min-width: 0;
+  max-width: 100%;
+  width: 100%;
 }
 
 .letter-editor-field-title {
@@ -32,6 +59,8 @@
   flex-wrap: wrap;
   align-items: center;
   gap: 6px;
+  min-width: 0;
+  max-width: 100%;
 }
 
 .accounting-form .letter-toggle-chip,
@@ -983,32 +1012,50 @@
 
 /* Mobile responsiveness for Editor & Preview */
 @media (max-width: 900px) {
+  #companyLetterForm .quotation-terms-grid {
+    grid-template-columns: minmax(0, 1fr) !important;
+  }
   .letter-editor-field-head {
     flex-direction: column;
     align-items: stretch;
     gap: 8px;
   }
   .letter-editor-field-toggles {
-    flex-wrap: nowrap;
-    overflow-x: auto;
-    -webkit-overflow-scrolling: touch;
-    padding-bottom: 2px;
+    flex-wrap: wrap;
+    overflow-x: visible;
     gap: 6px;
-    scrollbar-width: none;
   }
-  .letter-editor-field-toggles::-webkit-scrollbar {
-    display: none;
+  .accounting-form .letter-toggle-chip,
+  .letter-toggle-chip {
+    font-size: 11px !important;
+    padding: 4px 9px !important;
+  }
+  .lw-shell {
+    width: 100%;
+    max-width: 100%;
+    min-width: 0;
   }
   .lw-ribbon {
+    width: 100%;
+    max-width: 100%;
+    min-width: 0;
+    box-sizing: border-box;
     flex-wrap: nowrap;
     overflow-x: auto;
+    overflow-y: hidden;
     -webkit-overflow-scrolling: touch;
-    padding: 8px 10px;
+    touch-action: pan-x;
+    padding: 8px 10px 6px;
     gap: 4px;
-    scrollbar-width: none;
+    scrollbar-width: thin;
+    scrollbar-color: #b7ccda transparent;
   }
   .lw-ribbon::-webkit-scrollbar {
-    display: none;
+    height: 4px;
+  }
+  .lw-ribbon::-webkit-scrollbar-thumb {
+    background: #b7ccda;
+    border-radius: 999px;
   }
   .lw-group {
     padding-right: 6px;
@@ -1016,17 +1063,26 @@
   }
   .lw-btn {
     height: 32px;
-    min-width: 32px;
-    padding: 0 8px;
-    font-size: 12.5px;
+    min-width: 30px;
+    padding: 0 7px;
+    font-size: 12px;
   }
   .accounting-form .lw-select,
   .lw-select {
     height: 32px !important;
     min-height: 32px !important;
     line-height: 30px !important;
-    font-size: 12px !important;
-    padding: 0 22px 0 8px !important;
+    font-size: 11.5px !important;
+    padding: 0 20px 0 7px !important;
+  }
+  #lwFontFamily {
+    max-width: 106px !important;
+  }
+  #lwFontSize {
+    width: 68px !important;
+  }
+  #lwLineSpacing {
+    width: 66px !important;
   }
   .lw-popover {
     position: fixed;
