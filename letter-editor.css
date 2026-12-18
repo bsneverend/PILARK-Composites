@@ -1,0 +1,959 @@
+/* ============================================================================
+   PILARK Composites — Word-Style A4 Company Letter Editor & Multi-Page PDF UI
+   ============================================================================ */
+
+.letter-editor-field {
+  grid-column: 1 / -1;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.letter-editor-field-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.letter-editor-field-title {
+  font-size: 13px;
+  font-weight: 700;
+  color: #142634;
+}
+
+.letter-editor-field-toggles {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 14px;
+}
+
+.letter-toggle-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 600;
+  color: #365061;
+  cursor: pointer;
+  user-select: none;
+  margin: 0;
+}
+
+.letter-toggle-chip input[type="checkbox"] {
+  width: 15px;
+  height: 15px;
+  margin: 0;
+  accent-color: #09639f;
+  cursor: pointer;
+}
+
+/* Main Word-style Shell */
+.lw-shell {
+  border: 1px solid #cddbe4;
+  border-radius: 14px;
+  background: #e6edf3;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  box-shadow: 0 6px 24px rgba(10, 34, 54, 0.06);
+}
+
+.lw-shell.is-fullscreen {
+  position: fixed;
+  inset: 0;
+  z-index: 10200;
+  border-radius: 0;
+  border: 0;
+  height: 100vh;
+  max-height: 100vh;
+}
+
+/* Word Ribbon Toolbar */
+.lw-ribbon {
+  background: #f8fbfd;
+  border-bottom: 1px solid #d2dfe8;
+  padding: 8px 10px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+  position: sticky;
+  top: 0;
+  z-index: 12;
+}
+
+.lw-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding-right: 7px;
+  margin-right: 3px;
+  border-right: 1px solid #d7e3eb;
+}
+
+.lw-group:last-child {
+  border-right: 0;
+  padding-right: 0;
+  margin-right: 0;
+}
+
+.lw-btn {
+  appearance: none;
+  border: 1px solid transparent;
+  background: transparent;
+  color: #1c3140;
+  height: 30px;
+  min-width: 30px;
+  padding: 0 7px;
+  border-radius: 6px;
+  font-size: 12.5px;
+  font-weight: 600;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  cursor: pointer;
+  transition: background 0.12s ease, border-color 0.12s ease, color 0.12s ease;
+  white-space: nowrap;
+}
+
+.lw-btn:hover {
+  background: #e6f2fa;
+  border-color: #bdd8ec;
+  color: #074f82;
+}
+
+.lw-btn.active {
+  background: #09639f;
+  border-color: #08558a;
+  color: #fff;
+}
+
+.lw-btn svg {
+  width: 15px;
+  height: 15px;
+  flex: none;
+}
+
+.lw-btn-accent {
+  background: #edf6fc;
+  border-color: #b7d7ec;
+  color: #07548a;
+}
+
+.lw-btn-accent:hover {
+  background: #dcedf9;
+}
+
+.lw-select {
+  height: 30px;
+  padding: 0 22px 0 8px;
+  border: 1px solid #cbd9e3;
+  border-radius: 6px;
+  background: #fff;
+  color: #162a38;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  max-width: 145px;
+}
+
+.lw-select:focus {
+  outline: 2px solid rgba(9, 99, 159, 0.25);
+  border-color: #09639f;
+}
+
+.lw-color-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+
+.lw-color-wrap input[type="color"] {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  width: 100%;
+  height: 100%;
+  cursor: pointer;
+  border: 0;
+  padding: 0;
+}
+
+.lw-color-swatch {
+  display: block;
+  width: 14px;
+  height: 3px;
+  border-radius: 2px;
+  margin-top: 1px;
+}
+
+/* Contextual Table Toolbar */
+.lw-table-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+  padding: 6px 12px;
+  background: #eef6fc;
+  border-bottom: 1px solid #c3dced;
+  font-size: 12px;
+  color: #0b4a75;
+}
+
+.lw-table-bar[hidden] {
+  display: none !important;
+}
+
+.lw-table-bar-label {
+  font-weight: 800;
+  font-size: 11px;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  margin-right: 4px;
+}
+
+.lw-table-bar .lw-btn {
+  height: 26px;
+  font-size: 11.5px;
+  background: #fff;
+  border-color: #c5dceb;
+}
+
+.lw-table-bar .lw-btn.is-danger {
+  color: #b42318;
+  border-color: #f1c0bc;
+}
+
+.lw-table-bar .lw-btn.is-danger:hover {
+  background: #fef2f2;
+}
+
+/* Table Size Picker Popover */
+.lw-pop-anchor {
+  position: relative;
+  display: inline-flex;
+}
+
+.lw-popover {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  z-index: 30;
+  background: #fff;
+  border: 1px solid #c9d9e5;
+  border-radius: 10px;
+  padding: 12px;
+  box-shadow: 0 14px 36px rgba(10, 32, 49, 0.18);
+  min-width: 228px;
+}
+
+.lw-popover[hidden] {
+  display: none !important;
+}
+
+.lw-popover-title {
+  font-size: 11.5px;
+  font-weight: 800;
+  color: #163042;
+  margin-bottom: 8px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+}
+
+.lw-table-grid {
+  display: grid;
+  grid-template-columns: repeat(8, 22px);
+  gap: 3px;
+  margin-bottom: 10px;
+}
+
+.lw-table-cell-pick {
+  width: 22px;
+  height: 22px;
+  border: 1px solid #cad8e2;
+  border-radius: 3px;
+  background: #f8fbfd;
+  cursor: pointer;
+  padding: 0;
+}
+
+.lw-table-cell-pick.is-hot {
+  background: #cde6f7;
+  border-color: #09639f;
+}
+
+.lw-popover-opt {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: #2f495a;
+}
+
+/* Word Desk & A4 Paper Canvas */
+.lw-desk {
+  padding: 22px 16px 28px;
+  overflow: auto;
+  max-height: 760px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  background: #dde6ee;
+}
+
+.lw-shell.is-fullscreen .lw-desk {
+  flex: 1 1 auto;
+  max-height: none;
+  padding: 28px 20px 44px;
+}
+
+.lw-paper {
+  width: 794px;
+  max-width: 100%;
+  min-height: 980px;
+  background: #ffffff;
+  box-shadow: 0 10px 32px rgba(9, 29, 46, 0.16), 0 1px 4px rgba(9, 29, 46, 0.08);
+  border-radius: 2px;
+  display: flex;
+  flex-direction: column;
+  color: #171b20;
+  font-family: Arial, Helvetica, sans-serif;
+  position: relative;
+}
+
+/* Live Letterhead Preview inside Editor */
+.lw-live-head {
+  padding: 48px 68px 0;
+  user-select: none;
+}
+
+.lw-live-head[hidden] {
+  display: none !important;
+}
+
+.lw-head-bar {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 16px;
+  border-bottom: 2px solid #09639f;
+  padding-bottom: 11px;
+}
+
+.lw-head-logo {
+  max-width: 158px;
+  max-height: 44px;
+  object-fit: contain;
+  display: block;
+}
+
+.lw-head-fallback {
+  font-size: 23px;
+  font-weight: 800;
+  letter-spacing: 3px;
+  color: #12416b;
+  line-height: 1.05;
+}
+
+.lw-head-fallback small {
+  display: block;
+  font-size: 8px;
+  letter-spacing: 4px;
+  margin-top: 2px;
+}
+
+.lw-head-company {
+  text-align: right;
+  font-size: 9px;
+  line-height: 1.48;
+  color: #1f2933;
+}
+
+.lw-head-company b {
+  font-size: 11px;
+  color: #0e1e2c;
+}
+
+.lw-live-meta-block {
+  padding: 18px 68px 0;
+  font-size: 10.5pt;
+  line-height: 1.55;
+  color: #171b20;
+  user-select: none;
+}
+
+.lw-live-meta-block[hidden] {
+  display: none !important;
+}
+
+.lw-live-date {
+  text-align: right;
+  margin-bottom: 12px;
+}
+
+.lw-live-meta {
+  margin-bottom: 16px;
+}
+
+.lw-live-meta-row {
+  display: flex;
+  align-items: flex-start;
+}
+
+.lw-live-meta-label {
+  width: 78px;
+  flex: none;
+}
+
+.lw-live-meta-colon {
+  width: 14px;
+  flex: none;
+}
+
+.lw-live-recipient {
+  margin-bottom: 14px;
+}
+
+.lw-live-salutation {
+  margin-bottom: 8px;
+}
+
+/* Editable Rich Document Area */
+.lw-editor-wrap {
+  padding: 6px 68px 10px;
+  flex: 1 1 auto;
+}
+
+.lw-paper.no-letterhead .lw-editor-wrap {
+  padding-top: 32px;
+}
+
+.lw-editor {
+  min-height: 420px;
+  outline: none;
+  font-family: Arial, Helvetica, sans-serif;
+  font-size: 10.5pt;
+  line-height: 1.5;
+  color: #171b20;
+  word-break: break-word;
+  overflow-wrap: break-word;
+  border: 1px dashed transparent;
+  border-radius: 4px;
+  padding: 6px 4px;
+  margin: 0 -4px;
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+
+.lw-editor:focus {
+  border-color: #9dc8e6;
+  background: rgba(240, 248, 255, 0.35);
+}
+
+.lw-editor:empty::before {
+  content: attr(data-placeholder);
+  color: #93a4b1;
+  pointer-events: none;
+  display: block;
+}
+
+/* Shared Rich Typography (identical in Editor, Document Register, Preview & PDF!) */
+.lw-doc-content {
+  font-family: Arial, Helvetica, sans-serif;
+  font-size: 10.5pt;
+  line-height: 1.5;
+  color: #171b20;
+}
+
+.lw-doc-content p {
+  margin: 0 0 8px;
+  text-align: justify;
+}
+
+.lw-doc-content p:last-child {
+  margin-bottom: 0;
+}
+
+.lw-doc-content h1 {
+  font-size: 15pt;
+  font-weight: 700;
+  margin: 12px 0 8px;
+  line-height: 1.3;
+  font-family: inherit;
+  letter-spacing: 0;
+}
+
+.lw-doc-content h2 {
+  font-size: 13pt;
+  font-weight: 700;
+  margin: 10px 0 6px;
+  line-height: 1.35;
+  font-family: inherit;
+  letter-spacing: 0;
+}
+
+.lw-doc-content h3 {
+  font-size: 11.5pt;
+  font-weight: 700;
+  margin: 8px 0 5px;
+  line-height: 1.4;
+  font-family: inherit;
+  letter-spacing: 0;
+}
+
+.lw-doc-content ul,
+.lw-doc-content ol {
+  margin: 4px 0 9px;
+  padding-left: 24px;
+}
+
+.lw-doc-content li {
+  margin: 0 0 3px;
+  text-align: justify;
+}
+
+.lw-doc-content li > ul,
+.lw-doc-content li > ol {
+  margin: 4px 0 4px;
+}
+
+.lw-doc-content blockquote {
+  margin: 8px 0 10px;
+  padding: 6px 14px;
+  border-left: 3px solid #09639f;
+  background: #f5f9fc;
+  color: #263847;
+}
+
+.lw-doc-content hr {
+  border: 0;
+  border-top: 1px solid #8ea4b5;
+  margin: 12px 0;
+}
+
+.lw-doc-content table {
+  width: 100%;
+  border-collapse: collapse;
+  margin: 8px 0 12px;
+  font-size: inherit;
+  line-height: inherit;
+  table-layout: auto;
+}
+
+.lw-doc-content table td,
+.lw-doc-content table th {
+  border: 1px solid #9aaab8;
+  padding: 5px 8px;
+  vertical-align: top;
+  text-align: left;
+  min-width: 24px;
+}
+
+.lw-doc-content table th {
+  background: #edf4f9;
+  font-weight: 700;
+}
+
+.lw-doc-content table.lw-table-borderless td,
+.lw-doc-content table.lw-table-borderless th {
+  border: 1px dashed #d7e3ec;
+  padding: 2.5px 6px 2.5px 0;
+  background: transparent;
+}
+
+.lw-preview-sheet .lw-doc-content table.lw-table-borderless td,
+.lw-preview-sheet .lw-doc-content table.lw-table-borderless th,
+.document-letter-body .lw-doc-content table.lw-table-borderless td,
+.document-letter-body .lw-doc-content table.lw-table-borderless th {
+  border: 0 !important;
+}
+
+.lw-doc-content img {
+  max-width: 100%;
+  height: auto;
+  display: inline-block;
+  margin: 6px 0;
+}
+
+.lw-doc-content a {
+  color: #171b20;
+  text-decoration: none;
+}
+
+/* Explicit Page Break Marker in Editor */
+.lw-editor .lw-page-break {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  margin: 16px 0;
+  padding: 5px 10px;
+  border-top: 1.5px dashed #09639f;
+  border-bottom: 1.5px dashed #09639f;
+  background: #edf6fc;
+  color: #07548a;
+  font-size: 10.5px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  user-select: none;
+}
+
+/* Live Closing & Footer inside Editor */
+.lw-live-closing {
+  padding: 14px 68px 18px;
+  font-size: 10.5pt;
+  line-height: 1.5;
+  color: #171b20;
+  user-select: none;
+}
+
+.lw-live-closing[hidden] {
+  display: none !important;
+}
+
+.lw-live-sign-company {
+  font-weight: 700;
+  margin-top: 2px;
+}
+
+.lw-live-sign-name {
+  margin-top: 56px;
+  font-weight: 700;
+  text-decoration: underline;
+}
+
+.lw-live-sign-pos {
+  margin-top: 2px;
+}
+
+.lw-live-footer {
+  margin-top: auto;
+  padding: 8px 0 14px;
+  text-align: center;
+  user-select: none;
+}
+
+.lw-live-footer[hidden] {
+  display: none !important;
+}
+
+.lw-live-footer img,
+.lw-live-footer svg {
+  display: block;
+  width: 100%;
+  height: 36px;
+}
+
+.lw-live-footer-site {
+  font-size: 8.5px;
+  color: #5c6873;
+  margin-top: 3px;
+  letter-spacing: 0.02em;
+}
+
+/* Status bar at bottom of Word Editor */
+.lw-statusbar {
+  background: #f4f8fb;
+  border-top: 1px solid #d2dfe8;
+  padding: 6px 12px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  font-size: 11.5px;
+  color: #506675;
+}
+
+.lw-status-left,
+.lw-status-right {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.lw-status-pill {
+  background: #e5f1fa;
+  color: #07548a;
+  font-weight: 700;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 11px;
+}
+
+/* ============================================================================
+   MULTI-PAGE A4 PREVIEW & PDF MODAL
+   ============================================================================ */
+#letterPreviewModal {
+  position: fixed;
+  inset: 0;
+  z-index: 10300;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+}
+
+#letterPreviewModal[hidden] {
+  display: none !important;
+}
+
+#letterPreviewModal .crm-modal-backdrop {
+  position: absolute;
+  inset: 0;
+  background: rgba(7, 20, 32, 0.72);
+  backdrop-filter: blur(5px);
+}
+
+.lw-preview-card {
+  position: relative;
+  z-index: 1;
+  width: min(100%, 940px);
+  height: min(94vh, 960px);
+  background: #e3ebf1;
+  border-radius: 18px;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  box-shadow: 0 28px 90px rgba(4, 18, 30, 0.42);
+}
+
+.lw-preview-head {
+  background: #fff;
+  border-bottom: 1px solid #d5e2eb;
+  padding: 14px 20px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.lw-preview-head h2 {
+  font-size: 18px;
+  margin: 0;
+  color: #10202d;
+}
+
+.lw-preview-head p {
+  margin: 2px 0 0;
+  font-size: 12px;
+  color: #607584;
+}
+
+.lw-preview-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.lw-preview-viewport {
+  flex: 1 1 auto;
+  overflow: auto;
+  padding: 22px 16px 32px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 20px;
+  -webkit-overflow-scrolling: touch;
+}
+
+.lw-preview-page-wrap {
+  position: relative;
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+.lw-preview-page-badge {
+  font-size: 11px;
+  font-weight: 800;
+  color: #466071;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  margin-bottom: 6px;
+}
+
+.lw-preview-scale-box {
+  position: relative;
+  box-shadow: 0 12px 34px rgba(8, 28, 44, 0.22);
+  background: #fff;
+  overflow: hidden;
+}
+
+/* Exact A4 Sheet: 794px x 1123px (210mm x 297mm @ 96dpi) */
+.lw-preview-sheet {
+  width: 794px;
+  height: 1123px;
+  background: #ffffff;
+  color: #171b20;
+  font-family: Arial, Helvetica, sans-serif;
+  display: flex;
+  flex-direction: column;
+  position: relative;
+  overflow: hidden;
+  box-sizing: border-box;
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
+
+.lw-sheet-header {
+  flex: 0 0 auto;
+  padding: 44px 68px 0;
+}
+
+.lw-sheet-body {
+  flex: 1 1 auto;
+  padding: 18px 68px 10px;
+  overflow: hidden;
+  font-size: 10.5pt;
+  line-height: 1.5;
+  color: #171b20;
+}
+
+.lw-sheet-footer {
+  flex: 0 0 auto;
+  height: 76px;
+  padding: 0 0 14px;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  position: relative;
+}
+
+.lw-sheet-footer-wave {
+  display: block;
+  width: 100%;
+  height: 38px;
+}
+
+.lw-sheet-footer-bar {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  position: relative;
+  padding: 4px 68px 0;
+  font-size: 8.5px;
+  color: #5b6772;
+}
+
+.lw-sheet-footer-page {
+  position: absolute;
+  right: 68px;
+  font-size: 8.5px;
+  color: #6b7884;
+  font-weight: 600;
+}
+
+/* Sheet sub-sections */
+.lw-sheet-date {
+  text-align: right;
+  margin-bottom: 14px;
+  font-size: 10.5pt;
+}
+
+.lw-sheet-meta {
+  font-size: 10.5pt;
+  line-height: 1.58;
+  margin-bottom: 18px;
+}
+
+.lw-sheet-meta-row {
+  display: flex;
+  align-items: flex-start;
+}
+
+.lw-sheet-meta-label {
+  width: 78px;
+  flex: none;
+}
+
+.lw-sheet-meta-colon {
+  width: 14px;
+  flex: none;
+}
+
+.lw-sheet-recipient {
+  font-size: 10.5pt;
+  line-height: 1.5;
+  margin-bottom: 16px;
+}
+
+.lw-sheet-salutation {
+  font-size: 10.5pt;
+  margin-bottom: 10px;
+}
+
+.lw-sheet-closing {
+  margin-top: 18px;
+  font-size: 10.5pt;
+  line-height: 1.5;
+}
+
+.lw-sheet-closing-company {
+  font-weight: 700;
+  margin-top: 2px;
+}
+
+.lw-sheet-closing-sign {
+  margin-top: 58px;
+  font-weight: 700;
+  text-decoration: underline;
+}
+
+.lw-sheet-closing-pos {
+  margin-top: 2px;
+}
+
+/* Mobile responsiveness for Editor & Preview */
+@media (max-width: 900px) {
+  .lw-desk {
+    padding: 12px 8px 18px;
+  }
+  .lw-paper {
+    width: 100%;
+    min-height: 540px;
+  }
+  .lw-live-head {
+    padding: 20px 18px 0;
+  }
+  .lw-live-meta-block {
+    padding: 14px 18px 0;
+    font-size: 13px;
+  }
+  .lw-editor-wrap {
+    padding: 6px 18px 10px;
+  }
+  .lw-live-closing {
+    padding: 12px 18px 14px;
+    font-size: 13px;
+  }
+  .lw-head-bar {
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 8px;
+  }
+  .lw-head-company {
+    text-align: left;
+  }
+  #letterPreviewModal {
+    padding: 6px;
+  }
+  .lw-preview-card {
+    height: 96vh;
+    border-radius: 14px;
+  }
+  .lw-preview-head {
+    padding: 12px 14px;
+  }
+}
