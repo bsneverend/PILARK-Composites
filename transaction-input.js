@@ -503,18 +503,20 @@ function resetForm(){
 }
 
 // ============================================================================
-// SUB-TABS: EXPENSE INPUT | WA REIMBURSE HISTORY | EMPLOYEE WA DIRECTORY
+// SUB-TABS: EXPENSE INPUT | PAYMENT REQUESTS (PRF) | WA HISTORY | WA DIRECTORY
 // ============================================================================
 function switchExpenseTab(tab){
- activeExpenseTab=['input','wa-history','wa-directory'].includes(tab)?tab:'input';
+ activeExpenseTab=['input','prf','wa-history','wa-directory'].includes(tab)?tab:'input';
  document.querySelectorAll('#expenseSubtabs [data-expense-tab]').forEach(btn=>{
   const on=btn.dataset.expenseTab===activeExpenseTab;
   btn.classList.toggle('active',on);
   btn.setAttribute('aria-selected',String(on));
  });
  if($('expenseTabInput'))$('expenseTabInput').hidden=activeExpenseTab!=='input';
+ if($('expenseTabPrf'))$('expenseTabPrf').hidden=activeExpenseTab!=='prf';
  if($('expenseTabWaHistory'))$('expenseTabWaHistory').hidden=activeExpenseTab!=='wa-history';
  if($('expenseTabWaDirectory'))$('expenseTabWaDirectory').hidden=activeExpenseTab!=='wa-directory';
+ if(activeExpenseTab==='prf')loadPrfWorkspace();
  if(activeExpenseTab==='wa-history')loadWaReimburseHistory();
  if(activeExpenseTab==='wa-directory')loadWaEmployeeDirectory();
 }
@@ -771,7 +773,7 @@ async function init(){
  $('transactionInputForm').addEventListener('submit',async e=>{e.preventDefault();try{await postTransaction()}catch(err){status('transactionInputStatus',err?.message||String(err));if(currentDraftId&&!editingTransaction)await window.PILARK_CMS.client.from('odoo_transaction_inputs').update({status:'error',error_message:err?.message||String(err)}).eq('id',currentDraftId);else if(editingTransaction&&/may now be in Draft|not posted/i.test(err?.message||String(err)))await window.PILARK_CMS.client.from('odoo_transaction_inputs').update({status:'error',odoo_state:'draft',error_message:err?.message||String(err)}).eq('id',currentDraftId);await loadRecent()}});
  $('transactionInputRefresh').addEventListener('click',async()=>{await loadMasters();await loadRecent()});
 
- // Sub-tab navigation & WA Reimbursement event listeners
+ // Sub-tab navigation & WA Reimbursement + PRF event listeners
  document.querySelectorAll('#expenseSubtabs [data-expense-tab]').forEach(btn=>btn.addEventListener('click',()=>switchExpenseTab(btn.dataset.expenseTab)));
  $('waReimbFilterEmp')?.addEventListener('change',renderWaReimburseHistory);
  $('waReimbFilterStatus')?.addEventListener('change',renderWaReimburseHistory);
@@ -779,6 +781,11 @@ async function init(){
  $('waEmpDirForm')?.addEventListener('submit',saveWaEmployee);
  $('waEmpDirCancelBtn')?.addEventListener('click',resetWaEmpDirForm);
  $('waEmpDirRefreshBtn')?.addEventListener('click',loadWaEmployeeDirectory);
+ $('prfCreateForm')?.addEventListener('submit',savePrfDraft);
+ $('prfRefreshBtn')?.addEventListener('click',loadPrfWorkspace);
+ $('prfPoSelect')?.addEventListener('change',applySelectedPoToPrf);
+ $('prfStage')?.addEventListener('change',applySelectedPoToPrf);
+ $('prfPercentage')?.addEventListener('input',applySelectedPoToPrf);
  $('waEmpDirOdooEmp')?.addEventListener('change',()=>{
   const empId=$('waEmpDirOdooEmp')?.value||'';
   const emp=masters.employees.find(x=>String(x.id)===String(empId));
@@ -790,8 +797,9 @@ async function init(){
  });
 
  const me=await session(); $('transactionInputRequester').value=me.user.user_metadata?.full_name||me.user.user_metadata?.name||me.user.email||'';
+ if($('prfDate')&&!$('prfDate').value)$('prfDate').value=iso(new Date());
  await loadMasters();
- await Promise.all([loadRecent(),loadWaEmployeeDirectory(),loadWaReimburseHistory()]);
+ await Promise.all([loadRecent(),loadPrfWorkspace(),loadWaEmployeeDirectory(),loadWaReimburseHistory()]);
  updateRule();applyBeneficiaryRule();
  if(expenseSyncTimer)clearInterval(expenseSyncTimer);
  expenseSyncTimer=setInterval(async()=>{
@@ -799,7 +807,197 @@ async function init(){
    if(changed)await loadRecent(true);
  },10000);
 }
+
+// ============================================================================
+// PAYMENT REQUEST FORMS (PRF) — SHARED DOCUMENT REGISTER SEQUENCE
+// ============================================================================
+let prfRows=[];
+let prfConfirmedPos=[];
+
+async function downloadOfficialPrfPdf(prfId, prfNo){
+ try{
+  const s=await session();
+  const base=(window.PILARK_SUPABASE_CONFIG||{}).url||'https://seelqcgjfuuwurslwtgf.supabase.co';
+  const anon=(window.PILARK_SUPABASE_CONFIG||{}).anonKey||'';
+  const res=await fetch(base+'/functions/v1/ai-office-webhook',{
+   method:'POST',
+   headers:{
+    Authorization:'Bearer '+s.access_token,
+    apikey:anon,
+    'Content-Type':'application/json'
+   },
+   body:JSON.stringify({channel:'render_prf_pdf',prf_id:prfId,prf_no:prfNo,output:'pdf',include_odoo_attachment:true})
+  });
+  if(!res.ok){
+   const err=await res.text().catch(()=>'PDF generation failed');
+   throw new Error(err);
+  }
+  const blob=await res.blob();
+  const url=URL.createObjectURL(blob);
+  const a=document.createElement('a');
+  a.href=url;
+  a.download='PILARK-'+(String(prfNo||'PRF').replace(/[^a-zA-Z0-9._-]+/g,'_'))+'.pdf';
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(()=>URL.revokeObjectURL(url),4000);
+ }catch(e){
+  alert('Gagal mengunduh PDF PRF: '+(e?.message||String(e)));
+ }
+}
+window.downloadOfficialPrfPdf=downloadOfficialPrfPdf;
+
+function applySelectedPoToPrf(){
+ const poId=$('prfPoSelect')?.value||'';
+ if(!poId)return;
+ const po=prfConfirmedPos.find(x=>String(x.id)===String(poId));
+ if(!po)return;
+ if($('prfPayeeName')&&po.accounting_partners?.name)$('prfPayeeName').value=po.accounting_partners.name;
+ if($('prfBankHolder')&&!$('prfBankHolder').value&&po.accounting_partners?.name)$('prfBankHolder').value=po.accounting_partners.name;
+ const stage=$('prfStage')?.value||'FULL';
+ let pct=Number($('prfPercentage')?.value||0);
+ if(pct<=0&&(stage==='DP'||stage==='PELUNASAN')){
+  pct=stage==='DP'?35:65;
+  if($('prfPercentage'))$('prfPercentage').value=String(pct);
+ }
+ if($('prfCategory')){
+  $('prfCategory').value=stage==='DP'?'po_dp':stage==='PELUNASAN'?'po_pelunasan':'vendor_payment';
+ }
+ const calcAmt=pct>0?Math.round(Number(po.total_amount||0)*(pct/100)*100)/100:Number(po.total_amount||0);
+ if($('prfAmount')&&calcAmt>0)$('prfAmount').value=String(calcAmt);
+ if($('prfPurpose')&&!$('prfPurpose').value.trim()){
+  $('prfPurpose').value=(stage==='DP'?'Down Payment':stage==='PELUNASAN'?'Pelunasan':'Pembayaran')+(pct>0?' '+pct+'%':'')+' '+po.order_no+' — '+(po.accounting_partners?.name||'');
+ }
+}
+
+async function loadPrfWorkspace(){
+ try{
+  const db=window.PILARK_CMS?.client;if(!db)return;
+  const [prfRes,poRes,nextRes]=await Promise.all([
+   db.from('payment_request_forms').select('*').order('prf_date',{ascending:false}).order('created_at',{ascending:false}).limit(100),
+   db.from('purchase_orders').select('id,order_no,total_amount,payment_terms,partner_id,accounting_partners(id,name)').eq('status','purchase_order').order('quotation_date',{ascending:false}).limit(50),
+   db.rpc('preview_payment_request_form_no')
+  ]);
+  if(nextRes.data&&$('prfNextNoPreview'))$('prfNextNoPreview').textContent=String(nextRes.data);
+  prfConfirmedPos=poRes.data||[];
+  const poSel=$('prfPoSelect');
+  if(poSel){
+   const cur=poSel.value;
+   poSel.innerHTML='<option value="">Non-PO / Direct Payment…</option>'+prfConfirmedPos.map(p=>'<option value="'+esc(p.id)+'">'+esc(p.order_no)+' — '+esc(p.accounting_partners?.name||'Vendor')+' ('+money(p.total_amount)+')</option>').join('');
+   if(cur)poSel.value=cur;
+  }
+  prfRows=prfRes.data||[];
+  if($('prfCountBadge'))$('prfCountBadge').textContent=String(prfRows.length);
+  renderPrfTable();
+ }catch(e){
+  if($('prfListBody'))$('prfListBody').innerHTML='<tr><td colspan="7">Gagal memuat PRF: '+esc(e?.message||String(e))+'</td></tr>';
+ }
+}
+
+function renderPrfTable(){
+ const body=$('prfListBody');if(!body)return;
+ if(!prfRows.length){
+  body.innerHTML='<tr><td colspan="7" class="accounting-empty">Belum ada Payment Request Form (PRF). Buat baru di form sebelah kiri atau minta Clara via WhatsApp.</td></tr>';
+  return;
+ }
+ body.innerHTML=prfRows.map(r=>{
+  const st=String(r.status||'draft').toLowerCase();
+  const badgeCls=st==='approved'||st==='paid'?'approved':st==='rejected'||st==='cancelled'?'error':'draft';
+  const nextBtn=st==='draft'
+   ?'<button type="button" class="accounting-small-btn" data-prf-status="submitted" data-prf-id="'+esc(r.id)+'">Submit</button>'
+   :st==='submitted'
+   ?'<button type="button" class="accounting-small-btn" data-prf-status="approved" data-prf-id="'+esc(r.id)+'">Approve</button>'
+   :st==='approved'
+   ?'<button type="button" class="accounting-small-btn" data-prf-status="paid" data-prf-id="'+esc(r.id)+'">Mark Paid</button>'
+   :'';
+  return '<tr>'+
+   '<td data-label="PRF No."><b>'+esc(r.prf_no)+'</b><br><small>'+esc(r.created_by_source==='clara_wa'?'via Clara WA':'via CMS')+'</small></td>'+
+   '<td data-label="Date">'+esc(r.prf_date)+'</td>'+
+   '<td data-label="Payee / PO"><b>'+esc(r.payee_name)+'</b>'+(r.po_number?'<br><small>'+esc(r.po_number)+'</small>':'')+'</td>'+
+   '<td data-label="Purpose">'+esc(r.purpose)+'</td>'+
+   '<td class="num" data-label="Amount"><b>'+money(r.total_amount)+'</b></td>'+
+   '<td data-label="Status"><span class="accounting-status-badge '+badgeCls+'">'+esc(st.toUpperCase())+'</span></td>'+
+   '<td data-label="Actions"><div style="display:flex;gap:6px;flex-wrap:wrap"><button type="button" class="accounting-small-btn" data-prf-pdf="'+esc(r.id)+'" data-prf-no="'+esc(r.prf_no)+'">PDF</button>'+nextBtn+'</div></td>'+
+  '</tr>';
+ }).join('');
+ body.querySelectorAll('[data-prf-pdf]').forEach(btn=>btn.addEventListener('click',()=>downloadOfficialPrfPdf(btn.dataset.prfPdf,btn.dataset.prfNo)));
+ body.querySelectorAll('[data-prf-status]').forEach(btn=>btn.addEventListener('click',()=>updatePrfStatusFromCms(btn.dataset.prfId,btn.dataset.prfStatus)));
+}
+
+async function savePrfDraft(e){
+ e.preventDefault();
+ const btn=$('prfCreateBtn');if(btn)btn.disabled=true;
+ status('prfFormStatus','Allocating Document Register PRF number & saving draft…',true);
+ try{
+  const db=window.PILARK_CMS.client;
+  const me=await session();
+  const prfDate=$('prfDate').value||iso(new Date());
+  const poId=$('prfPoSelect').value||null;
+  const po=poId?prfConfirmedPos.find(x=>String(x.id)===String(poId)):null;
+  const amount=Number($('prfAmount').value||0);
+  if(amount<=0)throw new Error('Total Amount harus lebih dari 0.');
+  const {data:prfNo,error:seqErr}=await db.rpc('next_payment_request_form_no',{p_date:prfDate});
+  if(seqErr||!prfNo)throw new Error(seqErr?.message||'Gagal membuat nomor Document Register PRF.');
+  const payload={
+   prf_no:String(prfNo),
+   prf_date:prfDate,
+   due_date:$('prfDueDate').value||null,
+   request_category:$('prfCategory').value||'vendor_payment',
+   purchase_order_id:po?.id||null,
+   po_number:po?.order_no||null,
+   partner_id:po?.partner_id||null,
+   payee_name:$('prfPayeeName').value.trim(),
+   bank_name:$('prfBankName').value.trim()||null,
+   bank_account_no:$('prfBankAccount').value.trim()||null,
+   bank_account_holder:$('prfBankHolder').value.trim()||$('prfPayeeName').value.trim(),
+   payment_stage:$('prfStage').value||'FULL',
+   percentage:$('prfPercentage').value?Number($('prfPercentage').value):null,
+   currency_code:'IDR',
+   subtotal:amount,
+   tax_amount:0,
+   total_amount:amount,
+   purpose:$('prfPurpose').value.trim(),
+   reference_no:$('prfReference').value.trim()||null,
+   notes:$('prfNotes').value.trim()||null,
+   requester_name:me.user.user_metadata?.full_name||me.user.email||'CMS Finance',
+   prepared_by:me.user.user_metadata?.full_name||me.user.email||'CMS Finance',
+   status:'draft',
+   created_by_source:'cms',
+   created_by:me.user.id
+  };
+  const {error}=await db.from('payment_request_forms').insert(payload);
+  if(error)throw error;
+  $('prfCreateForm').reset();
+  if($('prfDate'))$('prfDate').value=iso(new Date());
+  status('prfFormStatus','PRF '+prfNo+' berhasil dibuat dan masuk ke Document Register.',true);
+  await loadPrfWorkspace();
+ }catch(err){
+  status('prfFormStatus',err?.message||String(err));
+ }finally{
+  if(btn)btn.disabled=false;
+ }
+}
+
+async function updatePrfStatusFromCms(id, newStatus){
+ if(!confirm('Ubah status PRF ini menjadi '+String(newStatus).toUpperCase()+'?'))return;
+ try{
+  const db=window.PILARK_CMS.client;
+  const me=await session();
+  const actor=me.user.user_metadata?.full_name||me.user.email||'CMS Admin';
+  const now=new Date().toISOString();
+  const patch={status:newStatus,updated_at:now};
+  if(newStatus==='submitted'){patch.submitted_at=now;patch.reviewed_by=actor;}
+  if(newStatus==='approved'){patch.approved_at=now;patch.approved_by=actor;}
+  if(newStatus==='paid'){patch.paid_at=now;}
+  const {error}=await db.from('payment_request_forms').update(patch).eq('id',id);
+  if(error)throw error;
+  await loadPrfWorkspace();
+ }catch(err){
+  alert('Gagal update status PRF: '+(err?.message||String(err)));
+ }
+}
+
 window.initTransactionInput=init;
-window.transactionInputRefresh=async()=>{await loadMasters();await Promise.all([loadRecent(),loadWaEmployeeDirectory(),loadWaReimburseHistory()])};
+window.transactionInputRefresh=async()=>{await loadMasters();await Promise.all([loadRecent(),loadPrfWorkspace(),loadWaEmployeeDirectory(),loadWaReimburseHistory()])};
 window.addEventListener('pilark:refresh-view',e=>{if(e.detail?.view==='transaction-input')init().then(()=>e.detail?.done?.()).catch(err=>e.detail?.done?.(err))});
 })();

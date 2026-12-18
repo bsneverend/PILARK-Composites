@@ -33,6 +33,7 @@ import {
   VALID_FINANCE_REPORT_TYPES,
   type FinanceExecutiveReportType,
 } from "./finance-visual-report.ts";
+import { generateOfficialPrfPdfAndPng, type PrfRecord } from "./prf-pdf-generator.ts";
 import {
   generateUniversalExecutiveReport,
   type UniversalExecutiveReportType,
@@ -1525,6 +1526,406 @@ export const PILARK_TOOLS: Record<string, ToolDeclaration> = {
     },
   },
 
+  prf_list_and_search: {
+    name: "prf_list_and_search",
+    description:
+      "List and search Payment Request Forms (PRF) in PILARK CMS (payment_request_forms), preview the next official Document Register sequence number (PRF.XXX.DDMM.YY shared with QL/PO/Letters), and also list confirmed Purchase Orders eligible for PO-based PRF.",
+    cms_module: "finance",
+    parameters: {
+      type: "OBJECT",
+      properties: {
+        search: { type: "STRING", description: "Optional search keyword matching PRF number, payee, PO number, purpose, or reference." },
+        status: { type: "STRING", enum: ["all", "draft", "submitted", "approved", "paid", "rejected", "cancelled"] },
+      },
+    },
+    execute: async (args, ctx) => {
+      const q = String(args.search || "").trim().toLowerCase();
+      const st = String(args.status || "all").toLowerCase();
+      const [prfRes, poRes, nextNoRes] = await Promise.all([
+        ctx.adminDb
+          .from("payment_request_forms")
+          .select("*")
+          .order("prf_date", { ascending: false })
+          .order("created_at", { ascending: false })
+          .limit(50),
+        ctx.adminDb
+          .from("purchase_orders")
+          .select("id, order_no, status, quotation_date, total_amount, subtotal, tax_amount, payment_terms, accounting_partners(id, name)")
+          .eq("status", "purchase_order")
+          .order("quotation_date", { ascending: false })
+          .limit(20),
+        ctx.adminDb.rpc("preview_payment_request_form_no"),
+      ]);
+      const allPrfs = (prfRes.data || []).filter((r: any) => {
+        if (st !== "all" && String(r.status || "").toLowerCase() !== st) return false;
+        if (q && !JSON.stringify(r).toLowerCase().includes(q)) return false;
+        return true;
+      });
+      return {
+        ok: true,
+        next_document_register_prf_no: nextNoRes.data || null,
+        prf_count: allPrfs.length,
+        prfs: allPrfs,
+        confirmed_purchase_orders: (poRes.data || []).map((p: any) => ({
+          id: p.id,
+          order_no: p.order_no,
+          vendor: p.accounting_partners?.name || null,
+          partner_id: p.accounting_partners?.id || null,
+          total_amount: Number(p.total_amount || 0),
+          payment_terms: p.payment_terms || null,
+        })),
+      };
+    },
+  },
+
+  prf_create_or_update_draft: {
+    name: "prf_create_or_update_draft",
+    description:
+      "Create a new Payment Request Form (PRF) in PILARK CMS using the official shared Document Register sequence (PRF.XXX.DDMM.YY, same sequence as PO & Quotation!), OR update an existing Draft PRF. Supports BOTH PO-linked PRFs (pass po_number e.g. 'PO.007.1111.26' + payment_stage 'DP'/'PELUNASAN' + optional percentage to auto-fill vendor & calculate amount!) AND Non-PO Direct PRFs (vendor invoice, services, operational, ERF batch). Immediately appears in CMS Expense Center -> Payment Requests (PRF) AND Central Document Register!",
+    cms_module: "finance",
+    parameters: {
+      type: "OBJECT",
+      properties: {
+        prf_id: { type: "STRING", description: "Optional existing Draft PRF UUID to update. Omit to create a new PRF with next official Document Register number." },
+        payee_name: { type: "STRING", description: "Vendor / recipient name (auto-filled if po_number is provided and found)." },
+        purpose: { type: "STRING", description: "Clear Indonesian description / subject of payment (e.g. 'Pelunasan 65% PO.007.1111.26 Fabrikasi Roll Plate')." },
+        total_amount: { type: "NUMBER", description: "Total payment amount in IDR (auto-calculated from PO total * percentage if po_number & percentage provided)." },
+        subtotal: { type: "NUMBER", description: "Optional subtotal before tax in IDR." },
+        tax_amount: { type: "NUMBER", description: "Optional PPN/tax amount in IDR." },
+        request_category: {
+          type: "STRING",
+          enum: ["po_dp", "po_pelunasan", "vendor_bill", "vendor_payment", "operational", "reimbursement_batch", "other"],
+        },
+        po_number: { type: "STRING", description: "Optional PO number (e.g. 'PO.007.1111.26') to auto-link Purchase Order & vendor." },
+        payment_stage: { type: "STRING", description: "Optional stage: 'DP', 'PELUNASAN', 'FULL', 'TERMIN', or 'OTHER'." },
+        percentage: { type: "NUMBER", description: "Optional installment percentage (e.g. 35 or 65)." },
+        prf_date: { type: "STRING", description: "Optional PRF date YYYY-MM-DD (defaults to today WIB)." },
+        due_date: { type: "STRING", description: "Optional due date YYYY-MM-DD." },
+        bank_name: { type: "STRING", description: "Recipient bank name (e.g. 'Bank Mandiri', 'BCA', 'BNI')." },
+        bank_account_no: { type: "STRING", description: "Recipient bank account number." },
+        bank_account_holder: { type: "STRING", description: "Account holder name (a.n.)." },
+        reference_no: { type: "STRING", description: "Vendor invoice no., Odoo Bill no. (e.g. 'BILL/2026/11/0003'), or ERF ref." },
+        odoo_bill_id: { type: "NUMBER", description: "Optional Odoo account.move ID of the linked Vendor Bill so its PDF invoice can be merged into the PRF PDF." },
+        odoo_bill_name: { type: "STRING", description: "Optional Odoo Vendor Bill code (e.g. 'BILL/2026/11/0003')." },
+        requester_name: { type: "STRING", description: "Requester name (defaults to current executive/Finance Manager or Clara)." },
+        department: { type: "STRING", description: "Department (e.g. 'Finance & Accounting', 'Operations & Procurement')." },
+        notes: { type: "STRING", description: "Optional notes / transfer instructions." },
+        items_json: {
+          type: "STRING",
+          description: "Optional JSON array of line items: [{\"description\":\"...\",\"qty\":1,\"unit\":\"Lot\",\"unit_price\":1000000,\"amount\":1000000}].",
+        },
+      },
+    },
+    execute: async (args, ctx) => {
+      const todayWib = new Intl.DateTimeFormat("en-CA", {
+        timeZone: "Asia/Jakarta",
+        year: "numeric",
+        month: "2-digit",
+        day: "2-digit",
+      }).format(new Date());
+      const prfDate = args.prf_date && /^\d{4}-\d{2}-\d{2}$/.test(String(args.prf_date)) ? String(args.prf_date) : todayWib;
+      const dueDate = args.due_date && /^\d{4}-\d{2}-\d{2}$/.test(String(args.due_date)) ? String(args.due_date) : null;
+
+      // Auto-resolve Purchase Order if po_number provided
+      let poRow: any = null;
+      const poNum = String(args.po_number || "").trim();
+      if (poNum) {
+        const { data } = await ctx.adminDb
+          .from("purchase_orders")
+          .select("id, order_no, partner_id, total_amount, subtotal, tax_amount, payment_terms, accounting_partners(id, name)")
+          .ilike("order_no", `%${poNum}%`)
+          .limit(1)
+          .maybeSingle();
+        if (data) poRow = data;
+      }
+
+      let payeeName = String(args.payee_name || poRow?.accounting_partners?.name || "").trim();
+      let partnerId: string | null = poRow?.partner_id || poRow?.accounting_partners?.id || null;
+      if (!partnerId && payeeName) {
+        const { data: part } = await ctx.adminDb
+          .from("accounting_partners")
+          .select("id, name")
+          .ilike("name", `%${payeeName}%`)
+          .limit(1)
+          .maybeSingle();
+        if (part) {
+          partnerId = part.id;
+          if (!args.payee_name) payeeName = part.name;
+        }
+      }
+
+      const pct = args.percentage != null && Number(args.percentage) > 0 ? Number(args.percentage) : null;
+      let totalAmt = Number(args.total_amount || 0);
+      if (totalAmt <= 0 && poRow && pct) {
+        totalAmt = Math.round(Number(poRow.total_amount || 0) * (pct / 100) * 100) / 100;
+      } else if (totalAmt <= 0 && poRow) {
+        totalAmt = Number(poRow.total_amount || 0);
+      }
+
+      const taxAmt = Number(args.tax_amount || 0);
+      const subAmt = Number(args.subtotal || 0) > 0 ? Number(args.subtotal) : Math.max(0, Math.round((totalAmt - taxAmt) * 100) / 100);
+
+      let parsedItems: unknown[] = [];
+      if (args.items_json) {
+        try {
+          const p = JSON.parse(String(args.items_json));
+          if (Array.isArray(p)) parsedItems = p;
+        } catch {
+          parsedItems = [];
+        }
+      }
+
+      const existingId = String(args.prf_id || "").trim();
+      if (existingId) {
+        const { data: cur, error: curErr } = await ctx.adminDb
+          .from("payment_request_forms")
+          .select("*")
+          .eq("id", existingId)
+          .maybeSingle();
+        if (curErr || !cur) return { ok: false, error: "PRF tidak ditemukan." };
+        if (String(cur.status || "") !== "draft") {
+          return { ok: false, error: `PRF ${cur.prf_no} berstatus '${cur.status}' (bukan Draft) sehingga tidak bisa diedit langsung.` };
+        }
+        const patch: Record<string, unknown> = { updated_at: new Date().toISOString() };
+        if (payeeName) patch.payee_name = payeeName;
+        if (partnerId) patch.partner_id = partnerId;
+        if (args.purpose) patch.purpose = String(args.purpose).trim();
+        if (totalAmt > 0) {
+          patch.total_amount = totalAmt;
+          patch.subtotal = subAmt;
+          patch.tax_amount = taxAmt;
+        }
+        if (args.request_category) patch.request_category = String(args.request_category);
+        if (poRow) {
+          patch.purchase_order_id = poRow.id;
+          patch.po_number = poRow.order_no;
+        } else if (poNum) {
+          patch.po_number = poNum;
+        }
+        if (args.payment_stage) patch.payment_stage = String(args.payment_stage);
+        if (pct != null) patch.percentage = pct;
+        if (dueDate) patch.due_date = dueDate;
+        if (args.bank_name) patch.bank_name = String(args.bank_name).trim();
+        if (args.bank_account_no) patch.bank_account_no = String(args.bank_account_no).trim();
+        if (args.bank_account_holder) patch.bank_account_holder = String(args.bank_account_holder).trim();
+        if (args.reference_no) patch.reference_no = String(args.reference_no).trim();
+        if (args.odoo_bill_id) patch.odoo_bill_id = Number(args.odoo_bill_id);
+        if (args.odoo_bill_name) patch.odoo_bill_name = String(args.odoo_bill_name).trim();
+        if (args.notes) patch.notes = String(args.notes).trim();
+        if (parsedItems.length) patch.items = parsedItems;
+
+        const { data: updated, error: updErr } = await ctx.adminDb
+          .from("payment_request_forms")
+          .update(patch)
+          .eq("id", existingId)
+          .select("*")
+          .single();
+        if (updErr) return { ok: false, error: updErr.message };
+        return { ok: true, action: "updated_draft", prf: updated };
+      }
+
+      if (!payeeName) return { ok: false, error: "payee_name (nama vendor/penerima) wajib diisi." };
+      if (!args.purpose) return { ok: false, error: "purpose (perihal/tujuan pembayaran) wajib diisi." };
+      if (totalAmt <= 0) return { ok: false, error: "total_amount harus lebih besar dari 0." };
+
+      // Atomically allocate official shared Document Register number: PRF.XXX.DDMM.YY
+      const { data: prfNo, error: seqErr } = await ctx.adminDb.rpc("next_payment_request_form_no", { p_date: prfDate });
+      if (seqErr || !prfNo) {
+        return { ok: false, error: `Gagal membuat nomor Document Register PRF: ${seqErr?.message || "unknown"}` };
+      }
+
+      const stage = String(args.payment_stage || (args.request_category === "po_dp" ? "DP" : args.request_category === "po_pelunasan" ? "PELUNASAN" : "FULL"));
+      const cat = String(args.request_category || (poRow ? (stage.toUpperCase() === "DP" ? "po_dp" : "po_pelunasan") : "vendor_payment"));
+
+      const insertRow = {
+        prf_no: String(prfNo),
+        prf_date: prfDate,
+        due_date: dueDate,
+        request_category: cat,
+        purchase_order_id: poRow?.id || null,
+        po_number: poRow?.order_no || poNum || null,
+        partner_id: partnerId,
+        payee_name: payeeName,
+        bank_name: args.bank_name ? String(args.bank_name).trim() : null,
+        bank_account_no: args.bank_account_no ? String(args.bank_account_no).trim() : null,
+        bank_account_holder: args.bank_account_holder ? String(args.bank_account_holder).trim() : payeeName,
+        payment_stage: stage,
+        percentage: pct,
+        currency_code: "IDR",
+        subtotal: subAmt,
+        tax_amount: taxAmt,
+        total_amount: totalAmt,
+        purpose: String(args.purpose).trim(),
+        reference_no: args.reference_no ? String(args.reference_no).trim() : (args.odoo_bill_name ? String(args.odoo_bill_name).trim() : null),
+        items: parsedItems,
+        notes: args.notes ? String(args.notes).trim() : null,
+        requester_name: String(args.requester_name || ctx.executiveName || "Finance PILARK").trim(),
+        department: String(args.department || "Finance & Accounting").trim(),
+        status: "draft",
+        prepared_by: "Clara — Finance Controller",
+        odoo_bill_id: args.odoo_bill_id ? Number(args.odoo_bill_id) : null,
+        odoo_bill_name: args.odoo_bill_name ? String(args.odoo_bill_name).trim() : null,
+        created_by_source: "clara_wa",
+      };
+
+      const { data: created, error: insErr } = await ctx.adminDb
+        .from("payment_request_forms")
+        .insert(insertRow)
+        .select("*")
+        .single();
+      if (insErr) return { ok: false, error: insErr.message };
+
+      return {
+        ok: true,
+        action: "created_draft",
+        prf_no: created.prf_no,
+        prf_id: created.id,
+        total_amount_idr: Number(created.total_amount || 0),
+        prf: created,
+        next_step_tip: "Panggil prf_send_official_pdf_wa(prf_no='" + created.prf_no + "', format='both') agar PDF resmi Form PRF PILARK langsung terkirim ke WhatsApp!",
+      };
+    },
+  },
+
+  prf_send_official_pdf_wa: {
+    name: "prf_send_official_pdf_wa",
+    description:
+      "Render the official PT Panca Integra Laguna Reksa (PILARK Composites) Payment Request Form (PRF) A4 PDF + HD PNG preview (complete with Document Register number PRF.XXX.DDMM.YY, bank transfer details, Indonesian Terbilang, 3-column approval signature matrix, and optional Odoo Bill invoice attachment) and ACTUALLY send it to the current authorized WhatsApp chat!",
+    cms_module: "finance",
+    parameters: {
+      type: "OBJECT",
+      properties: {
+        prf_no: { type: "STRING", description: "Official PRF number e.g. 'PRF.022.1812.26'." },
+        prf_id: { type: "STRING", description: "Or PRF UUID." },
+        include_odoo_attachment: { type: "BOOLEAN", description: "If true and PRF is linked to an Odoo Bill, merge the vendor invoice PDF/image behind Page 1." },
+        format: { type: "STRING", enum: ["both", "pdf", "image"], description: "Delivery format (default 'both')." },
+        caption: { type: "STRING", description: "Optional warm concise plain-text Indonesian caption." },
+      },
+    },
+    execute: async (args, ctx) => {
+      const targetPhone = ctx.executiveWaPhone || "";
+      if (!ctx.privateMode || !targetPhone) {
+        return { ok: false, error: "Pengiriman PDF PRF hanya diizinkan pada chat WhatsApp private Manajemen / Finance Manager." };
+      }
+      let q = ctx.adminDb.from("payment_request_forms").select("*");
+      if (args.prf_id) q = q.eq("id", String(args.prf_id));
+      else if (args.prf_no) q = q.ilike("prf_no", String(args.prf_no).trim());
+      else return { ok: false, error: "Wajib isi prf_no atau prf_id." };
+
+      const { data: prf, error } = await q.limit(1).maybeSingle();
+      if (error || !prf) return { ok: false, error: `PRF tidak ditemukan (${args.prf_no || args.prf_id}).` };
+
+      const rendered = await generateOfficialPrfPdfAndPng(ctx.adminDb, prf as PrfRecord, {
+        includeOdooAttachment: args.include_odoo_attachment !== false,
+      });
+
+      const channel =
+        ctx.agentKey === "finance" && targetPhone === getFinanceManagerConfig().phone
+          ? "finance_private"
+          : "executive_private";
+      const deliveryFmt = ["pdf", "image", "both"].includes(String(args.format || "both"))
+        ? String(args.format || "both")
+        : "both";
+      const defaultCaption =
+        `Payment Request Form resmi ${prf.prf_no} untuk ${prf.payee_name} senilai Rp ${Number(prf.total_amount || 0).toLocaleString("id-ID")} (Status: ${String(prf.status || "draft").toUpperCase()}). Sudah tercatat di Document Register & CMS Expense Center.`;
+      const caption = args.caption ? String(args.caption) : defaultCaption;
+
+      let imgRes: any = null;
+      let pdfRes: any = null;
+      if (deliveryFmt === "image" || deliveryFmt === "both") {
+        imgRes = await sendWhatsAppFileMedia(ctx.adminDb, {
+          waPhone: targetPhone,
+          fileBytes: rendered.previewPngBytes,
+          mimeType: "image/png",
+          filename: rendered.pngFilename,
+          caption: deliveryFmt === "both" ? `Preview Form PRF ${prf.prf_no}` : caption,
+          channel,
+          agentKey: ctx.agentKey || "finance",
+        });
+      }
+      if (deliveryFmt === "pdf" || deliveryFmt === "both") {
+        pdfRes = await sendWhatsAppFileMedia(ctx.adminDb, {
+          waPhone: targetPhone,
+          fileBytes: rendered.pdfBytes,
+          mimeType: "application/pdf",
+          filename: rendered.pdfFilename,
+          caption,
+          channel,
+          agentKey: ctx.agentKey || "finance",
+        });
+      }
+      const ok = Boolean(pdfRes?.ok || imgRes?.ok);
+      return {
+        ok,
+        prf_no: rendered.prfNo,
+        total_amount_idr: rendered.totalAmountIdr,
+        merged_attachment_pages: rendered.mergedAttachmentPages,
+        pdf_filename: rendered.pdfFilename,
+        pdf_sent: Boolean(pdfRes?.ok),
+        image_sent: Boolean(imgRes?.ok),
+        error: ok ? null : (pdfRes?.error || imgRes?.error || "Gagal mengirim PDF PRF."),
+      };
+    },
+  },
+
+  prf_update_status: {
+    name: "prf_update_status",
+    description:
+      "Update status of a Payment Request Form (PRF) in PILARK CMS ('submitted', 'approved', 'paid', 'rejected', 'cancelled') and optionally record Odoo payment reference. GUARDRAIL: ONLY set 'approved' or 'paid' when Management (Pak Bagus) or Finance Manager (Ibu Ayu) explicitly instructs/approves it in this conversation!",
+    cms_module: "finance",
+    parameters: {
+      type: "OBJECT",
+      required: ["status"],
+      properties: {
+        prf_no: { type: "STRING", description: "Official PRF number e.g. 'PRF.022.1812.26'." },
+        prf_id: { type: "STRING", description: "Or PRF UUID." },
+        status: { type: "STRING", enum: ["draft", "submitted", "approved", "paid", "rejected", "cancelled"] },
+        actor_name: { type: "STRING", description: "Who reviewed/approved/paid (e.g. 'Ibu Ayu' or 'Pak Bagus')." },
+        odoo_payment_name: { type: "STRING", description: "Optional Odoo payment code e.g. 'PBNK1/2026/12/0001'." },
+        payment_reference: { type: "STRING", description: "Optional bank transfer reference." },
+      },
+    },
+    execute: async (args, ctx) => {
+      if (!ctx.privateMode) {
+        return { ok: false, error: "Perubahan status PRF hanya diizinkan dari jalur resmi Manajemen / Finance Manager." };
+      }
+      let q = ctx.adminDb.from("payment_request_forms").select("*");
+      if (args.prf_id) q = q.eq("id", String(args.prf_id));
+      else if (args.prf_no) q = q.ilike("prf_no", String(args.prf_no).trim());
+      else return { ok: false, error: "Wajib isi prf_no atau prf_id." };
+
+      const { data: cur, error } = await q.limit(1).maybeSingle();
+      if (error || !cur) return { ok: false, error: "PRF tidak ditemukan." };
+
+      const newStatus = String(args.status || "").toLowerCase();
+      const actor = String(args.actor_name || ctx.executiveName || "Manajemen PILARK").trim();
+      const nowIso = new Date().toISOString();
+      const patch: Record<string, unknown> = { status: newStatus, updated_at: nowIso };
+      if (newStatus === "submitted") {
+        patch.submitted_at = nowIso;
+        patch.reviewed_by = actor;
+      } else if (newStatus === "approved") {
+        patch.approved_at = nowIso;
+        patch.approved_by = actor;
+      } else if (newStatus === "paid") {
+        patch.paid_at = nowIso;
+        if (args.odoo_payment_name) patch.odoo_payment_name = String(args.odoo_payment_name).trim();
+        if (args.payment_reference) patch.payment_reference = String(args.payment_reference).trim();
+      } else if (newStatus === "rejected") {
+        patch.rejected_at = nowIso;
+      }
+
+      const { data: updated, error: updErr } = await ctx.adminDb
+        .from("payment_request_forms")
+        .update(patch)
+        .eq("id", cur.id)
+        .select("*")
+        .single();
+      if (updErr) return { ok: false, error: updErr.message };
+      return { ok: true, prf_no: updated.prf_no, status: updated.status, prf: updated };
+    },
+  },
+
   pilark_send_executive_report_wa: {
     name: "pilark_send_executive_report_wa",
     description:
@@ -2322,13 +2723,13 @@ export const PILARK_TOOLS: Record<string, ToolDeclaration> = {
 
   document_register_search: {
     name: "document_register_search",
-    description: "Search across PILARK's central Document Register: Quotations, Purchase Orders, and Company Letters.",
+    description: "Search across PILARK's central Document Register: Quotations, Purchase Orders, Payment Request Forms (PRF), and Company Letters.",
     cms_module: "correspondence",
     parameters: {
       type: "OBJECT",
       properties: {
         query: { type: "STRING", description: "Optional search string matching number, subject, project, or partner." },
-        doc_type: { type: "STRING", enum: ["all", "quotation", "purchase_order", "letter"] },
+        doc_type: { type: "STRING", enum: ["all", "quotation", "purchase_order", "payment_request_form", "letter"] },
       },
     },
     execute: async (args, ctx) => {
@@ -2342,6 +2743,10 @@ export const PILARK_TOOLS: Record<string, ToolDeclaration> = {
       if (docType === "all" || docType === "purchase_order") {
         const r = await ctx.adminDb.from("purchase_orders").select("id, order_no, quotation_date, reference, total_amount, status, accounting_partners(name)").order("quotation_date", { ascending: false }).limit(25);
         for (const x of r.data || []) results.push({ type: "purchase_order", number: x.order_no, date: x.quotation_date, title: x.reference, party: (x.accounting_partners as Record<string, unknown>)?.name, total: x.total_amount, status: x.status, id: x.id });
+      }
+      if (docType === "all" || docType === "payment_request_form") {
+        const r = await ctx.adminDb.from("payment_request_forms").select("id, prf_no, prf_date, payee_name, purpose, total_amount, status, po_number").order("prf_date", { ascending: false }).limit(25);
+        for (const x of r.data || []) results.push({ type: "payment_request_form", number: x.prf_no, date: x.prf_date, title: x.purpose, party: x.payee_name, po_number: x.po_number, total: x.total_amount, status: x.status, id: x.id });
       }
       if (docType === "all" || docType === "letter") {
         const r = await ctx.adminDb.from("company_letters").select("id, letter_no, letter_date, category, direction, recipient_company, subject, status").order("letter_date", { ascending: false }).limit(25);

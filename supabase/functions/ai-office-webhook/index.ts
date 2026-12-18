@@ -210,12 +210,66 @@ Deno.serve(async (req: Request) => {
       return new Response(JSON.stringify({ ok: res.ok }), { headers: { ...corsHeaders, "Content-Type": "application/json" } });
     }
 
-    // --- Channel B: Supabase DB Webhook (Instant 24/7 Reactive Response) ---
+    // --- Channel B: Supabase DB Webhook & Authenticated CMS PRF PDF Renderer ---
     const webhookSecret = Deno.env.get("AI_OFFICE_WEBHOOK_SECRET");
     const authToken = (req.headers.get("Authorization") ?? "").replace(/^Bearer\s+/i, "").trim();
     const serviceRoleKey = (Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "").trim();
     const secretKeys = (Deno.env.get("SUPABASE_SECRET_KEYS") ?? "").split(",").map((s) => s.trim()).filter(Boolean);
     const isValidServiceBearer = Boolean(authToken && (authToken === serviceRoleKey || secretKeys.includes(authToken)));
+
+    if (String(body?.channel || "") === "render_prf_pdf") {
+      let authorized = isValidServiceBearer;
+      if (!authorized && authToken) {
+        const { data: uData } = await adminDb.auth.getUser(authToken).catch(() => ({ data: { user: null } }));
+        if (uData?.user?.id) authorized = true;
+      }
+      if (!authorized) {
+        return new Response(JSON.stringify({ error: "Unauthorized." }), {
+          status: 401,
+          headers: { ...corsHeaders, "Content-Type": "application/json" },
+        });
+      }
+      const { generateOfficialPrfPdfAndPng } = await import("../_shared/prf-pdf-generator.ts");
+      let prfObj: any = null;
+      if (isValidServiceBearer && body?.sample_prf && typeof body.sample_prf === "object") {
+        prfObj = body.sample_prf;
+      } else {
+        let q = adminDb.from("payment_request_forms").select("*");
+        if (body?.prf_id) q = q.eq("id", String(body.prf_id));
+        else if (body?.prf_no) q = q.ilike("prf_no", String(body.prf_no).trim());
+        else {
+          return new Response(JSON.stringify({ error: "prf_id or prf_no required." }), {
+            status: 400,
+            headers: { ...corsHeaders, "Content-Type": "application/json" },
+          });
+        }
+        const { data: row } = await q.limit(1).maybeSingle();
+        prfObj = row;
+      }
+      if (!prfObj) {
+        return new Response(JSON.stringify({ error: "PRF not found." }), {
+          status: 404,
+          headers: { ...corsHeaders, "Content-Type": "application/json" },
+        });
+      }
+      const rendered = await generateOfficialPrfPdfAndPng(adminDb, prfObj, {
+        includeOdooAttachment: body?.include_odoo_attachment !== false,
+      });
+      const wantPng = String(body?.output || "pdf").toLowerCase() === "png";
+      return new Response(wantPng ? rendered.previewPngBytes : rendered.pdfBytes, {
+        status: 200,
+        headers: {
+          ...corsHeaders,
+          "Content-Type": wantPng ? "image/png" : "application/pdf",
+          "Content-Disposition": `inline; filename="${wantPng ? rendered.pngFilename : rendered.pdfFilename}"`,
+          "X-Report-Filename": wantPng ? rendered.pngFilename : rendered.pdfFilename,
+          "X-Prf-No": rendered.prfNo,
+          "X-Total-Idr": String(rendered.totalAmountIdr),
+          "X-Merged-Attachments": String(rendered.mergedAttachmentPages),
+        },
+      });
+    }
+
     if (webhookSecret && req.headers.get("x-ai-office-webhook-secret") !== webhookSecret && !isValidServiceBearer) {
       return new Response(JSON.stringify({ error: "Invalid webhook secret." }), {
         status: 401,
@@ -512,16 +566,18 @@ Deno.serve(async (req: Request) => {
           `  - draft_reimbursements | misc_reimbursements (khusus MISC non-expense + bukti transfer) | all_reimbursements (gabungan hr.expense + MISC)\n` +
           `  - draft_bills | all_bills (semua Vendor Bills & Receipts AP) | customer_invoices (semua Customer Invoices AR)\n` +
           `  - journal_entries (semua jurnal MISC/Bank/Cash/dll, isi journal_code mis. "MISC") | general_ledger (Buku Besar account.move.line, isi account_query / journal_code) | trial_balance (Neraca Saldo per CoA) | payments (semua pembayaran kas/bank) | custom_odoo_query (tabel Odoo apa pun mis. purchase.order / sale.order).\n` +
+          `• PAYMENT REQUEST FORM (PRF) RESMI PILARK: Anda BISA langsung membantu membuat, mengedit Draft, mencari, dan mencetak PDF resmi Payment Request Form (PRF) di CMS (prf_list_and_search, prf_create_or_update_draft, prf_send_official_pdf_wa, prf_update_status)! Penomoran PRF otomatis mengikuti urutan resmi Document Register bersama PO & Quotation (format PRF.XXX.DDMM.YY), mendukung pembayaran berbasis PO (DP/Pelunasan) maupun Non-PO (tagihan/jasa/operasional), dan langsung muncul di CMS Expense Center & Document Register. Begitu Draft PRF dibuat, LANGSUNG kirim PDF & preview resminya via prf_send_official_pdf_wa(format="both"). Untuk mengubah status ke Approved/Paid, tunggu persetujuan eksplisit dari ${managerName} atau Direksi.\n` +
           `• DOKUMEN & LAMPIRAN SPESIFIK ODOO: Jika ${managerName} meminta 1 dokumen/scan/PDF/faktur/PO/bukti bayar tertentu di Odoo, WAJIB panggil odoo_list_attachments lalu kirim file ASLINYA via odoo_send_attachment_wa.\n` +
           `• DILARANG MENUNDA ("Sebentar ya Bu saya cek dulu") atau mengaku sudah mengirim file jika tool pengiriman belum benar-benar sukses (ok=true)!\n` +
-          `Akses Odoo 3 Tingkat aktif: (1) odoo_accounting_overview / odoo_audit_reimbursements / odoo_read_records / odoo_list_attachments / finance_send_executive_report_wa / pilark_send_executive_report_wa / finance_get_odoo_director_snapshot / finance_get_expense_inputs, (2) odoo_manage_draft untuk buat/edit Draft, (3) odoo_execute_sensitive_action untuk aksi sensitif (Post/Approve/Pay/Cancel/Delete) wajib 2 langkah (buat ref FIN-XXXX dulu — JANGAN pernah membuat permintaan posting/approval yang tidak diminta!).${pendingNote}\n` +
-          `Kirim balasan 1 kali saja via finance_send_private_wa (message_kind="reply") kecuali sudah mengirim laporan/file lengkap dengan caption jelas via finance_send_executive_report_wa, pilark_send_executive_report_wa, atau odoo_send_attachment_wa.`,
+          `Akses Odoo 3 Tingkat aktif: (1) odoo_accounting_overview / odoo_audit_reimbursements / odoo_read_records / odoo_list_attachments / finance_send_executive_report_wa / pilark_send_executive_report_wa / prf_list_and_search / prf_send_official_pdf_wa / finance_get_odoo_director_snapshot / finance_get_expense_inputs, (2) odoo_manage_draft & prf_create_or_update_draft untuk buat/edit Draft, (3) odoo_execute_sensitive_action & prf_update_status untuk aksi sensitif (Post/Approve/Pay/Cancel/Delete) wajib persetujuan eksplisit.${pendingNote}\n` +
+          `Kirim balasan 1 kali saja via finance_send_private_wa (message_kind="reply") kecuali sudah mengirim laporan/file lengkap dengan caption jelas via finance_send_executive_report_wa, prf_send_official_pdf_wa, pilark_send_executive_report_wa, atau odoo_send_attachment_wa.`,
       });
 
       const calledFinSend = (res.toolTrace || []).some(
         (t) =>
           (t.tool === "finance_send_private_wa" ||
             t.tool === "finance_send_executive_report_wa" ||
+            t.tool === "prf_send_official_pdf_wa" ||
             t.tool === "pilark_send_executive_report_wa" ||
             t.tool === "odoo_send_attachment_wa") &&
           t.status === "executed",
@@ -687,7 +743,8 @@ Deno.serve(async (req: Request) => {
           `   • draft_reimbursements | misc_reimbursements (khusus MISC non-hr.expense + bukti transfer) | all_reimbursements (gabungan hr.expense + MISC)\n` +
           `   • draft_bills | all_bills (semua Vendor Bills & Receipts AP) | customer_invoices (semua Customer Invoices AR)\n` +
           `   • journal_entries (semua jurnal MISC/Bank/Cash/dll, isi journal_code mis. "MISC") | general_ledger (Buku Besar account.move.line, isi account_query/journal_code) | trial_balance (Neraca Saldo per CoA) | payments (semua pembayaran kas/bank) | custom_odoo_query (tabel Odoo mana pun mis. purchase.order/sale.order).\n` +
-          `   DILARANG KERAS menulis "sudah saya siapkan/kirimkan" jika tool belum benar-benar dieksekusi dengan ok=true!`
+          `   DILARANG KERAS menulis "sudah saya siapkan/kirimkan" jika tool belum benar-benar dieksekusi dengan ok=true!\n` +
+          `4. PEMBUATAN PAYMENT REQUEST FORM (PRF) RESMI PILARK: Kapan pun ${execMember.short_name} meminta dibuatkan / dicek / dikirimkan PDF Payment Request Form (PRF) — baik berbasis PO (DP/Pelunasan) maupun Non-PO (tagihan/jasa/invoice langsung) — gunakan prf_list_and_search, prf_create_or_update_draft (otomatis mendapat nomor urut resmi Document Register PRF.XXX.DDMM.YY bersama QL/PO/Surat & langsung masuk CMS Expense Center + Document Register!), lalu LANGSUNG kirim PDF & preview resminya via prf_send_official_pdf_wa(format="both")! Untuk ubah status ke Approved/Paid, pakai prf_update_status hanya saat diminta eksplisit.`
         : "";
       const mediaNote = spreadsheetText
         ? `\n\n${spreadsheetText}\n(WAJIB baca setiap sheet & total angka Excel di atas secara cermat, lalu bandingkan dengan hasil live odoo_audit_reimbursements / tools Anda untuk menjelaskan letak kesamaan dan selisihnya secara persis!)`
@@ -714,7 +771,7 @@ Deno.serve(async (req: Request) => {
             : "") +
           `Periksa data live CMS/ERP/Odoo menggunakan tools Anda sebelum menjawab pertanyaan angka/status agar 100% akurat (jangan mengarang data).${pendingOdooNote}${universalVisualReportTip}${rdVisualTip}${odooAttachmentTip}${financeReportTip}\n` +
           `${rosterTip}\n` +
-          `WAJIB kirim balasan 1 kali saja via tool executive_send_private_wa (kecuali kamu sudah mengirim file/laporan/gambar lengkap dengan caption jelas via pilark_send_executive_report_wa, finance_send_executive_report_wa, odoo_send_attachment_wa, atau research_send_visual_report_wa dan tidak perlu pesan teks tambahan).`,
+          `WAJIB kirim balasan 1 kali saja via tool executive_send_private_wa (kecuali kamu sudah mengirim file/laporan/gambar lengkap dengan caption jelas via pilark_send_executive_report_wa, finance_send_executive_report_wa, prf_send_official_pdf_wa, odoo_send_attachment_wa, atau research_send_visual_report_wa dan tidak perlu pesan teks tambahan).`,
       });
 
       // Safety net: if model answered directly without calling a WA delivery tool, deliver its reply cleanly
@@ -724,6 +781,7 @@ Deno.serve(async (req: Request) => {
             t.tool === "pilark_send_executive_report_wa" ||
             t.tool === "research_send_visual_report_wa" ||
             t.tool === "finance_send_executive_report_wa" ||
+            t.tool === "prf_send_official_pdf_wa" ||
             t.tool === "odoo_send_attachment_wa") &&
           t.status === "executed",
       );

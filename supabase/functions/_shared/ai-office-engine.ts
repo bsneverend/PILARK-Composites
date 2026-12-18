@@ -413,7 +413,17 @@ export async function runAgentTask(opts: RunAgentOptions): Promise<RunAgentResul
   const extraPrivateTools = [
     ...(isExecPrivateChannel ? ["executive_send_private_wa"] : []),
     ...(canUsePrivateOdooAttachments ? ["odoo_list_attachments", "odoo_send_attachment_wa"] : []),
-    ...(canUseExecutiveFinanceReport ? ["finance_send_executive_report_wa", "odoo_audit_reimbursements", "odoo_accounting_overview"] : []),
+    ...(canUseExecutiveFinanceReport
+      ? [
+          "finance_send_executive_report_wa",
+          "odoo_audit_reimbursements",
+          "odoo_accounting_overview",
+          "prf_list_and_search",
+          "prf_create_or_update_draft",
+          "prf_send_official_pdf_wa",
+          "prf_update_status",
+        ]
+      : []),
     ...(canUseUniversalVisualReport ? ["pilark_send_executive_report_wa"] : []),
   ];
   const allowedToolNames = isExecPrivateChannel

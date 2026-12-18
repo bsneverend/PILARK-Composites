@@ -671,7 +671,7 @@
 <section class="view" id="view-document-register">
 <div class="section-intro accounting-intro"><div><h2>Document Register</h2><p>Central register for official quotations, purchase orders and company correspondence.</p></div></div>
 <div class="panel">
-<div class="document-register-toolbar"><input id="documentRegisterSearch" type="search" placeholder="Search number, customer, recipient, project or subject…"><select id="documentRegisterType"><option value="all">All document types</option><option value="quotation">Quotations</option><option value="purchase_order">Purchase Orders</option><option value="letter">Company Letters</option></select><select id="documentRegisterStatus"><option value="all">All statuses</option></select></div>
+<div class="document-register-toolbar"><input id="documentRegisterSearch" type="search" placeholder="Search number, customer, recipient, project or subject…"><select id="documentRegisterType"><option value="all">All document types</option><option value="quotation">Quotations</option><option value="purchase_order">Purchase Orders</option><option value="payment_request_form">Payment Request Forms (PRF)</option><option value="letter">Company Letters</option></select><select id="documentRegisterStatus"><option value="all">All statuses</option></select></div>
 <div class="accounting-table-wrap"><table class="accounting-table"><thead><tr><th>Document Type</th><th>Document Number</th><th>Date</th><th>Customer / Recipient</th><th>Project / Subject</th><th class="num">Total</th><th>Status</th><th>Details</th></tr></thead><tbody id="documentRegisterBody"><tr><td colspan="8" class="accounting-empty">Loading register…</td></tr></tbody></table></div>
 </div>
 <div id="documentRegisterDetail" class="crm-modal" hidden><div class="crm-modal-backdrop" data-document-close></div><div class="crm-modal-card document-register-detail-card" role="dialog" aria-modal="true" aria-labelledby="documentRegisterDetailTitle"><div class="crm-modal-head"><div><div class="eyebrow">DOCUMENT DETAILS</div><h2 id="documentRegisterDetailTitle">Document</h2><p id="documentRegisterDetailSubtitle"></p></div><button class="crm-modal-close" type="button" data-document-close aria-label="Close">×</button></div><div id="documentRegisterDetailBody" class="document-register-detail-body"></div></div></div>
@@ -819,6 +819,7 @@
 </div>
 <div id="expenseSubtabs" class="expense-subtabs" role="tablist" aria-label="Expense Center sections">
   <button type="button" role="tab" class="expense-subtab active" data-expense-tab="input" aria-selected="true">Expense Input &amp; Transactions</button>
+  <button type="button" role="tab" class="expense-subtab" data-expense-tab="prf" aria-selected="false">Payment Requests (PRF) <span id="prfCountBadge" class="expense-tab-pill">0</span></button>
   <button type="button" role="tab" class="expense-subtab" data-expense-tab="wa-history" aria-selected="false">WA Reimburse History <span id="waReimbHistoryCount" class="expense-tab-pill">0</span></button>
   <button type="button" role="tab" class="expense-subtab" data-expense-tab="wa-directory" aria-selected="false">Employee WA Directory <span id="waEmpDirCount" class="expense-tab-pill">0</span></button>
 </div>
@@ -992,6 +993,85 @@
         <table class="accounting-table">
           <thead><tr><th>Employee</th><th>WhatsApp</th><th>Dept / Role</th><th>Odoo Link</th><th>Status</th><th>Actions</th></tr></thead>
           <tbody id="waEmpDirBody"><tr><td colspan="6">Loading employee directory…</td></tr></tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- SUB-TAB 4: PAYMENT REQUEST FORMS (PRF) -->
+<div id="expenseTabPrf" class="expense-tab-pane" hidden>
+  <div class="wa-reimb-banner">
+    <div>
+      <strong>Payment Request Form (PRF) — Terhubung ke Document Register &amp; Clara AI</strong>
+      Setiap PRF otomatis mendapat nomor urut resmi Document Register (sama seperti PO &amp; Quotation: <b id="prfNextNoPreview">PRF.022.1812.26</b>), mendukung pembayaran berbasis PO (DP/Pelunasan) maupun Non-PO langsung, dan siap cetak PDF resmi A4.
+    </div>
+  </div>
+  <div class="wa-dir-layout">
+    <div class="panel">
+      <div class="panel-head"><div><h2>New Payment Request Form (PRF)</h2><p>Buat draft PRF PO atau Non-PO secara manual, atau minta Clara via WhatsApp.</p></div></div>
+      <form id="prfCreateForm" class="accounting-form">
+        <div class="accounting-form-row">
+          <label>Category
+            <select id="prfCategory">
+              <option value="po_dp">PO Down Payment (DP)</option>
+              <option value="po_pelunasan">PO Pelunasan / Settlement</option>
+              <option value="vendor_bill">Vendor Bill / Invoice</option>
+              <option value="vendor_payment" selected>Pembayaran Vendor / Supplier</option>
+              <option value="operational">Biaya Operasional / Jasa</option>
+              <option value="reimbursement_batch">Batch Reimbursement (ERF)</option>
+              <option value="other">Lainnya</option>
+            </select>
+          </label>
+          <label>Link Purchase Order (Optional)
+            <select id="prfPoSelect"><option value="">Non-PO / Direct Payment…</option></select>
+          </label>
+        </div>
+        <div class="accounting-form-row">
+          <label>Payee / Vendor Name<input id="prfPayeeName" required maxlength="160" placeholder="Contoh: PT Harsa Avirodha Nawasena"></label>
+          <label>PRF Date<input id="prfDate" type="date" required></label>
+        </div>
+        <div class="accounting-form-row">
+          <label>Payment Stage
+            <select id="prfStage">
+              <option value="FULL">Full Payment</option>
+              <option value="DP">DP (Down Payment)</option>
+              <option value="PELUNASAN">Pelunasan</option>
+              <option value="TERMIN">Termin</option>
+              <option value="OTHER">Other</option>
+            </select>
+          </label>
+          <label>Percentage % (Optional)<input id="prfPercentage" type="number" min="0" max="100" step="0.01" placeholder="e.g. 35 or 65"></label>
+        </div>
+        <div class="accounting-form-row">
+          <label>Total Amount (IDR)<input id="prfAmount" type="number" min="1" step="0.01" required placeholder="0"></label>
+          <label>Due Date (Optional)<input id="prfDueDate" type="date"></label>
+        </div>
+        <label>Purpose / Perihal Pembayaran<input id="prfPurpose" required maxlength="240" placeholder="Contoh: Pelunasan 65% PO.007.1111.26 Fabrikasi Roll Plate"></label>
+        <div class="accounting-form-row">
+          <label>Bank Name<input id="prfBankName" maxlength="80" placeholder="Contoh: Bank Mandiri / BCA"></label>
+          <label>Account Number<input id="prfBankAccount" maxlength="60" placeholder="No. Rekening tujuan"></label>
+        </div>
+        <div class="accounting-form-row">
+          <label>Account Holder (a.n.)<input id="prfBankHolder" maxlength="140" placeholder="Nama pemilik rekening"></label>
+          <label>Invoice / Bill Ref (Optional)<input id="prfReference" maxlength="120" placeholder="No. Invoice / BILL Odoo"></label>
+        </div>
+        <label>Notes / Instructions<input id="prfNotes" maxlength="300" placeholder="Catatan tambahan opsional"></label>
+        <div id="prfFormStatus" class="content-status"></div>
+        <div class="transaction-form-actions">
+          <button id="prfCreateBtn" type="submit" class="primary-btn">Create PRF Draft →</button>
+        </div>
+      </form>
+    </div>
+    <div class="panel">
+      <div class="panel-head">
+        <div><h2>Payment Request Forms (PRF)</h2><p>Daftar seluruh PRF yang dibuat di CMS maupun oleh Clara via WhatsApp.</p></div>
+        <button id="prfRefreshBtn" class="text-btn" type="button">Refresh ↻</button>
+      </div>
+      <div class="accounting-table-wrap">
+        <table class="accounting-table">
+          <thead><tr><th>PRF No.</th><th>Date</th><th>Payee / PO</th><th>Purpose</th><th class="num">Amount</th><th>Status</th><th>Actions</th></tr></thead>
+          <tbody id="prfListBody"><tr><td colspan="7">Loading Payment Request Forms…</td></tr></tbody>
         </table>
       </div>
     </div>
@@ -1452,4 +1532,4 @@
 <div class="crm-modal" id="purchaseDocumentModal" hidden><div class="crm-modal-backdrop" data-purchase-close></div><div class="crm-modal-card purchase-document-modal-card" role="dialog" aria-modal="true" aria-labelledby="purchaseDocumentTitle"><div class="crm-modal-head"><div><div class="eyebrow">Purchase Document</div><h2 id="purchaseDocumentTitle">RFQ</h2><p id="purchaseDocumentMessage">Review purchase document.</p></div><button id="purchaseDocumentClose" class="crm-modal-close" type="button" aria-label="Close">×</button></div><div id="purchaseDocumentPreview" class="purchase-document-preview"></div><div class="crm-modal-form-actions purchase-document-actions"><button id="purchaseDocumentPrint" class="accounting-small-btn" type="button" hidden>Print / Save PDF</button><button id="purchaseDocumentCloseBtn" class="accounting-small-btn" type="button">Close</button></div></div></div>
 <div class="crm-modal purchase-rfq-modal" id="purchaseRfqModal" hidden><div class="crm-modal-backdrop" data-rfq-close></div><div class="crm-modal-card purchase-rfq-modal-card"><div class="crm-modal-head"><div><div class="eyebrow">Purchase</div><h2 id="purchaseRfqTitle">New Request for Quotation</h2><p id="purchaseRfqDescription">Create a supplier RFQ without leaving the Purchase screen.</p></div><button id="purchaseRfqClose" class="crm-modal-close" type="button" aria-label="Close">×</button></div><form id="purchaseForm" class="accounting-form purchase-rfq-form"><div class="quotation-header-grid"><label>Vendor<select id="purchasePartner" required></select></label><label>RFQ Date<input id="purchaseDate" type="date" required></label><label>Valid Until<input id="purchaseValidity" type="date"></label><label>Payment Terms / Termin Pembayaran<select id="purchasePaymentTerms"><option value="DP 35% dan Pelunasan 65% Sebelum Dikirim" selected>DP 35% dan Pelunasan 65% Sebelum Dikirim</option><option value="Cash Before Delivery">Cash Before Delivery</option><option value="30 Hari">30 Hari</option><option value="45 Hari">45 Hari</option><option value="60 Hari">60 Hari</option><option value="custom">Custom…</option></select><input id="purchasePaymentTermsCustom" type="text" placeholder="Custom payment terms" hidden></label><label class="quotation-reference">Reference<input id="purchaseReference" placeholder="Supplier RFQ / reference"></label></div><div class="quotation-items-section"><div class="quotation-section-title"><div><strong>Purchase Items</strong><span>Enter products, quantities, pricing and expense account. Product source: <b>Inventory → Stock</b> (active inventory master).</span></div><button id="addPurchaseLine" type="button" class="accounting-small-btn">+ Add line</button></div><div class="purchase-line-head"><span>Product (Inventory Master)</span><span>Description</span><span>Qty</span><span>Unit price</span><span>Discount %</span><span>Tax %</span><span>Expense account</span><span></span></div><div id="purchaseLines" class="purchase-lines"></div></div><div class="purchase-totals"><span>Subtotal <b id="purchaseSubtotal">Rp0</b></span><span>Input VAT <b id="purchaseTax">Rp0</b></span><strong>Total <b id="purchaseTotal">Rp0</b></strong></div><div class="quotation-terms-grid"><label class="quotation-wide">Notes<textarea id="purchaseNotes" rows="4" placeholder="Procurement notes / terms"></textarea></label></div><div class="quotation-save-row"><button id="purchaseFormCancel" class="accounting-small-btn" type="button">Cancel</button><button class="primary-btn" type="submit">Create RFQ →</button></div></form></div></div>
 </div>
-</main></div><script src="admin.js?v=20261218-pic-dd-v8"></script><script src="whatsapp-inbox.js?v=20261217-clara-v6"></script><script src="sales.js?v=20261111-global-numbering-v8"></script><script src="purchase.js?v=20261116-payment-terms-v1"></script><script src="inventory.js?v=20261010-product-prices-v2"></script><script src="bank-reconciliation.js?v=20261006-stable-pre-floating"></script><script src="general-ledger.js?v=20261009-odoo-gl-v10"></script><script src="transaction-input.js?v=20261217-wa-reimb-v6"></script><script src="document-register.js?v=20261104-v1"></script><script src="https://cdn.jsdelivr.net/npm/three@0.147.0/build/three.min.js"></script><script src="virtual-office-3d.js?v=20261217-props-v9"></script><script src="virtual-office.js?v=20261217-jacking-v34"></script></body></html>
+</main></div><script src="admin.js?v=20261218-pic-dd-v8"></script><script src="whatsapp-inbox.js?v=20261217-clara-v6"></script><script src="sales.js?v=20261111-global-numbering-v8"></script><script src="purchase.js?v=20261116-payment-terms-v1"></script><script src="inventory.js?v=20261010-product-prices-v2"></script><script src="bank-reconciliation.js?v=20261006-stable-pre-floating"></script><script src="general-ledger.js?v=20261009-odoo-gl-v10"></script><script src="transaction-input.js?v=20261218-prf-v1"></script><script src="document-register.js?v=20261218-prf-v1"></script><script src="https://cdn.jsdelivr.net/npm/three@0.147.0/build/three.min.js"></script><script src="virtual-office-3d.js?v=20261217-props-v9"></script><script src="virtual-office.js?v=20261217-jacking-v34"></script></body></html>
