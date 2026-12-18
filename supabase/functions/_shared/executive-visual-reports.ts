@@ -550,7 +550,10 @@ async function buildDocumentSpec(
         col2Badge: trunc(o.product || "FRP", 12).toUpperCase(),
         col3Title: o.opportunity_name || acc?.company_name || "Prospek B2B",
         col3Sub: `${acc?.company_name || "Klien B2B"}${o.next_action ? ` · Next: ${o.next_action}` : ""}`,
-        col4Text: o.sales_owner || "Tim Sales PILARK",
+        col4Text:
+          o.sales_owner && !/^[0-9a-f]{8}-[0-9a-f]{4}-/i.test(String(o.sales_owner).trim())
+            ? String(o.sales_owner)
+            : "Tim Sales PILARK",
         col5Pill: st.toUpperCase(),
         col5Tone: tone,
         col6Value: val > 0 ? formatIdr(val) : "Estimasi TBD",
