@@ -163,24 +163,17 @@ Deno.serve(async (req: Request) => {
         return rp.auto_web_template === true || rp.auto_template_attempted === true;
       });
 
-      const autoTplName = (Deno.env.get("WHATSAPP_WEB_REPLY_TEMPLATE") ?? "pilark_web_chat_reply_v2").trim();
+      const autoTplName = (Deno.env.get("WHATSAPP_WEB_REPLY_TEMPLATE") ?? "pilark_nadia_web_reply").trim();
       const autoTplLang = (Deno.env.get("WHATSAPP_WEB_REPLY_TEMPLATE_LANG") ?? "id").trim();
       const validPhone = /^\d{9,15}$/.test(String(conversation.wa_id || ""));
 
       if (!alreadySentTemplate24h && autoTplName && validPhone) {
         const nameParam = toTemplateParam(conversation.customer_name || "Bapak/Ibu", 60) || "Bapak/Ibu";
-        const refParam = `Chat #${String(conversation.id || "").slice(0, 6).toUpperCase() || "WEB"}`;
         const replyParam = toTemplateParam(message, 860);
-        const tplParams = autoTplName.endsWith("_v2")
-          ? [
-              { type: "text", text: nameParam },
-              { type: "text", text: refParam },
-              { type: "text", text: replyParam },
-            ]
-          : [
-              { type: "text", text: nameParam },
-              { type: "text", text: replyParam },
-            ];
+        const tplParams = [
+          { type: "text", text: nameParam },
+          { type: "text", text: replyParam },
+        ];
         const tplPayload = {
           messaging_product: "whatsapp",
           recipient_type: "individual",

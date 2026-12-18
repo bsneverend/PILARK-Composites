@@ -65,7 +65,7 @@ Deno.serve(async (req: Request) => {
         {
           name: introTemplate,
           language: templateLang,
-          category: "UTILITY",
+          category: "MARKETING",
           parameter_format: "POSITIONAL",
           components: [
             {
@@ -177,7 +177,7 @@ Deno.serve(async (req: Request) => {
       if (!apiToken || !wabaId) {
         return jsonResponse({ ok: false, error: "WHATSAPP_ACCESS_TOKEN atau WHATSAPP_WABA_ID belum diatur." }, 400);
       }
-      const tplName = String(body.name ?? Deno.env.get("WHATSAPP_WEB_REPLY_TEMPLATE") ?? "pilark_web_chat_reply_v2").trim();
+      const tplName = String(body.name ?? Deno.env.get("WHATSAPP_WEB_REPLY_TEMPLATE") ?? "pilark_nadia_web_reply").trim();
       const tplLang = String(body.language ?? Deno.env.get("WHATSAPP_WEB_REPLY_TEMPLATE_LANG") ?? "id").trim();
 
       const listRes = await fetch(
@@ -210,20 +210,20 @@ Deno.serve(async (req: Request) => {
       const payload = {
         name: tplName,
         language: tplLang,
-        category: "UTILITY",
+        category: "MARKETING",
         parameter_format: "POSITIONAL",
         components: [
           {
             type: "BODY",
             text:
-              "Halo {{1}}, terima kasih sudah menghubungi PILARK Composites di website kami ({{2}}). " +
-              "Ini Nadia dari tim PILARK, izin lanjutkan jawabannya lewat WhatsApp ya: {{3}}. " +
-              "Kalau masih ada yang ingin ditanyakan, langsung balas di sini saja.",
+              "Halo {{1}}, terima kasih banyak sudah menghubungi PILARK Composites melalui website kami.\n\n" +
+              "Saya Nadia dari tim PILARK Composites, izin meneruskan tanggapan atas pertanyaan Anda langsung melalui WhatsApp agar komunikasi kita lebih cepat dan nyaman:\n\n" +
+              "{{2}}\n\n" +
+              "Jika masih ada hal yang ingin didiskusikan terkait spesifikasi produk, kebutuhan proyek, atau penawaran harga, silakan langsung chat saya kapan saja ya. Dengan senang hati saya bantu.",
             example: {
               body_text: [[
                 "Budi Santoso",
-                "Chat #A1B2",
-                "Kami menyediakan FRP Grating Molded dan Pultruded. Boleh info ukuran dan kebutuhan proyeknya?",
+                "Kami menyediakan FRP Grating Molded dan Pultruded serta GRP Jacking Pipe sesuai spesifikasi proyek Anda. Boleh diinfokan ukuran dan estimasi volumenya?",
               ]],
             },
           },
