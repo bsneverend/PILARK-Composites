@@ -2181,7 +2181,8 @@ export const PILARK_TOOLS: Record<string, ToolDeclaration> = {
         progress: { type: "NUMBER", description: "Real completion progress percentage (0 to 100)." },
         status: { type: "STRING", enum: ["planned", "in_progress", "completed", "delayed", "on_hold"] },
         priority: { type: "STRING", enum: ["low", "normal", "high", "critical"] },
-        assignee: { type: "STRING" },
+        assignee: { type: "STRING", description: "PIC / assignee name (pass empty string '' to clear PIC)." },
+        apply_to_children: { type: "BOOLEAN", description: "When updating assignee/PIC on a Group (e.g. '1') or Work Package (e.g. '1.2'), set true to assign all sub-activities under it at once." },
         deliverable: { type: "STRING" },
         dependency: { type: "STRING" },
         document_url: { type: "STRING" },
@@ -2226,8 +2227,12 @@ export const PILARK_TOOLS: Record<string, ToolDeclaration> = {
           last_updated_by_name: actorName,
           last_update_source: actorSource,
         };
-        for (const k of ["name", "priority", "assignee", "deliverable", "dependency", "document_url", "risk", "result_summary", "notes", "is_milestone"]) {
+        for (const k of ["name", "priority", "deliverable", "dependency", "document_url", "risk", "result_summary", "notes", "is_milestone"]) {
           if (args[k] !== undefined && args[k] !== null && args[k] !== "") patch[k] = args[k];
+        }
+        if (args.assignee !== undefined) {
+          const cleanAssignee = String(args.assignee ?? "").trim();
+          patch.assignee = cleanAssignee || null;
         }
 
         const nextStart = args.start_week !== undefined && args.start_week !== null ? Math.max(1, Math.min(76, Math.round(Number(args.start_week)))) : existing.start_week;
@@ -2276,6 +2281,22 @@ export const PILARK_TOOLS: Record<string, ToolDeclaration> = {
           .select("id, code, name, level, start_week, end_week, baseline_start_week, baseline_end_week, status, progress, assignee, risk, result_summary, notes")
           .single();
         if (error) return { ok: false, error: error.message };
+
+        // Optional bulk PIC assignment to all child sub-activities under this Group / Work Package
+        let childrenAssignedCount = 0;
+        if (args.apply_to_children && args.assignee !== undefined && existing.code) {
+          const { data: updatedKids } = await ctx.adminDb
+            .from("research_schedule_items")
+            .update({
+              assignee: patch.assignee,
+              updated_at: nowIso,
+              last_updated_by_name: actorName,
+              last_update_source: actorSource,
+            })
+            .like("code", `${String(existing.code).trim()}.%`)
+            .select("id");
+          childrenAssignedCount = (updatedKids || []).length;
+        }
 
         // Log audit history
         const scheduleChanged = nextStart !== existing.start_week || nextEnd !== existing.end_week;
@@ -2350,7 +2371,7 @@ export const PILARK_TOOLS: Record<string, ToolDeclaration> = {
           await ctx.adminDb.from("research_schedule_items").update(ancPatch).eq("id", anc.id);
         }
 
-        return { ok: true, updated_activity: updated, updated_by: actorName };
+        return { ok: true, updated_activity: updated, children_assigned_count: childrenAssignedCount, updated_by: actorName };
       }
 
       if (!args.code || !args.name) {

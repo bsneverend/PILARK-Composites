@@ -27,6 +27,7 @@ import {
   publishPostSimultaneous,
   publishToTikTok,
 } from "../_shared/social-connectors.ts";
+import { sendResearchTeamWhatsApp } from "../_shared/whatsapp.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -425,6 +426,66 @@ Deno.serve(async (req: Request) => {
 
       const { data: updated } = await adminDb.from("social_media_comments").select("*").eq("id", inserted.id).maybeSingle();
       return jsonResponse({ ok: result.ok, comment: updated, answer: result.answer, toolTrace: result.toolTrace });
+    }
+
+    if (action === "research_ask_pic_wa") {
+      if (!auth.canManage && !auth.permissions.includes("research.manage")) {
+        return jsonResponse({ error: "Insufficient permissions for Research Schedule coordination." }, 403);
+      }
+      const { data: team, error: teamErr } = await adminDb
+        .from("research_team_whatsapp_directory")
+        .select("id, member_name, role_title, wa_phone, receive_alerts, is_active")
+        .eq("is_active", true)
+        .order("member_name", { ascending: true });
+      if (teamErr) return jsonResponse({ error: teamErr.message }, 400);
+
+      const activeTargets = (team || []).filter((m: any) => m.receive_alerts !== false && m.wa_phone);
+      if (!activeTargets.length) {
+        return jsonResponse({ error: "Belum ada anggota Tim R&D aktif yang menerima notifikasi WA di direktori." }, 400);
+      }
+
+      const { data: groups } = await adminDb
+        .from("research_schedule_items")
+        .select("code, name, assignee")
+        .eq("level", 1)
+        .order("sort_order", { ascending: true });
+
+      const groupLines = (groups || [])
+        .map((g: any) => `${g.code}. ${g.name}${g.assignee ? ` (PIC saat ini: ${g.assignee})` : " (belum ada PIC)"}`)
+        .join("\n");
+
+      const customNote = String(body?.custom_note || "").trim();
+      const results: Array<{ member_name: string; ok: boolean; error?: string | null }> = [];
+      for (const m of activeTargets) {
+        const msg =
+          `Halo ${m.member_name}, Kai dari tim R&D PILARK nih. Untuk merapikan kolom PIC di jadwal riset 76 minggu kita, boleh bantu konfirmasi grup atau sub-tugas mana saja yang menjadi tanggung jawab ${m.member_name} (atau rekan tim lainnya)?` +
+          (customNote ? `\n\nCatatan tambahan: ${customNote}` : "") +
+          `\n\nDaftar Grup Riset (WBS 1-11):\n${groupLines}\n\n` +
+          `Cukup balas langsung di chat WhatsApp ini ya (contoh: "Saya pegang Group 1 dan 2" atau sebutkan kode WBS-nya), nanti Kai langsung update otomatis kolom PIC-nya di jadwal riset. Terima kasih!`;
+
+        const sent = await sendResearchTeamWhatsApp(adminDb, {
+          waPhone: m.wa_phone,
+          teamMemberId: m.id,
+          memberName: m.member_name,
+          memberRole: m.role_title,
+          message: msg,
+          relatedCodes: (groups || []).map((g: any) => String(g.code)),
+        });
+        results.push({ member_name: m.member_name, ok: sent.ok, error: sent.error || null });
+      }
+
+      const sentCount = results.filter((r) => r.ok).length;
+      await adminDb.from("ai_office_activity_logs").insert({
+        agent_key: "content_rd",
+        event_type: "tool_executed",
+        cms_module: "research",
+        severity: sentCount > 0 ? "success" : "warning",
+        title: `Kai WA PIC Confirmation (${sentCount}/${results.length} terkirim)`,
+        detail: results.map((r) => `${r.member_name}: ${r.ok ? "terkirim" : r.error}`).join(" · "),
+        payload: { results },
+      });
+
+      return jsonResponse({ ok: sentCount > 0, sent_count: sentCount, total: results.length, results });
     }
 
     return jsonResponse({ error: `Unsupported action: ${action}` }, 400);

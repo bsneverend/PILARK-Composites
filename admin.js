@@ -868,6 +868,19 @@ function researchRenderRows(){
       ? '<div class="research-prog-display is-rollup" title="Rata-rata progres aktual dari sub-aktivitas"><span class="research-prog-track"><i class="research-prog-fill '+progTone+'" style="width:'+effProg+'%"></i></span><span class="research-prog-num">'+effProg+'%</span></div>'
       : '<button type="button" class="research-prog-pill" data-prog-popover="'+x.id+'" title="Klik untuk ubah progres '+researchEscape(x.code)+'"><span class="research-prog-track"><i class="research-prog-fill '+progTone+'" style="width:'+effProg+'%"></i></span><span class="research-prog-num">'+effProg+'%</span></button>';
 
+    const curPic=String(x.assignee||'').trim();
+    const activeTeamNames=(researchScheduleState.teamMembers||[])
+      .filter(m=>m&&m.is_active!==false&&m.member_name)
+      .map(m=>String(m.member_name).trim());
+    const uniqueTeamNames=[...new Set(activeTeamNames)];
+    const hasCustomPic=Boolean(curPic && !uniqueTeamNames.includes(curPic));
+    const picOpts=['<option value=""'+(curPic===''?' selected':'')+'>—</option>']
+      .concat(uniqueTeamNames.map(nm=>'<option value="'+researchEscape(nm)+'"'+(curPic===nm?' selected':'')+'>'+researchEscape(nm)+'</option>'))
+      .concat(hasCustomPic?['<option value="'+researchEscape(curPic)+'" selected>'+researchEscape(curPic)+'</option>']:[])
+      .concat(['<option value="__custom__">✎ Nama lain…</option>'])
+      .join('');
+    const picHtml='<select class="research-pic-select'+(curPic?'':' is-empty')+'" data-research-pic="'+x.id+'" title="'+(curPic?'PIC: '+researchEscape(curPic):'Belum ada PIC — klik untuk pilih dari Tim R&amp;D')+'" aria-label="PIC for '+researchEscape(x.code)+'">'+picOpts+'</select>';
+
     return '<tr class="research-row research-'+researchEscape(x.item_type)+(effStatus==='completed'?' is-completed-row':'')+'" data-research-id="'+x.id+'">'+
       '<td class="research-code">'+codeHtml+'</td>'+
       '<td class="research-name"><div class="research-name-cell-inner" style="padding-left:'+indent+'px">'+doneChk+
@@ -876,7 +889,7 @@ function researchRenderRows(){
       '</div></td>'+
       '<td class="research-status">'+statusHtml+'</td>'+
       '<td class="research-progress">'+progHtml+'</td>'+
-      '<td class="research-pic"><input class="research-pic-input" data-research-pic="'+x.id+'" value="'+researchEscape(x.assignee||'')+'" placeholder="PIC" aria-label="PIC for '+researchEscape(x.code)+'"></td>'+
+      '<td class="research-pic">'+picHtml+'</td>'+
       bar+'</tr>';
   }).join('')||'<tr><td colspan="81" class="research-empty">Tidak ada aktivitas riset yang cocok dengan filter saat ini.</td></tr>';
 
@@ -1047,21 +1060,48 @@ async function loadResearchNoteCounts(){
   }catch(_){}
 }
 
+async function loadResearchTeamMembersQuick(){
+  try{
+    const {data}=await window.PILARK_CMS.client
+      .from('research_team_whatsapp_directory')
+      .select('id,member_name,role_title,specialty,wa_phone,can_edit_schedule,receive_alerts,is_active')
+      .order('member_name',{ascending:true});
+    if(Array.isArray(data)){
+      researchScheduleState.teamMembers=data;
+      const b=document.getElementById('researchTeamCountBadge');
+      if(b)b.textContent=String(data.filter(m=>m.is_active!==false).length);
+      researchSyncTeamPicDatalist();
+    }
+  }catch(_){}
+}
+
+function researchSyncTeamPicDatalist(){
+  const dl=document.getElementById('researchTeamPicDatalist');
+  if(!dl)return;
+  const names=[...new Set((researchScheduleState.teamMembers||[])
+    .filter(m=>m&&m.is_active!==false&&m.member_name)
+    .map(m=>String(m.member_name).trim()))];
+  dl.innerHTML=names.map(nm=>'<option value="'+researchEscape(nm)+'"></option>').join('');
+}
+
 async function loadResearchSchedule(){
   if(!cloudReady()||!hasAdminPermission('research.manage'))return;
   const status=document.getElementById('researchScheduleStatus');
   if(status)status.textContent='Memuat jadwal riset…';
-  const {data,error}=await window.PILARK_CMS.client.from('research_schedule_items').select(RESEARCH_SELECT_COLS).order('sort_order',{ascending:true});
+  const [schedRes]=await Promise.all([
+    window.PILARK_CMS.client.from('research_schedule_items').select(RESEARCH_SELECT_COLS).order('sort_order',{ascending:true}),
+    loadResearchTeamMembersQuick(),
+    loadResearchNoteCounts()
+  ]);
+  const {data,error}=schedRes;
   if(error){if(status)status.textContent='Gagal memuat jadwal riset: '+error.message;return;}
   researchScheduleState.items=data||[]; researchScheduleState.loaded=true;
-  await loadResearchNoteCounts();
   researchRenderHeader();
   researchApplyCalculatedProgress();
   researchRecalculateParents();
   researchPopulateGroupDropdown();
   researchApplyFilters();
   if(status)status.textContent='';
-  loadResearchTeamCountBadge();
   if(researchScheduleState.activeTab==='logs')loadResearchGlobalLogs();
   if(researchScheduleState.activeTab==='team')loadResearchTeamAndWaLogs();
 }
@@ -1137,6 +1177,8 @@ async function loadResearchTeamAndWaLogs(){
   researchScheduleState.teamMembers=team;
   const badge=document.getElementById('researchTeamCountBadge');
   if(badge)badge.textContent=String(team.filter(m=>m.is_active).length);
+  researchSyncTeamPicDatalist();
+  if(researchScheduleState.loaded)researchApplyFilters();
 
   if(tbody){
     tbody.innerHTML=team.length?team.map(m=>'<tr>'+
@@ -1516,6 +1558,136 @@ async function researchApplyBulkShift(e){
   }catch(err){if(statusEl)statusEl.textContent='Gagal geser jadwal: '+err.message;}
 }
 
+/* ---------- BULK PIC MANAGER & KAI WHATSAPP CONFIRMATION ---------- */
+function researchOpenBulkPicModal(){
+  const modal=document.getElementById('researchBulkPicModal');
+  if(!modal)return;
+  const scopeSel=document.getElementById('researchBulkPicScope');
+  const picSel=document.getElementById('researchBulkPicAssignee');
+  const customWrap=document.getElementById('researchBulkPicCustomWrap');
+  const customInput=document.getElementById('researchBulkPicCustomInput');
+  const statusEl=document.getElementById('researchBulkPicStatus');
+  if(statusEl)statusEl.textContent='';
+  if(customWrap)customWrap.hidden=true;
+  if(customInput)customInput.value='';
+
+  if(scopeSel){
+    const groupsAndWps=researchScheduleState.items.filter(x=>Number(x.level||3)<=2);
+    scopeSel.innerHTML='<option value="__ALL__">Seluruh Jadwal Riset ('+researchScheduleState.items.length+' item WBS)</option>'+
+      groupsAndWps.map(x=>{
+        const prefix=Number(x.level)===1?'Group ':'  ↳ WP ';
+        return '<option value="'+researchEscape(x.code)+'">'+prefix+researchEscape(x.code)+' — '+researchEscape(x.name)+'</option>';
+      }).join('');
+  }
+  if(picSel){
+    const members=(researchScheduleState.teamMembers||[]).filter(m=>m&&m.is_active!==false&&m.member_name);
+    picSel.innerHTML='<option value="">— Kosongkan PIC (Belum ditugaskan)</option>'+
+      members.map(m=>'<option value="'+researchEscape(m.member_name)+'">'+researchEscape(m.member_name)+(m.role_title?' ('+researchEscape(m.role_title)+')':'')+'</option>').join('')+
+      '<option value="__custom__">✎ Ketik nama lain…</option>';
+  }
+  modal.hidden=false;
+}
+function researchCloseBulkPicModal(){
+  const modal=document.getElementById('researchBulkPicModal');
+  if(modal)modal.hidden=true;
+}
+async function researchApplyBulkPic(e){
+  e.preventDefault();
+  const scope=document.getElementById('researchBulkPicScope')?.value||'';
+  const rawPic=document.getElementById('researchBulkPicAssignee')?.value??'';
+  const customPic=document.getElementById('researchBulkPicCustomInput')?.value.trim()||'';
+  const statusEl=document.getElementById('researchBulkPicStatus');
+  const finalPic=rawPic==='__custom__'?customPic:rawPic.trim();
+  if(rawPic==='__custom__'&&!finalPic){
+    if(statusEl)statusEl.textContent='Silakan ketik nama PIC terlebih dahulu.';
+    return;
+  }
+  const targets=scope==='__ALL__'
+    ? researchScheduleState.items
+    : researchScheduleState.items.filter(x=>String(x.code)===scope||String(x.code).startsWith(scope+'.'));
+  if(!targets.length){
+    if(statusEl)statusEl.textContent='Tidak ada item WBS pada cakupan ini.';
+    return;
+  }
+  if(statusEl)statusEl.textContent='Menyimpan PIC untuk '+targets.length+' aktivitas…';
+  try{
+    const c=window.PILARK_CMS.client;
+    const actor=researchCurrentActorName();
+    const nowIso=new Date().toISOString();
+    const ids=targets.map(x=>x.id);
+    const {error}=await c.from('research_schedule_items')
+      .update({assignee:finalPic||null,last_updated_by_name:actor,last_update_source:'cms',updated_at:nowIso})
+      .in('id',ids);
+    if(error)throw error;
+    await loadResearchSchedule();
+    researchCloseBulkPicModal();
+    const topStatus=document.getElementById('researchScheduleStatus');
+    if(topStatus){
+      topStatus.textContent=finalPic
+        ? 'PIC "'+finalPic+'" diterapkan ke '+targets.length+' aktivitas.'
+        : 'PIC berhasil dikosongkan pada '+targets.length+' aktivitas.';
+      setTimeout(()=>{if(topStatus)topStatus.textContent='';},3500);
+    }
+  }catch(err){
+    if(statusEl)statusEl.textContent='Gagal menyimpan PIC: '+(err?.message||err);
+  }
+}
+async function researchClearAllPics(){
+  const filledCount=researchScheduleState.items.filter(x=>x.assignee&&String(x.assignee).trim()).length;
+  if(!filledCount){
+    const s=document.getElementById('researchBulkPicStatus');
+    if(s)s.textContent='Semua kolom PIC saat ini sudah kosong.';
+    return;
+  }
+  if(!confirm('Kosongkan kolom PIC pada '+filledCount+' aktivitas riset?'))return;
+  const statusEl=document.getElementById('researchBulkPicStatus');
+  if(statusEl)statusEl.textContent='Mengosongkan seluruh PIC…';
+  try{
+    const c=window.PILARK_CMS.client;
+    const actor=researchCurrentActorName();
+    const ids=researchScheduleState.items.filter(x=>x.assignee&&String(x.assignee).trim()).map(x=>x.id);
+    const {error}=await c.from('research_schedule_items')
+      .update({assignee:null,last_updated_by_name:actor,last_update_source:'cms',updated_at:new Date().toISOString()})
+      .in('id',ids);
+    if(error)throw error;
+    await loadResearchSchedule();
+    if(statusEl)statusEl.textContent='✓ Seluruh PIC ('+ids.length+' item) berhasil dikosongkan.';
+  }catch(err){
+    if(statusEl)statusEl.textContent='Gagal mengosongkan PIC: '+(err?.message||err);
+  }
+}
+async function researchAskKaiPicViaWa(){
+  const btn=document.getElementById('researchAskKaiPicWaBtn');
+  const statusEl=document.getElementById('researchBulkPicStatus');
+  const activeCount=(researchScheduleState.teamMembers||[]).filter(m=>m&&m.is_active!==false&&m.receive_alerts!==false).length;
+  if(!activeCount){
+    if(statusEl)statusEl.textContent='Belum ada anggota aktif di tab Tim R&D & WA Kai.';
+    return;
+  }
+  if(!confirm('Kirim pesan WhatsApp dari Kai ke '+activeCount+' anggota Tim R&D aktif untuk konfirmasi pembagian PIC Group 1–11?'))return;
+  if(btn)btn.disabled=true;
+  if(statusEl)statusEl.textContent='Mengirim pesan konfirmasi PIC lewat WhatsApp Kai…';
+  try{
+    const {data:{session}}=await window.PILARK_CMS.client.auth.getSession();
+    const token=session?.access_token;
+    if(!token)throw new Error('Sesi login tidak ditemukan.');
+    const fnUrl=(window.PILARK_SUPABASE_URL||'https://seelqcgjfuuwurslwtgf.supabase.co')+'/functions/v1/ai-office-agent';
+    const res=await fetch(fnUrl,{
+      method:'POST',
+      headers:{'Authorization':'Bearer '+token,'Content-Type':'application/json'},
+      body:JSON.stringify({action:'research_ask_pic_wa'})
+    });
+    const out=await res.json().catch(()=>({}));
+    if(!res.ok||!out.ok)throw new Error(out.error||'Gagal mengirim WA konfirmasi.');
+    if(statusEl)statusEl.textContent='✓ Kai mengirim konfirmasi PIC ke '+out.sent_count+'/'+out.total+' anggota Tim R&D via WA! Begitu mereka balas, Kai langsung update kolom PIC.';
+    if(researchScheduleState.activeTab==='team')loadResearchTeamAndWaLogs();
+  }catch(err){
+    if(statusEl)statusEl.textContent='Gagal mengirim WA Kai: '+(err?.message||err);
+  }finally{
+    if(btn)btn.disabled=false;
+  }
+}
+
 function initResearchSchedule(){
   researchRenderHeader();
   document.querySelectorAll('.research-subtab').forEach(btn=>btn.addEventListener('click',()=>researchSwitchTab(btn.dataset.researchTab)));
@@ -1527,6 +1699,7 @@ function initResearchSchedule(){
   document.getElementById('researchAddBtn')?.addEventListener('click',()=>researchOpenModal(null));
   document.getElementById('researchRefreshBtn')?.addEventListener('click',loadResearchSchedule);
   document.getElementById('researchJumpTodayBtn')?.addEventListener('click',researchJumpToToday);
+  document.getElementById('researchBulkPicBtn')?.addEventListener('click',researchOpenBulkPicModal);
   document.getElementById('researchExportCsvBtn')?.addEventListener('click',researchExportCsv);
   document.getElementById('researchBulkShiftBtn')?.addEventListener('click',researchOpenBulkShiftModal);
   document.getElementById('researchAddMemberBtn')?.addEventListener('click',()=>researchOpenMemberModal(null));
@@ -1685,13 +1858,31 @@ function initResearchSchedule(){
       researchQuickUpdate(stSel.dataset.quickStatus,patch,{type:'status'});
       return;
     }
+    const picSel=e.target.closest('select[data-research-pic]');
+    if(picSel){
+      const id=picSel.dataset.researchPic;
+      const item=researchScheduleState.items.find(x=>x.id===id);
+      if(!item)return;
+      let val=picSel.value;
+      if(val==='__custom__'){
+        const entered=prompt('Ketik nama PIC untuk '+item.code+' — '+item.name+':',item.assignee||'');
+        if(entered===null){
+          picSel.value=item.assignee||'';
+          return;
+        }
+        val=entered.trim();
+      }
+      picSel.classList.toggle('is-empty',!val);
+      researchQuickUpdate(id,{assignee:val||null});
+      return;
+    }
   });
   ganttBody?.addEventListener('keydown',e=>{
-    const pic=e.target.closest('[data-research-pic]');
+    const pic=e.target.closest('input[data-research-pic]');
     if(pic&&e.key==='Enter'){e.preventDefault();pic.blur();}
   });
   ganttBody?.addEventListener('blur',e=>{
-    const pic=e.target.closest('[data-research-pic]');
+    const pic=e.target.closest('input[data-research-pic]');
     if(pic)researchSavePicInput(pic);
   },true);
 
@@ -1750,6 +1941,18 @@ function initResearchSchedule(){
     document.getElementById(id)?.addEventListener('change',researchUpdateBulkPreview);
   });
   document.getElementById('researchBulkShiftForm')?.addEventListener('submit',researchApplyBulkShift);
+
+  // Bulk PIC & Kai WA Confirmation modal bindings
+  document.getElementById('researchBulkPicClose')?.addEventListener('click',researchCloseBulkPicModal);
+  document.getElementById('researchBulkPicCancel')?.addEventListener('click',researchCloseBulkPicModal);
+  document.querySelectorAll('[data-bulk-pic-close]').forEach(x=>x.addEventListener('click',researchCloseBulkPicModal));
+  document.getElementById('researchBulkPicAssignee')?.addEventListener('change',e=>{
+    const wrap=document.getElementById('researchBulkPicCustomWrap');
+    if(wrap)wrap.hidden=e.target.value!=='__custom__';
+  });
+  document.getElementById('researchBulkPicForm')?.addEventListener('submit',researchApplyBulkPic);
+  document.getElementById('researchClearAllPicsBtn')?.addEventListener('click',researchClearAllPics);
+  document.getElementById('researchAskKaiPicWaBtn')?.addEventListener('click',researchAskKaiPicViaWa);
 
   // R&D Team member modal & table bindings
   document.getElementById('researchTeamMemberClose')?.addEventListener('click',researchCloseMemberModal);

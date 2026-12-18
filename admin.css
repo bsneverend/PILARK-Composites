@@ -2774,4 +2774,37 @@ html,body{max-width:100%;overflow-x:clip;-webkit-text-size-adjust:100%}
 }
 .research-prog-pop-save:hover{background:#0284c7}
 
+/* R&D Team PIC Dropdown in Gantt & Bulk PIC Modal */
+.research-pic-select{
+  width:88px!important;max-width:88px!important;box-sizing:border-box;
+  border:1px solid transparent;background:transparent;border-radius:7px;
+  padding:4px 18px 4px 6px;font:inherit;font-size:.73rem;font-weight:700;color:#123040;
+  cursor:pointer;text-overflow:ellipsis;white-space:nowrap;overflow:hidden;
+  appearance:none;-webkit-appearance:none;
+  background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='10' viewBox='0 0 24 24' fill='none' stroke='%2364748b' stroke-width='2.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpolyline points='6 9 12 15 18 9'/%3E%3C/svg%3E");
+  background-repeat:no-repeat;background-position:right 4px center;
+  transition:all .14s ease;
+}
+.research-pic-select.is-empty{color:#94a3b8;font-weight:600}
+.research-pic-select:hover,.research-pic-select:focus{
+  border-color:#bae6fd;background-color:#f0f9ff;outline:none;color:#0b2333;
+}
+#researchBulkPicModal .accounting-small-btn{
+  width:auto!important;display:inline-flex;align-items:center;justify-content:center;gap:6px;
+  min-height:38px;padding:0 13px;border-radius:10px;border:1px solid #cfe0ea;
+  background:#fff;color:#0c4a6e;font-size:.78rem;font-weight:800;white-space:nowrap;
+}
+#researchBulkPicModal .accounting-small-btn:hover{border-color:#08a6e8;color:#0369a1;background:#f0f9ff}
+.research-pic-quick-box{
+  display:grid;gap:9px;padding:12px 13px;border-radius:12px;
+  background:#f4f9fc;border:1px solid #d8e7f0;
+}
+.research-pic-quick-box small{font-size:.74rem;color:#526b78;line-height:1.45}
+.research-pic-quick-btns{display:flex;gap:8px;flex-wrap:wrap}
+.research-pic-wa-btn{
+  border:0!important;background:linear-gradient(135deg,#08a6e8,#0369a1)!important;
+  color:#fff!important;box-shadow:0 4px 12px rgba(8,166,232,.24);
+}
+.research-pic-wa-btn:hover{filter:brightness(1.08);background:linear-gradient(135deg,#08a6e8,#0369a1)!important;color:#fff!important}
+
 
