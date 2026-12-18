@@ -154,6 +154,42 @@ Deno.serve(async (req: Request) => {
       });
     }
 
+    if (action === "get_business_profile") {
+      if (!isServiceCall) return jsonResponse({ error: "Forbidden" }, 403);
+      const { apiToken, phoneId, graphVersion, wabaId } = getWhatsAppConfig();
+      if (!apiToken || !phoneId) {
+        return jsonResponse({ ok: false, error: "WHATSAPP_ACCESS_TOKEN atau WHATSAPP_PHONE_NUMBER_ID belum diatur." }, 400);
+      }
+
+      const [profRes, phoneRes, tplRes] = await Promise.all([
+        fetch(
+          `https://graph.facebook.com/${graphVersion}/${phoneId}/whatsapp_business_profile?fields=about,address,description,email,profile_picture_url,websites,vertical`,
+          { headers: { Authorization: `Bearer ${apiToken}` } },
+        ),
+        fetch(
+          `https://graph.facebook.com/${graphVersion}/${phoneId}?fields=id,display_phone_number,verified_name,quality_rating,status,code_verification_status,name_status,is_official_business_account,account_mode`,
+          { headers: { Authorization: `Bearer ${apiToken}` } },
+        ),
+        wabaId
+          ? fetch(
+              `https://graph.facebook.com/${graphVersion}/${wabaId}/message_templates?fields=id,name,language,status,category,rejected_reason&limit=50`,
+              { headers: { Authorization: `Bearer ${apiToken}` } },
+            )
+          : Promise.resolve(null),
+      ]);
+
+      const profJson = await profRes.json().catch(() => ({}));
+      const phoneJson = await phoneRes.json().catch(() => ({}));
+      const tplJson = tplRes ? await tplRes.json().catch(() => ({})) : {};
+
+      return jsonResponse({
+        ok: profRes.ok && phoneRes.ok,
+        profile: Array.isArray(profJson?.data) ? profJson.data[0] || {} : profJson,
+        phone: phoneJson,
+        templates: Array.isArray(tplJson?.data) ? tplJson.data : [],
+      });
+    }
+
     if (action === "update_business_profile") {
       if (!isServiceCall) return jsonResponse({ error: "Forbidden" }, 403);
       const { apiToken, phoneId, graphVersion } = getWhatsAppConfig();
@@ -236,6 +272,12 @@ Deno.serve(async (req: Request) => {
           body.description ||
             "PT Panca Integra Laguna Reksa (PILARK Composites) — Solusi manufaktur & rekayasa material komposit FRP, GRP, dan GFRP untuk proyek industri & infrastruktur Indonesia.",
         );
+      }
+      if (body.address) {
+        updatePayload.address = String(body.address);
+      }
+      if (body.email) {
+        updatePayload.email = String(body.email);
       }
       if (body.websites || !Array.isArray(currentProfile.websites) || currentProfile.websites.length === 0) {
         updatePayload.websites = Array.isArray(body.websites) ? body.websites : ["https://pilarkomposit.com"];
