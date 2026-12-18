@@ -246,6 +246,25 @@ async function checkJobNeedsAi(
       };
     }
 
+    if (jobKey === "social_daily_story_planner") {
+      const nowIso = new Date().toISOString();
+      const horizonIso = new Date(Date.now() + 36 * 3600 * 1000).toISOString();
+      const { data: upcomingStories } = await adminDb
+        .from("social_media_posts")
+        .select("post_code, scheduled_at")
+        .eq("content_type", "ig_story")
+        .eq("status", "scheduled")
+        .gte("scheduled_at", nowIso)
+        .lte("scheduled_at", horizonIso);
+      if (upcomingStories && upcomingStories.length >= 1) {
+        return {
+          needed: false,
+          skipSummary: `Jadwal IG Story 36 jam ke depan sudah terisi (${upcomingStories.map((s: { post_code: string }) => s.post_code).join(", ")}) — tidak perlu buat duplikat.`,
+        };
+      }
+      return { needed: true };
+    }
+
     if (jobKey === "social_comment_sweep") {
       const { data: cfg } = await adminDb.from("social_brand_config").select("auto_reply_comments").eq("id", "default").maybeSingle();
       if (cfg?.auto_reply_comments === false) {

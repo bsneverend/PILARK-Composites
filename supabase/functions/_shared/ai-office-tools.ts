@@ -3078,21 +3078,101 @@ export const PILARK_TOOLS: Record<string, ToolDeclaration> = {
     },
     execute: async (args, ctx) => {
       const ctype = String(args.content_type || "video_short");
-      const defaultPlatforms = ctype === "ig_story" ? ["instagram_story"] : ctype === "carousel" ? ["instagram", "tiktok"] : ["youtube", "instagram", "tiktok"];
+      const defaultPlatforms = ctype === "ig_story" ? ["instagram_story"] : ctype === "feed_post" ? ["instagram"] : ctype === "carousel" ? ["instagram", "tiktok"] : ["youtube", "instagram", "tiktok"];
       const platforms = Array.isArray(args.platforms) && args.platforms.length ? args.platforms.map(String) : defaultPlatforms;
       const defaultMedia = ctype === "ig_story"
-        ? ["https://pilarkomposit.com/assets/social/stories/story-02-produk.png"]
+        ? ["https://pilarkomposit.com/assets/social/stories/story-02-produk.jpg"]
         : ["https://pilarkomposit.com/assets/social/scenes/sheet-piling-3d.jpg"];
-      const mediaUrls = Array.isArray(args.media_urls) && args.media_urls.length ? args.media_urls.map(String) : defaultMedia;
+      const rawMediaUrls = Array.isArray(args.media_urls) && args.media_urls.length ? args.media_urls.map(String) : defaultMedia;
 
       let scheduledIso = String(args.scheduled_at_iso || "").trim();
       if (!scheduledIso) {
         const d = new Date(Date.now() + 24 * 3600 * 1000);
-        const hr = ctype === "ig_story" ? "08:30:00" : ctype === "carousel" ? "09:00:00" : "11:30:00";
+        const hr = ctype === "ig_story" ? "08:30:00" : ctype === "feed_post" || ctype === "carousel" ? "09:00:00" : "11:30:00";
         scheduledIso = `${d.toISOString().slice(0, 10)}T${hr}+07:00`;
       }
 
-      const prefix = ctype === "ig_story" ? "SMM-STR" : ctype === "carousel" ? "SMM-CAR" : "SMM-VID";
+      // 1. GUARD: NEVER allow retroactive scheduling in the past (prevents instant duplicate bursts!)
+      const schedDate = new Date(scheduledIso);
+      if (Number.isNaN(schedDate.getTime())) {
+        return { ok: false, error: `Format scheduled_at_iso tidak valid: ${scheduledIso}` };
+      }
+      if (schedDate.getTime() < Date.now() + 2 * 60 * 1000) {
+        return {
+          ok: false,
+          error: `Ditolak: jadwal ${scheduledIso} sudah lewat/terlalu dekat. Gunakan waktu MASA DEPAN (minimal 2 menit dari sekarang).`,
+        };
+      }
+
+      // 2. GUARD: Verify every media URL actually exists (HTTP 200) and prefer IG-native .jpg over .png!
+      const mediaUrls: string[] = [];
+      for (const origUrl of rawMediaUrls) {
+        let candidate = origUrl.trim();
+        if ((ctype === "ig_story" || ctype === "feed_post" || ctype === "carousel") && /\.png(\?|$)/i.test(candidate)) {
+          const jpgCandidate = candidate.replace(/\.png(\?|$)/i, ".jpg$1");
+          try {
+            const jr = await fetch(jpgCandidate, { method: "HEAD", signal: AbortSignal.timeout(8000) });
+            if (jr.ok) candidate = jpgCandidate;
+          } catch {
+            // fallback to original URL check below
+          }
+        }
+        try {
+          const hr = await fetch(candidate, { method: "HEAD", signal: AbortSignal.timeout(8000) });
+          if (!hr.ok) {
+            return { ok: false, error: `Ditolak: file media tidak ditemukan (HTTP ${hr.status}) di ${candidate}. Hanya gunakan aset yang benar-benar ada.` };
+          }
+        } catch {
+          return { ok: false, error: `Ditolak: gagal verifikasi URL media ${candidate}.` };
+        }
+        mediaUrls.push(candidate);
+      }
+
+      // 3. GUARD: Prevent duplicate media & same-slot Story collisions across published/partial/scheduled rows!
+      const baseStem = (u: string) => u.split("?")[0].replace(/\.(png|jpg|jpeg|webp)$/i, "").toLowerCase();
+      const targetStems = new Set(mediaUrls.map(baseStem));
+      const lookbackDays = ctype === "ig_story" ? 2 : 14;
+      const winStart = new Date(schedDate.getTime() - lookbackDays * 86400 * 1000).toISOString();
+      const winEnd = new Date(schedDate.getTime() + lookbackDays * 86400 * 1000).toISOString();
+      const { data: existing } = await ctx.adminDb
+        .from("social_media_posts")
+        .select("post_code, content_type, status, scheduled_at, media_urls")
+        .in("status", ["scheduled", "publishing", "published", "partial"])
+        .gte("scheduled_at", winStart)
+        .lte("scheduled_at", winEnd);
+
+      const schedWibDay = new Date(schedDate.getTime() + 7 * 3600 * 1000).toISOString().slice(0, 10);
+      let sameDayStories = 0;
+      for (const ex of (existing || []) as Array<Record<string, unknown>>) {
+        const exUrls = Array.isArray(ex.media_urls) ? ex.media_urls.map(String) : [];
+        if (ex.content_type === ctype && exUrls.some((u) => targetStems.has(baseStem(u)))) {
+          return {
+            ok: false,
+            error: `Ditolak (duplikat dicegah): media yang sama sudah ada pada ${ex.post_code} (${ex.status}, ${ex.scheduled_at}).`,
+          };
+        }
+        if (ctype === "ig_story" && ex.content_type === "ig_story") {
+          const exTime = new Date(String(ex.scheduled_at)).getTime();
+          const exWibDay = new Date(exTime + 7 * 3600 * 1000).toISOString().slice(0, 10);
+          if (exWibDay === schedWibDay) {
+            sameDayStories++;
+            if (Math.abs(exTime - schedDate.getTime()) < 2 * 3600 * 1000) {
+              return {
+                ok: false,
+                error: `Ditolak (bentrok slot Story): sudah ada IG Story ${ex.post_code} (${ex.status}) di dekat jam yang sama pada ${schedWibDay}.`,
+              };
+            }
+          }
+        }
+      }
+      if (ctype === "ig_story" && sameDayStories >= 3) {
+        return {
+          ok: false,
+          error: `Ditolak: kuota 3 IG Story untuk tanggal ${schedWibDay} sudah penuh (${sameDayStories} Story aktif/terbit).`,
+        };
+      }
+
+      const prefix = ctype === "ig_story" ? "SMM-STR" : ctype === "feed_post" ? "SMM-FD" : ctype === "carousel" ? "SMM-CAR" : "SMM-VID";
       const code = `${prefix}-${Date.now().toString(36).slice(-5).toUpperCase()}`;
       const row = {
         post_code: code,
