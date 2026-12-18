@@ -2331,6 +2331,7 @@ html,body{max-width:100%;overflow-x:clip;-webkit-text-size-adjust:100%}
   /* Action cells wrap neatly without overflowing or enforcing desktop min-width:500px */
   #adminApp table.mobile-card-table tbody tr:not(.mobile-empty-row) td[data-label="Action"],
   #adminApp table.mobile-card-table tbody tr:not(.mobile-empty-row) td[data-label="Actions"],
+  #adminApp table.mobile-card-table tbody tr:not(.mobile-empty-row) td[data-label="Aksi"],
   #adminApp table.mobile-card-table tbody tr:not(.mobile-empty-row) td[data-label="Details"]{
     flex-direction:column!important;
     align-items:stretch!important;
@@ -2340,18 +2341,44 @@ html,body{max-width:100%;overflow-x:clip;-webkit-text-size-adjust:100%}
   }
   #adminApp table.mobile-card-table tbody tr:not(.mobile-empty-row) td[data-label="Action"]::before,
   #adminApp table.mobile-card-table tbody tr:not(.mobile-empty-row) td[data-label="Actions"]::before,
+  #adminApp table.mobile-card-table tbody tr:not(.mobile-empty-row) td[data-label="Aksi"]::before,
   #adminApp table.mobile-card-table tbody tr:not(.mobile-empty-row) td[data-label="Details"]::before{
     flex:none!important;
     max-width:none!important;
     padding-top:0!important;
   }
   #adminApp table.mobile-card-table tbody td[data-label="Action"] > *,
-  #adminApp table.mobile-card-table tbody td[data-label="Actions"] > *{
+  #adminApp table.mobile-card-table tbody td[data-label="Actions"] > *,
+  #adminApp table.mobile-card-table tbody td[data-label="Aksi"] > *{
     max-width:100%!important;
+    width:100%!important;
+  }
+  #adminApp table.mobile-card-table tbody td[data-label="Aksi"] > div{
+    display:grid!important;
+    grid-template-columns:repeat(2,minmax(0,1fr))!important;
+    gap:8px!important;
+    width:100%!important;
+  }
+  #adminApp table.mobile-card-table tbody td[data-label="Action"] button,
+  #adminApp table.mobile-card-table tbody td[data-label="Actions"] button,
+  #adminApp table.mobile-card-table tbody td[data-label="Aksi"] button{
+    display:inline-flex!important;
+    align-items:center!important;
+    justify-content:center!important;
+    height:38px!important;
+    min-height:38px!important;
+    padding:0 14px!important;
+    white-space:nowrap!important;
+    word-break:keep-all!important;
+    line-height:1!important;
+    font-size:.82rem!important;
+    font-weight:700!important;
+    border-radius:10px!important;
   }
   #view-company-letters table.mobile-card-table td:last-child,
   #view-purchase table.mobile-card-table td:last-child,
-  #view-sales table.mobile-card-table td:last-child{
+  #view-sales table.mobile-card-table td:last-child,
+  #view-research-schedule .research-team-table.mobile-card-table td:last-child{
     width:100%!important;
     min-width:0!important;
   }
