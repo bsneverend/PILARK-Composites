@@ -343,15 +343,15 @@
   justify-content: space-between;
   align-items: center;
   gap: 16px;
-  border-bottom: 2px solid #09639f;
-  padding-bottom: 11px;
+  padding-bottom: 6px;
 }
 
 .lw-head-logo {
-  max-width: 158px;
-  max-height: 44px;
+  max-width: 170px;
+  max-height: 46px;
   object-fit: contain;
   display: block;
+  flex: none;
 }
 
 .lw-head-fallback {
@@ -371,14 +371,15 @@
 
 .lw-head-company {
   text-align: right;
-  font-size: 9px;
-  line-height: 1.48;
-  color: #1f2933;
+  font-size: 10px;
+  line-height: 1.52;
+  color: #171b20;
 }
 
 .lw-head-company b {
-  font-size: 11px;
-  color: #0e1e2c;
+  font-size: 12px;
+  font-weight: 700;
+  color: #0d131a;
 }
 
 .lw-live-meta-block {
@@ -938,13 +939,23 @@
     padding: 12px 18px 14px;
     font-size: 13px;
   }
-  .lw-head-bar {
-    flex-direction: column;
-    align-items: flex-start;
-    gap: 8px;
+  #lwPaper .lw-head-bar {
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
   }
-  .lw-head-company {
-    text-align: left;
+  #lwPaper .lw-head-logo {
+    max-width: 102px;
+    max-height: 30px;
+  }
+  #lwPaper .lw-head-company {
+    text-align: right;
+    font-size: 7.5px;
+    line-height: 1.42;
+  }
+  #lwPaper .lw-head-company b {
+    font-size: 9px;
   }
   #letterPreviewModal {
     padding: 6px;

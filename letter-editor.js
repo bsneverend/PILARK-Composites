@@ -818,7 +818,7 @@
       '<b>PT. PANCA INTEGRA LAGUNA REKSA</b><br>' +
       'Jl. Arteri Kedoya nomor 88C, Desa/Kel Sukabumi Utara<br>' +
       'Kec. Kebon Jeruk, Jakarta Barat 11550<br>' +
-      'Email : sales@pilarkkomposit.com' +
+      'Email : sales@pilarkomposit.com' +
       '</div></div>'
     );
   }
@@ -1297,12 +1297,12 @@
     *{box-sizing:border-box}
     .lw-preview-sheet{width:794px;height:1123px;background:#ffffff;color:#171b20;font-family:Arial,Helvetica,sans-serif;display:flex;flex-direction:column;position:relative;overflow:hidden;box-sizing:border-box}
     .lw-sheet-header{flex:0 0 auto;padding:44px 68px 0}
-    .lw-head-bar{display:flex;justify-content:space-between;align-items:center;gap:16px;border-bottom:2px solid #09639f;padding-bottom:11px}
-    .lw-head-logo{max-width:158px;max-height:44px;object-fit:contain;display:block}
+    .lw-head-bar{display:flex;justify-content:space-between;align-items:center;gap:16px;padding-bottom:6px}
+    .lw-head-logo{max-width:170px;max-height:46px;object-fit:contain;display:block;flex:none}
     .lw-head-fallback{font-size:23px;font-weight:800;letter-spacing:3px;color:#12416b;line-height:1.05}
     .lw-head-fallback small{display:block;font-size:8px;letter-spacing:4px;margin-top:2px}
-    .lw-head-company{text-align:right;font-size:9px;line-height:1.48;color:#1f2933}
-    .lw-head-company b{font-size:11px;color:#0e1e2c}
+    .lw-head-company{text-align:right;font-size:10px;line-height:1.52;color:#171b20}
+    .lw-head-company b{font-size:12px;font-weight:700;color:#0d131a}
     .lw-sheet-body{flex:1 1 auto;padding:18px 68px 10px;overflow:hidden;font-size:10.5pt;line-height:1.5;color:#171b20}
     .lw-sheet-flow{display:block}
     .lw-sheet-date{text-align:right;margin-bottom:14px;font-size:10.5pt}
