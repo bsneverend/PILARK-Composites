@@ -682,7 +682,30 @@ export async function publishToTikTok(
       });
       const d = await r.json().catch(() => ({}));
       if (!r.ok || (d?.error?.code && d.error.code !== "ok")) {
-        return { ok: false, status: "error", detail: d?.error?.message || `TikTok video init HTTP ${r.status}` };
+        const errMsg = String(d?.error?.message || `TikTok video init HTTP ${r.status}`);
+        // If Direct Post fails because TikTok App Review is still pending, automatically fallback to Inbox Draft!
+        if (postMode !== "MEDIA_UPLOAD" && /unaudited|guidelines|privacy/i.test(errMsg)) {
+          const fb = await fetch("https://open.tiktokapis.com/v2/post/publish/inbox/video/init/", {
+            method: "POST",
+            headers: {
+              Authorization: `Bearer ${token}`,
+              "Content-Type": "application/json; charset=UTF-8",
+            },
+            body: JSON.stringify({ source_info: { source: "PULL_FROM_URL", video_url: mediaUrls[0] } }),
+            signal: AbortSignal.timeout(25000),
+          });
+          const fbd = await fb.json().catch(() => ({}));
+          if (fb.ok && (!fbd?.error?.code || fbd.error.code === "ok")) {
+            return {
+              ok: true,
+              status: "published",
+              external_id: String(fbd?.data?.publish_id || "tiktok_inbox_fallback"),
+              url: "https://www.tiktok.com/@pilark.composites",
+              detail: "Video masuk ke TikTok Inbox Draft (@pilark.composites) — tinggal 1 tap Post di aplikasi TikTok (otomatis Direct Post setelah App Review TikTok selesai).",
+            };
+          }
+        }
+        return { ok: false, status: "error", detail: errMsg };
       }
       return {
         ok: true,
