@@ -622,22 +622,54 @@ export async function odooDownloadAttachmentBinary(attachmentId: number): Promis
   if (!Number.isInteger(attachmentId) || attachmentId <= 0) {
     return { ok: false, error: "attachment_id tidak valid." };
   }
-  const raw = await odooJson2("ir.attachment", "read", {
-    ids: [attachmentId],
-    fields: ["id", "name", "mimetype", "datas", "file_size", "res_model", "res_id", "res_name"],
-  });
+  const baseFields = ["id", "name", "mimetype", "file_size", "res_model", "res_id", "res_name"];
+  let raw: any;
+  let binaryField: "raw" | "datas" = "raw";
+  try {
+    raw = await odooJson2("ir.attachment", "read", {
+      ids: [attachmentId],
+      fields: [...baseFields, "raw"],
+      context: { bin_size: false },
+    });
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    if (/Invalid field\s+['"]raw['"]/i.test(msg)) {
+      binaryField = "datas";
+      raw = await odooJson2("ir.attachment", "read", {
+        ids: [attachmentId],
+        fields: [...baseFields, "datas"],
+        context: { bin_size: false },
+      });
+    } else {
+      throw err;
+    }
+  }
   const rows = normalizeOdooRecords(raw);
   const att = rows[0];
   if (!att) return { ok: false, error: `Attachment #${attachmentId} tidak ditemukan di Odoo.` };
   if (!isBusinessAttachment(att)) {
     return { ok: false, error: `Attachment #${attachmentId} (${att.name}) bukan file dokumen/gambar bisnis yang valid.` };
   }
-  const b64 = String(att.datas || "").replace(/\s+/g, "");
-  if (!b64) return { ok: false, error: `Attachment #${attachmentId} (${att.name}) tidak memiliki konten binary di Odoo.` };
+  const rawPayload = att[binaryField] ?? att.raw ?? att.datas ?? "";
+  const rawString =
+    rawPayload && typeof rawPayload === "object"
+      ? String((rawPayload as Record<string, unknown>).content ?? (rawPayload as Record<string, unknown>).data ?? "")
+      : String(rawPayload || "");
+  const resolvedName =
+    String(att.name || "").trim() ||
+    (rawPayload && typeof rawPayload === "object" ? String((rawPayload as Record<string, unknown>).filename || "").trim() : "") ||
+    `odoo-attachment-${attachmentId}`;
+  const b64 = rawString.replace(/^data:[^;]+;base64,/i, "").replace(/\s+/g, "");
+  if (!b64) return { ok: false, error: `Attachment #${attachmentId} (${resolvedName}) tidak memiliki konten binary di Odoo.` };
 
-  const binStr = atob(b64);
+  let binStr: string;
+  try {
+    binStr = atob(b64);
+  } catch {
+    return { ok: false, error: `Konten binary attachment #${attachmentId} (${resolvedName}) tidak valid (bukan base64).` };
+  }
   if (binStr.length > 16 * 1024 * 1024) {
-    return { ok: false, error: `Ukuran file ${att.name} melebihi batas 16 MB untuk pengiriman cepat via WhatsApp.` };
+    return { ok: false, error: `Ukuran file ${resolvedName} melebihi batas 16 MB untuk pengiriman cepat via WhatsApp.` };
   }
   const bytes = new Uint8Array(binStr.length);
   for (let i = 0; i < binStr.length; i++) bytes[i] = binStr.charCodeAt(i);
@@ -645,7 +677,7 @@ export async function odooDownloadAttachmentBinary(attachmentId: number): Promis
   return {
     ok: true,
     id: Number(att.id),
-    name: String(att.name || `odoo-attachment-${attachmentId}`),
+    name: resolvedName,
     mimetype: String(att.mimetype || "application/pdf"),
     bytes,
     res_model: String(att.res_model || ""),

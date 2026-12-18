@@ -245,7 +245,54 @@ Deno.serve(async (req: Request) => {
     }
 
     if (channel === "test_odoo_attachments") {
-      const { odooSearchAttachments } = await import("../_shared/odoo-client.ts");
+      const { odooSearchAttachments, odooDownloadAttachmentBinary } = await import("../_shared/odoo-client.ts");
+      if (body?.download_id) {
+        try {
+          const dl = await odooDownloadAttachmentBinary(Number(body.download_id));
+          let metaTest: Record<string, unknown> | null = null;
+          if (dl.ok && dl.bytes && body?.test_meta_upload) {
+            const { getWhatsAppConfig } = await import("../_shared/whatsapp.ts");
+            const { apiToken, phoneId, graphVersion } = getWhatsAppConfig();
+            const form = new FormData();
+            form.append("messaging_product", "whatsapp");
+            form.append("type", dl.mimetype || "application/pdf");
+            form.append("file", new Blob([dl.bytes], { type: dl.mimetype || "application/pdf" }), dl.name || "doc.pdf");
+            const up = await fetch(`https://graph.facebook.com/${graphVersion}/${phoneId}/media`, {
+              method: "POST",
+              headers: { Authorization: `Bearer ${apiToken}` },
+              body: form,
+            });
+            metaTest = { status: up.status, body: await up.json().catch(() => ({})) };
+          }
+          const headerHex = dl.bytes
+            ? Array.from(dl.bytes.slice(0, 8)).map((b) => b.toString(16).padStart(2, "0")).join(" ")
+            : null;
+          const headerAscii = dl.bytes
+            ? new TextDecoder().decode(dl.bytes.slice(0, 12)).replace(/[^\x20-\x7e]/g, ".")
+            : null;
+          return new Response(
+            JSON.stringify({
+              ok: dl.ok,
+              id: dl.id,
+              name: dl.name,
+              mimetype: dl.mimetype,
+              byte_length: dl.bytes?.length || 0,
+              header_hex: headerHex,
+              header_ascii: headerAscii,
+              res_model: dl.res_model,
+              res_name: dl.res_name,
+              error: dl.error || null,
+              meta_upload: metaTest,
+            }),
+            { status: 200, headers: { ...corsHeaders, "Content-Type": "application/json" } },
+          );
+        } catch (err) {
+          return new Response(
+            JSON.stringify({ ok: false, thrown: err instanceof Error ? err.message : String(err) }),
+            { status: 200, headers: { ...corsHeaders, "Content-Type": "application/json" } },
+          );
+        }
+      }
       const found = await odooSearchAttachments({
         search: body?.search ? String(body.search) : null,
         res_model: body?.res_model ? String(body.res_model) : null,
