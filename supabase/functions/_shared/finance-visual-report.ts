@@ -20,10 +20,14 @@ let cachedFontBuffers: Uint8Array[] | null = null;
 
 async function ensureResvgAndFonts(adminDb: SupabaseClient): Promise<Uint8Array[]> {
   if (!wasmInitialized) {
-    const wasmRes = await fetch("https://esm.sh/@resvg/resvg-wasm@2.6.2/index_bg.wasm");
-    if (!wasmRes.ok) throw new Error(`Failed to fetch resvg WASM (${wasmRes.status})`);
-    const wasmBuf = await wasmRes.arrayBuffer();
-    await initWasm(new Uint8Array(wasmBuf));
+    try {
+      const wasmRes = await fetch("https://esm.sh/@resvg/resvg-wasm@2.6.2/index_bg.wasm");
+      if (!wasmRes.ok) throw new Error(`Failed to fetch resvg WASM (${wasmRes.status})`);
+      const wasmBuf = await wasmRes.arrayBuffer();
+      await initWasm(new Uint8Array(wasmBuf));
+    } catch (err) {
+      if (!/already\s+initialized/i.test(String(err))) throw err;
+    }
     wasmInitialized = true;
   }
 
