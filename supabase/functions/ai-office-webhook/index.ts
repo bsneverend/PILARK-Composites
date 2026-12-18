@@ -18,6 +18,7 @@ import {
   runAgentTask,
 } from "../_shared/ai-office-engine.ts";
 import { PROACTIVE_JOB_PROMPTS } from "../_shared/ai-office-jobs.ts";
+import { generateResearchVisualReportPng } from "../_shared/research-visual-report.ts";
 import {
   ALL_AI_AGENT_KEYS,
   detectExplicitAgentMention,
@@ -209,7 +210,11 @@ Deno.serve(async (req: Request) => {
 
     // --- Channel B: Supabase DB Webhook (Instant 24/7 Reactive Response) ---
     const webhookSecret = Deno.env.get("AI_OFFICE_WEBHOOK_SECRET");
-    if (webhookSecret && req.headers.get("x-ai-office-webhook-secret") !== webhookSecret) {
+    const authToken = (req.headers.get("Authorization") ?? "").replace(/^Bearer\s+/i, "").trim();
+    const serviceRoleKey = (Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ?? "").trim();
+    const secretKeys = (Deno.env.get("SUPABASE_SECRET_KEYS") ?? "").split(",").map((s) => s.trim()).filter(Boolean);
+    const isValidServiceBearer = Boolean(authToken && (authToken === serviceRoleKey || secretKeys.includes(authToken)));
+    if (webhookSecret && req.headers.get("x-ai-office-webhook-secret") !== webhookSecret && !isValidServiceBearer) {
       return new Response(JSON.stringify({ error: "Invalid webhook secret." }), {
         status: 401,
         headers: { ...corsHeaders, "Content-Type": "application/json" },
@@ -219,6 +224,25 @@ Deno.serve(async (req: Request) => {
     const channel = String(body?.channel || "");
     const table = String(body?.table || "");
     const record = (body?.record || {}) as Record<string, unknown>;
+
+    if (channel === "render_research_visual_preview") {
+      const rendered = await generateResearchVisualReportPng(adminDb, {
+        reportType: String(body?.report_type || "progress_report") === "gantt_timetable"
+          ? "gantt_timetable"
+          : "progress_report",
+        groupCode: body?.group_code ? String(body.group_code) : null,
+        weekStart: body?.week_start ? Number(body.week_start) : null,
+        weekEnd: body?.week_end ? Number(body.week_end) : null,
+      });
+      return new Response(rendered.pngBytes, {
+        status: 200,
+        headers: {
+          ...corsHeaders,
+          "Content-Type": "image/png",
+          "X-Report-Filename": rendered.filename,
+        },
+      });
+    }
 
     const resolveRecordMedia = async (): Promise<{
       base64: string;
@@ -424,6 +448,9 @@ Deno.serve(async (req: Request) => {
 
       const rosterTip =
         `Catatan tim internal: ${execMember.short_name} bisa kapan saja menyebut nama rekan divisi lain (Aria/COO, Clara/Finance, Rama/Sales, Nadia/CS, Dara/Ops & Inventory, Sinta/Admin & HR/GA, Kai/Content & R&D, Maya/Social Media) jika ingin berdiskusi langsung dengan divisi tersebut.`;
+      const rdVisualTip = targetAgent === "content_rd"
+        ? `\nKEMAMPUAN KIRIM GAMBAR VISUAL R&D: Jika ${execMember.short_name} meminta screenshot jadwal, gambar timetable, Gantt chart, grafik progres, atau visual progress report riset, LANGSUNG panggil tool research_send_visual_report_wa (pilih report_type="progress_report" untuk grafik progres KPI & Group 1–11, atau report_type="gantt_timetable" dengan opsional group_code mis. "8" atau "8.1" untuk tampilan Gantt jadwal). Kamu boleh mengirim gambar via research_send_visual_report_wa dan menyertakan pengantar singkat di caption atau via executive_send_private_wa.`
+        : "";
       const mediaNote = mediaAttachment
         ? `\nLAMPIRAN VISUAL: ${execMember.short_name} melampirkan gambar/screenshot/dokumen secara langsung pada pesan ini${mediaAttachment.filename ? ` (${mediaAttachment.filename})` : ""}. Amati seluruh isi teks, kolom, tanggal, angka, kode WBS, atau detail visual di gambar secara cermat dan bandingkan dengan data live sistem Anda sebelum menjawab!`
         : "";
@@ -445,14 +472,14 @@ Deno.serve(async (req: Request) => {
           (switchedAgent
             ? `Karena ini awal obrolan atau baru berpindah ke Anda, buka dengan menyapa natural sambil menyebut nama Anda secara ringan (mis. "Halo ${execMember.short_name}, ini ${agentInfo.name}..." atau "Siap ${execMember.short_name}, ini ${agentInfo.name}...") supaya ${execMember.short_name} langsung tahu sedang berbicara dengan ${agentInfo.name}.\n`
             : "") +
-          `Periksa data live CMS/ERP/Odoo menggunakan tools Anda sebelum menjawab pertanyaan angka/status agar 100% akurat (jangan mengarang data).${pendingOdooNote}\n` +
+          `Periksa data live CMS/ERP/Odoo menggunakan tools Anda sebelum menjawab pertanyaan angka/status agar 100% akurat (jangan mengarang data).${pendingOdooNote}${rdVisualTip}\n` +
           `${rosterTip}\n` +
-          `WAJIB kirim balasan 1 kali saja via tool executive_send_private_wa.`,
+          `WAJIB kirim balasan 1 kali saja via tool executive_send_private_wa (kecuali kamu sudah mengirim gambar lengkap dengan caption jelas via research_send_visual_report_wa dan tidak perlu pesan teks tambahan).`,
       });
 
-      // Safety net: if model answered directly without calling executive_send_private_wa, deliver its reply cleanly
+      // Safety net: if model answered directly without calling executive_send_private_wa or research_send_visual_report_wa, deliver its reply cleanly
       const calledPrivateSend = (res.toolTrace || []).some(
-        (t) => t.tool === "executive_send_private_wa" && t.status === "executed",
+        (t) => (t.tool === "executive_send_private_wa" || t.tool === "research_send_visual_report_wa") && t.status === "executed",
       );
       if (!calledPrivateSend && res.answer && res.answer.trim()) {
         await sendPrivateExecutiveWhatsApp(adminDb, {
@@ -545,16 +572,20 @@ Deno.serve(async (req: Request) => {
           `2. Jika ${memberName} melaporkan progres (mis. "8.1.2 udah 60%" atau "1.1.1 selesai"), langsung eksekusi research_update_activity (isi progress, status, dan log_note sekaligus!).\n` +
           `3. Jika ${memberName} meminta memajukan/memundurkan jadwal (mis. "mundur 2 minggu karena hujan" atau "maju 1 minggu"), langsung eksekusi research_shift_schedule (gunakan cascade_children=true jika satu work package ikut bergeser, dan tulis alasannya di reason).\n` +
           `4. Jika ${memberName} memberi temuan lab, hasil uji, atau kendala/blocker, langsung catat permanen via research_add_activity_note (pilih note_type: finding / blocker / update / milestone).\n` +
-          `5. Jika ${memberName} meminta mengabari rekan engineer/researcher lain yang terdaftar, gunakan research_notify_team_wa.\n` +
-          `6. Hak akses edit jadwal ${memberName}: ${canEdit ? "BOLEH EDIT (penuh)" : "READ-ONLY (hanya boleh tanya & tambah catatan, tidak boleh geser jadwal)"}.\n\n` +
+          `5. Jika ${memberName} meminta screenshot jadwal, gambar timetable, Gantt chart, grafik progres, atau progress report visual, LANGSUNG kirim gambar HD-nya via research_send_visual_report_wa (pilih "progress_report" atau "gantt_timetable" + opsional group_code).\n` +
+          `6. Jika ${memberName} meminta mengabari rekan engineer/researcher lain yang terdaftar, gunakan research_notify_team_wa.\n` +
+          `7. Hak akses edit jadwal ${memberName}: ${canEdit ? "BOLEH EDIT (penuh)" : "READ-ONLY (hanya boleh tanya & tambah catatan, tidak boleh geser jadwal)"}.\n\n` +
           `GAYA BICARA (WAJIB): Ngobrol persis seperti rekan koordinator R&D manusia asli — akrab, tanggap, teknis tapi santai, hangat, dan suportif. DILARANG pakai Markdown (**, *, _, #, backtick) atau bahasa robot.` +
           (isFirstChat
-            ? ` Karena ini chat pertama dengan ${memberName}, buka dengan perkenalan singkat yang ramah sebagai Kai dari tim R&D PILARK yang siap bantu koordinasi jadwal 76 minggu, catat progres, geser jadwal, dan simpan temuan lab langsung lewat WA ini.\n`
+            ? ` Karena ini chat pertama dengan ${memberName}, buka dengan perkenalan singkat yang ramah sebagai Kai dari tim R&D PILARK yang siap bantu koordinasi jadwal 76 minggu, catat progres, geser jadwal, kirim gambar timetable/chart, dan simpan temuan lab langsung lewat WA ini.\n`
             : "\n") +
-          `PENTING: Tulis jawaban akhir langsung sebagai teks balasan WhatsApp untuk ${memberName} (sistem akan otomatis mengirimkannya ke WA ${memberName}).`,
+          `PENTING: Tulis jawaban akhir langsung sebagai teks balasan WhatsApp untuk ${memberName} (sistem akan otomatis mengirimkannya ke WA ${memberName}). Jika kamu baru saja mengirim gambar via research_send_visual_report_wa yang sudah punya caption lengkap, cukup tulis balasan teks singkat 1 kalimat saja.`,
       });
 
-      const replyBody = (res.answer || "").trim() || `Siap ${memberName}, pesan sudah saya terima. Boleh bantu infokan kode aktivitas WBS-nya biar langsung saya cek di jadwal riset ya.`;
+      const sentVisual = (res.toolTrace || []).some(
+        (t) => t.tool === "research_send_visual_report_wa" && t.status === "executed",
+      );
+      const replyBody = (res.answer || "").trim() || (sentVisual ? "" : `Siap ${memberName}, pesan sudah saya terima. Boleh bantu infokan kode aktivitas WBS-nya biar langsung saya cek di jadwal riset ya.`);
       const relatedCodes = Array.from(
         new Set(
           (replyBody.match(/\b\d{1,2}(?:\.\d{1,2}){0,2}\b/g) || [])
@@ -562,21 +593,23 @@ Deno.serve(async (req: Request) => {
         ),
       ).slice(0, 8);
 
-      await sendResearchTeamWhatsApp(adminDb, {
-        waPhone,
-        teamMemberId,
-        memberName,
-        memberRole,
-        message: replyBody,
-        relatedCodes,
-        actionsTaken: (res.toolTrace || []).map((t) => ({
-          tool: t.tool,
-          status: t.status,
-          summary: t.summary || null,
-        })),
-      });
+      if (replyBody) {
+        await sendResearchTeamWhatsApp(adminDb, {
+          waPhone,
+          teamMemberId,
+          memberName,
+          memberRole,
+          message: replyBody,
+          relatedCodes,
+          actionsTaken: (res.toolTrace || []).map((t) => ({
+            tool: t.tool,
+            status: t.status,
+            summary: t.summary || null,
+          })),
+        });
+      }
 
-      return new Response(JSON.stringify({ ok: res.ok, channel: "research_team_wa", member: memberName }), {
+      return new Response(JSON.stringify({ ok: res.ok, channel: "research_team_wa", member: memberName, sent_visual: sentVisual }), {
         headers: { ...corsHeaders, "Content-Type": "application/json" },
       });
     }

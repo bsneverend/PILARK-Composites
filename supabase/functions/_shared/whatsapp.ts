@@ -592,6 +592,130 @@ export async function sendResearchTeamWhatsApp(
   return { ok: true, message_id: wamid };
 }
 
+export async function sendWhatsAppImageMedia(
+  db: any,
+  opts: {
+    waPhone: string;
+    pngBytes: Uint8Array;
+    filename: string;
+    caption?: string;
+    channel: "executive_private" | "finance_private" | "research_team";
+    agentKey?: string;
+    teamMemberId?: string | null;
+    memberName?: string;
+    memberRole?: string | null;
+    relatedCodes?: string[];
+  },
+): Promise<{ ok: boolean; media_id?: string | null; message_id?: string | null; error?: string }> {
+  const { apiToken, phoneId, graphVersion } = getWhatsAppConfig();
+  const targetPhone = normalizeWaPhone(opts.waPhone);
+  if (!apiToken || !phoneId || !targetPhone) {
+    return { ok: false, error: "WhatsApp API atau nomor tujuan tidak valid." };
+  }
+
+  // 1. Upload PNG directly to Meta WhatsApp Cloud API Media endpoint
+  const form = new FormData();
+  form.append("messaging_product", "whatsapp");
+  form.append("type", "image/png");
+  form.append(
+    "file",
+    new Blob([opts.pngBytes], { type: "image/png" }),
+    opts.filename || "pilark-research-report.png",
+  );
+
+  let uploadRes: Response;
+  let uploadJson: any = {};
+  try {
+    uploadRes = await fetch(`https://graph.facebook.com/${graphVersion}/${phoneId}/media`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${apiToken}` },
+      body: form,
+    });
+    uploadJson = await uploadRes.json().catch(() => ({}));
+  } catch (err) {
+    return { ok: false, error: `Meta media upload network error: ${err instanceof Error ? err.message : String(err)}` };
+  }
+
+  if (!uploadRes.ok || !uploadJson?.id) {
+    const diag = diagnoseMetaError(uploadJson, "Meta media upload failed");
+    return { ok: false, error: diag.user_message };
+  }
+
+  const mediaId = String(uploadJson.id);
+  const cleanCaption = sanitizeWhatsAppText(String(opts.caption || "")).slice(0, 1000);
+
+  // 2. Send image message via Meta Graph API
+  let msgRes: Response;
+  let msgJson: any = {};
+  try {
+    msgRes = await fetch(`https://graph.facebook.com/${graphVersion}/${phoneId}/messages`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${apiToken}`, "Content-Type": "application/json" },
+      body: JSON.stringify({
+        messaging_product: "whatsapp",
+        recipient_type: "individual",
+        to: targetPhone,
+        type: "image",
+        image: {
+          id: mediaId,
+          ...(cleanCaption ? { caption: cleanCaption } : {}),
+        },
+      }),
+    });
+    msgJson = await msgRes.json().catch(() => ({}));
+  } catch (err) {
+    return { ok: false, error: `Meta image send network error: ${err instanceof Error ? err.message : String(err)}` };
+  }
+
+  if (!msgRes.ok) {
+    const diag = diagnoseMetaError(msgJson, "Meta rejected WhatsApp image message");
+    return { ok: false, media_id: mediaId, error: diag.user_message };
+  }
+
+  const wamid = msgJson?.messages?.[0]?.id ?? null;
+
+  // 3. Log cleanly in the strictly isolated table for this channel
+  if (opts.channel === "executive_private") {
+    await db.from("executive_whatsapp_private_messages").insert({
+      wa_id: targetPhone,
+      wa_message_id: wamid,
+      direction: "outbound",
+      agent_key: opts.agentKey || "content_rd",
+      message_type: "image",
+      message_text: cleanCaption || `[Gambar: ${opts.filename}]`,
+      delivery_status: "sent",
+      raw_payload: { delivered_via: "executive_private_image", media_id: mediaId, filename: opts.filename },
+    });
+  } else if (opts.channel === "finance_private") {
+    await db.from("finance_whatsapp_private_messages").insert({
+      wa_id: targetPhone,
+      wa_message_id: wamid,
+      direction: "outbound",
+      message_kind: "reply",
+      message_type: "image",
+      message_text: cleanCaption || `[Gambar: ${opts.filename}]`,
+      delivery_status: "sent",
+      raw_payload: { delivered_via: "finance_private_image", media_id: mediaId, filename: opts.filename },
+    });
+  } else {
+    await db.from("research_wa_messages").insert({
+      team_member_id: opts.teamMemberId ?? null,
+      member_name: opts.memberName || "R&D Team",
+      member_role: opts.memberRole ?? null,
+      wa_phone: targetPhone,
+      wa_message_id: wamid,
+      direction: "outbound",
+      message_type: "image",
+      message_text: cleanCaption || `[Gambar: ${opts.filename}]`,
+      media_summary: opts.filename,
+      related_codes: Array.isArray(opts.relatedCodes) ? opts.relatedCodes : [],
+      actions_taken: [{ tool: "research_send_visual_report_wa", status: "executed", summary: opts.filename }],
+    });
+  }
+
+  return { ok: true, media_id: mediaId, message_id: wamid };
+}
+
 export interface MetaErrorDiagnosis {
   code: number | null;
   subcode: number | null;

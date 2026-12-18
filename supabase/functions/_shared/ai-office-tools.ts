@@ -23,8 +23,10 @@ import {
   sendPrivateFinanceWhatsApp,
   sendPrivateExecutiveWhatsApp,
   sendResearchTeamWhatsApp,
+  sendWhatsAppImageMedia,
   getFinanceManagerConfig,
 } from "./whatsapp.ts";
+import { generateResearchVisualReportPng } from "./research-visual-report.ts";
 import {
   executeOdooSensitiveActionNow,
   inspectOdooTargetSnapshot,
@@ -2573,6 +2575,74 @@ export const PILARK_TOOLS: Record<string, ToolDeclaration> = {
         relatedCodes: Array.isArray(args.related_codes) ? args.related_codes.map(String) : [],
       });
       return { ok: res.ok, sent_to: target.member_name, role: target.role_title, error: res.error || null };
+    },
+  },
+
+  research_send_visual_report_wa: {
+    name: "research_send_visual_report_wa",
+    description:
+      "Generate a crisp HD PNG visual image directly from the live CMS Research Schedule (either an Executive Progress Report KPI & Group Chart OR a Live Gantt Timetable Chart with TODAY line & baseline comparison) and send it directly into the current WhatsApp chat (works for Management AND registered Engineers/Researchers).",
+    cms_module: "research",
+    parameters: {
+      type: "OBJECT",
+      required: ["report_type"],
+      properties: {
+        report_type: {
+          type: "STRING",
+          enum: ["progress_report", "gantt_timetable"],
+          description: "Use 'progress_report' for KPI & Group 1-11 progress bar chart, or 'gantt_timetable' for visual Gantt timetable (optionally filtered by group_code or week window).",
+        },
+        group_code: {
+          type: "STRING",
+          description: "Optional WBS group or work package code to focus the Gantt chart on, e.g. '8', '8.1', '5', '3'.",
+        },
+        week_start: { type: "INTEGER", description: "Optional starting week (1-76) for Gantt window." },
+        week_end: { type: "INTEGER", description: "Optional ending week (1-76) for Gantt window." },
+        caption: { type: "STRING", description: "Optional warm Indonesian plain-text caption under the image (no Markdown)." },
+      },
+    },
+    execute: async (args, ctx) => {
+      const targetPhone = ctx.executiveWaPhone || ctx.researchTeamMember?.phone || "";
+      if (!targetPhone) {
+        return {
+          ok: false,
+          error: "Tool ini hanya bisa mengirim gambar saat dipanggil dari percakapan WhatsApp Manajemen atau Tim R&D.",
+        };
+      }
+
+      const reportType = String(args.report_type || "progress_report") === "gantt_timetable"
+        ? "gantt_timetable"
+        : "progress_report";
+      const rendered = await generateResearchVisualReportPng(ctx.adminDb, {
+        reportType,
+        groupCode: args.group_code ? String(args.group_code).trim() : null,
+        weekStart: args.week_start ? Number(args.week_start) : null,
+        weekEnd: args.week_end ? Number(args.week_end) : null,
+      });
+
+      const channel = ctx.executiveWaPhone ? "executive_private" : "research_team";
+      const sendRes = await sendWhatsAppImageMedia(ctx.adminDb, {
+        waPhone: targetPhone,
+        pngBytes: rendered.pngBytes,
+        filename: rendered.filename,
+        caption: args.caption ? String(args.caption) : rendered.caption,
+        channel,
+        agentKey: ctx.agentKey || "content_rd",
+        teamMemberId: ctx.researchTeamMember?.id ?? null,
+        memberName: ctx.researchTeamMember?.name || ctx.executiveName || "Management PILARK",
+        memberRole: ctx.researchTeamMember?.role || "Management",
+        relatedCodes: args.group_code ? [String(args.group_code).trim()] : [],
+      });
+
+      return {
+        ok: sendRes.ok,
+        report_type: rendered.reportType,
+        filename: rendered.filename,
+        media_id: sendRes.media_id || null,
+        message_id: sendRes.message_id || null,
+        summary_stats: rendered.summaryStats,
+        error: sendRes.error || null,
+      };
     },
   },
 
