@@ -245,6 +245,169 @@ export async function sendPrivateFinanceWhatsApp(
   };
 }
 
+export const ALL_AI_AGENT_KEYS = [
+  "coo",
+  "finance",
+  "sales",
+  "cs",
+  "ops",
+  "admin_ga",
+  "content_rd",
+  "social_brand",
+] as const;
+
+export interface ExecutiveWaMember {
+  phone: string;
+  name: string;
+  short_name: string;
+  role: string;
+  role_type: "director" | "employee";
+  default_agent: string;
+  allowed_agents: string[];
+  odoo_employee_id: number | null;
+  odoo_partner_id: number | null;
+}
+
+export function getExecutiveWaDirectory(): ExecutiveWaMember[] {
+  const raw = (Deno.env.get("EXECUTIVE_WA_DIRECTORY") ?? "").trim();
+  if (!raw) return [];
+  try {
+    const parsed = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    const out: ExecutiveWaMember[] = [];
+    for (const item of parsed) {
+      if (!item || typeof item !== "object") continue;
+      const phone = normalizeWaPhone((item as Record<string, unknown>).phone);
+      if (!phone) continue;
+      const name = String((item as Record<string, unknown>).name || "Management PILARK").trim();
+      const shortName = String((item as Record<string, unknown>).short_name || name).trim();
+      const role = String((item as Record<string, unknown>).role || "Management").trim();
+      const roleType = String((item as Record<string, unknown>).role_type || "employee").toLowerCase() === "director"
+        ? "director"
+        : "employee";
+      const defAgent = String((item as Record<string, unknown>).default_agent || "coo").trim().toLowerCase();
+      const allowedRaw = Array.isArray((item as Record<string, unknown>).allowed_agents)
+        ? (item as Record<string, unknown>).allowed_agents as unknown[]
+        : [...ALL_AI_AGENT_KEYS];
+      const allowed = allowedRaw
+        .map((k) => String(k || "").trim().toLowerCase())
+        .filter((k) => (ALL_AI_AGENT_KEYS as readonly string[]).includes(k));
+      const odooEmpId = Number((item as Record<string, unknown>).odoo_employee_id || 0) || null;
+      const odooPartnerId = Number((item as Record<string, unknown>).odoo_partner_id || 0) || null;
+      out.push({
+        phone,
+        name,
+        short_name: shortName,
+        role,
+        role_type: roleType,
+        default_agent: allowed.includes(defAgent) ? defAgent : (allowed[0] || "coo"),
+        allowed_agents: allowed.length ? allowed : [...ALL_AI_AGENT_KEYS],
+        odoo_employee_id: odooEmpId,
+        odoo_partner_id: odooPartnerId,
+      });
+    }
+    return out;
+  } catch (e) {
+    console.warn("Failed to parse EXECUTIVE_WA_DIRECTORY secret:", e);
+    return [];
+  }
+}
+
+export function findExecutiveByPhone(input: unknown): ExecutiveWaMember | null {
+  const norm = normalizeWaPhone(input);
+  if (!norm) return null;
+  return getExecutiveWaDirectory().find((m) => m.phone === norm) || null;
+}
+
+export function detectExplicitAgentMention(text: unknown): string | null {
+  const s = String(text ?? "").toLowerCase();
+  if (!s.trim()) return null;
+  const rules: Array<[string, RegExp]> = [
+    ["coo", /\b(aria|chief of staff|\bcoo\b)\b/i],
+    ["finance", /\b(clara|klara)\b/i],
+    ["sales", /\b(rama)\b/i],
+    ["cs", /\b(nadia|nadya)\b/i],
+    ["ops", /\b(dara)\b/i],
+    ["admin_ga", /\b(sinta|shinta)\b/i],
+    ["content_rd", /\b(kai)\b/i],
+    ["social_brand", /\b(maya)\b/i],
+  ];
+  for (const [key, rx] of rules) {
+    if (rx.test(s)) return key;
+  }
+  return null;
+}
+
+export function isLikelyReimbursementMessage(text: unknown): boolean {
+  const s = String(text ?? "").trim();
+  if (!s) return false;
+  const explicitAgent = detectExplicitAgentMention(s);
+  // If management explicitly calls a non-finance agent (e.g. "Halo Rama..."), it is NOT a personal reimbursement
+  if (explicitAgent && explicitAgent !== "finance") return false;
+  return /\b(reimburse\w*|reimburs\w*|reimbur\w*|rembes\w*|struk\b|bon\b|kwitansi|kuitansi|nota\b|klaim\s*(biaya|reimburse|struk)|receipt|hapus\s+(struk|expense|reimburse)|revisi\s+(struk|nominal|reimburse)|ganti\s+nominal|pisah\s+dp|bayar\s+dp)\b/i.test(
+    s,
+  );
+}
+
+export async function sendPrivateExecutiveWhatsApp(
+  db: any,
+  opts: {
+    waId: string;
+    agentKey: string;
+    message: string;
+  },
+): Promise<{ ok: boolean; message_id?: string | null; meta_code?: number | null; error?: string }> {
+  const { apiToken, phoneId, graphVersion } = getWhatsAppConfig();
+  const targetPhone = normalizeWaPhone(opts.waId);
+  const cleanMsg = sanitizeWhatsAppText(String(opts.message ?? "")).slice(0, 3800);
+  if (!apiToken || !phoneId || !targetPhone) {
+    return { ok: false, error: "WhatsApp API atau nomor tujuan eksekutif tidak valid." };
+  }
+  if (!cleanMsg) {
+    return { ok: false, error: "Pesan kosong." };
+  }
+
+  const payload = {
+    messaging_product: "whatsapp",
+    recipient_type: "individual",
+    to: targetPhone,
+    type: "text",
+    text: { preview_url: false, body: cleanMsg },
+  };
+
+  let graph: Response;
+  let result: any = {};
+  try {
+    graph = await fetch(`https://graph.facebook.com/${graphVersion}/${phoneId}/messages`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${apiToken}`, "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+    result = await graph.json().catch(() => ({}));
+  } catch (netErr) {
+    return { ok: false, error: netErr instanceof Error ? netErr.message : String(netErr) };
+  }
+
+  if (!graph.ok) {
+    const diag = diagnoseMetaError(result, "Meta rejected private Executive WhatsApp message");
+    return { ok: false, meta_code: diag.code, error: diag.user_message };
+  }
+
+  const wamid = result?.messages?.[0]?.id ?? null;
+  await db.from("executive_whatsapp_private_messages").insert({
+    wa_id: targetPhone,
+    wa_message_id: wamid,
+    direction: "outbound",
+    agent_key: opts.agentKey,
+    message_type: "text",
+    message_text: cleanMsg,
+    delivery_status: "sent",
+    raw_payload: { delivered_via: "executive_private_24h", agent_key: opts.agentKey, message: result },
+  });
+
+  return { ok: true, message_id: wamid };
+}
+
 export interface MetaErrorDiagnosis {
   code: number | null;
   subcode: number | null;

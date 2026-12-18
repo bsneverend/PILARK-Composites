@@ -19,7 +19,11 @@ import {
   publishPostSimultaneous,
   sendExternalCommentReply,
 } from "./social-connectors.ts";
-import { sendPrivateFinanceWhatsApp, getFinanceManagerConfig } from "./whatsapp.ts";
+import {
+  sendPrivateFinanceWhatsApp,
+  sendPrivateExecutiveWhatsApp,
+  getFinanceManagerConfig,
+} from "./whatsapp.ts";
 import {
   executeOdooSensitiveActionNow,
   inspectOdooTargetSnapshot,
@@ -37,6 +41,8 @@ export interface ToolContext {
   agentKey: string;
   taskId?: string | null;
   privateMode?: boolean;
+  executiveWaPhone?: string;
+  executiveName?: string;
   delegateFn?: (targetAgentKey: string, title: string, instruction: string, priority?: string) => Promise<Record<string, unknown>>;
 }
 
@@ -1069,6 +1075,34 @@ export const PILARK_TOOLS: Record<string, ToolDeclaration> = {
     },
   },
 
+  executive_send_private_wa: {
+    name: "executive_send_private_wa",
+    description:
+      "Send a strictly private WhatsApp reply to the PILARK Management member currently chatting with you. Messages are stored ONLY in the backend-only executive private table and NEVER appear in WhatsApp Center, Live Chat, Expense Center, or Command HQ. Plain text only (no Markdown asterisks).",
+    cms_module: "office",
+    parameters: {
+      type: "OBJECT",
+      properties: {
+        message: {
+          type: "STRING",
+          description:
+            "Warm, natural, concise Indonesian WhatsApp message like a real PILARK senior teammate. Plain text only, NO Markdown (**, *, _, #, backticks).",
+        },
+      },
+      required: ["message"],
+    },
+    execute: async (args, ctx) => {
+      if (!ctx.privateMode || !ctx.executiveWaPhone) {
+        return { ok: false, error: "executive_send_private_wa hanya aktif pada mode chat pribadi manajemen." };
+      }
+      return await sendPrivateExecutiveWhatsApp(ctx.adminDb, {
+        waId: ctx.executiveWaPhone,
+        agentKey: ctx.agentKey,
+        message: sanitizeCustomerMessage(String(args.message || "")),
+      });
+    },
+  },
+
   odoo_read_records: {
     name: "odoo_read_records",
     description:
@@ -1385,22 +1419,35 @@ export const PILARK_TOOLS: Record<string, ToolDeclaration> = {
           };
         }
 
-        // Mathematical anti-self-approval check: an inbound WhatsApp message from Finance Manager MUST exist AFTER created_at
+        // Mathematical anti-self-approval check: an inbound WhatsApp message from Finance Manager or Executive MUST exist AFTER created_at
         const { phone, name: managerName } = getFinanceManagerConfig();
-        const { data: postReplies } = await ctx.adminDb
-          .from("finance_whatsapp_private_messages")
-          .select("id, created_at")
-          .eq("wa_id", phone)
-          .eq("direction", "inbound")
-          .gt("created_at", pending.created_at)
-          .limit(1);
+        const approverPhone = ctx.executiveWaPhone || phone;
+        const [{ data: finPostReplies }, { data: execPostReplies }] = await Promise.all([
+          ctx.adminDb
+            .from("finance_whatsapp_private_messages")
+            .select("id, created_at")
+            .eq("wa_id", approverPhone)
+            .eq("direction", "inbound")
+            .gt("created_at", pending.created_at)
+            .limit(1),
+          ctx.adminDb
+            .from("executive_whatsapp_private_messages")
+            .select("id, created_at")
+            .eq("wa_id", approverPhone)
+            .eq("direction", "inbound")
+            .gt("created_at", pending.created_at)
+            .limit(1),
+        ]);
 
-        if (!postReplies || postReplies.length === 0) {
+        const hasPostReply =
+          (Array.isArray(finPostReplies) && finPostReplies.length > 0) ||
+          (Array.isArray(execPostReplies) && execPostReplies.length > 0);
+        if (!hasPostReply) {
           return {
             ok: false,
             blocked_by_guardrail: true,
             error:
-              `Guardrail Tier 3: Belum ada balasan WhatsApp baru dari Finance Manager setelah kode "${confCode}" dibuat. Clara tidak boleh menyetujui aksinya sendiri — kirim kode ke Finance Manager dan tunggu balasan konfirmasi.`,
+              `Guardrail Tier 3: Belum ada balasan WhatsApp baru dari ${ctx.executiveName || managerName} setelah kode "${confCode}" dibuat. Clara tidak boleh menyetujui aksinya sendiri — minta konfirmasi dulu dan tunggu balasan.`,
           };
         }
 

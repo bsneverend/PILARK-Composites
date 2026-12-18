@@ -18,6 +18,89 @@ import {
   runAgentTask,
 } from "../_shared/ai-office-engine.ts";
 import { PROACTIVE_JOB_PROMPTS } from "../_shared/ai-office-jobs.ts";
+import {
+  ALL_AI_AGENT_KEYS,
+  detectExplicitAgentMention,
+  findExecutiveByPhone,
+  getFinanceManagerConfig,
+  isFinanceManagerPhone,
+  normalizeWaPhone,
+  sendPrivateExecutiveWhatsApp,
+} from "../_shared/whatsapp.ts";
+
+const ROUTER_MODELS = [
+  "gemini-3.1-flash-lite",
+  "gemini-3.5-flash-lite",
+  "gemini-3.5-flash",
+  "gemini-3-flash-preview",
+];
+
+const AGENT_LABELS: Record<string, { name: string; role: string; scope: string }> = {
+  coo: { name: "Aria", role: "Chief of Staff (Executive Suite)", scope: "rangkuman lintas divisi, koordinasi seluruh tim, strategi & briefing eksekutif" },
+  finance: { name: "Clara", role: "Finance Controller (Divisi Finance & Accounting)", scope: "Odoo Accounting, kas & bank, AR/AP, neraca/laba rugi, Expense Center, jurnal, tagihan" },
+  sales: { name: "Rama", role: "Sales Director (Divisi Sales & CRM)", scope: "prospek B2B, pipeline CRM, quotation, sales order, follow-up klien, target penjualan" },
+  cs: { name: "Nadia", role: "Customer Care Specialist (Divisi Customer Communication)", scope: "Live Chat website, WhatsApp Center customer, pertanyaan calon pembeli, SLA layanan" },
+  ops: { name: "Dara", role: "Supply Chain Lead (Divisi Purchase & Inventory)", scope: "stok gudang, inventory, harga pokok/HPP, RFQ, Purchase Order, vendor & pengadaan" },
+  admin_ga: { name: "Sinta", role: "Corporate Admin (Divisi Administration & HR/GA)", scope: "surat resmi perusahaan, penomoran surat, Document Register, administrasi & HR/GA" },
+  content_rd: { name: "Kai", role: "Brand & R&D Lead (Divisi Content & Research)", scope: "konten website, katalog produk FRP/GRP/GFRP, jadwal R&D 76 minggu (Gantt schedule)" },
+  social_brand: { name: "Maya", role: "Social Media & Branding Manager", scope: "Instagram, Facebook, LinkedIn, konten visual, kampanye branding & jadwal posting medsos" },
+};
+
+async function routeExecutiveAgentWithGemini(opts: {
+  message: string;
+  currentAgent: string;
+  allowedAgents: string[];
+  recentDialogue: Array<{ who: string; text: string }>;
+}): Promise<string> {
+  const apiKey = (Deno.env.get("GEMINI_API_KEY") ?? "").trim();
+  if (!apiKey || opts.allowedAgents.length <= 1) return opts.currentAgent;
+
+  const rosterDesc = opts.allowedAgents
+    .map((k) => {
+      const m = AGENT_LABELS[k];
+      return m ? `- "${k}" (${m.name} — ${m.role}): ${m.scope}` : `- "${k}"`;
+    })
+    .join("\n");
+
+  const prompt =
+    `Kamu adalah router internal pintar untuk manajemen PILARK Composites.\n` +
+    `Tentukan karyawan AI mana yang paling tepat menjawab pesan WhatsApp terbaru dari manajemen.\n\n` +
+    `Daftar karyawan AI yang tersedia:\n${rosterDesc}\n\n` +
+    `Agent yang sedang aktif saat ini: "${opts.currentAgent}" (${AGENT_LABELS[opts.currentAgent]?.name || opts.currentAgent}).\n` +
+    `Riwayat chat terakhir:\n${JSON.stringify(opts.recentDialogue.slice(-6))}\n\n` +
+    `Pesan terbaru manajemen: "${opts.message}"\n\n` +
+    `ATURAN ROUTING:\n` +
+    `1. Jika pesan adalah lanjutan alami dari obrolan sebelumnya (mis. "detailnya?", "lanjut", "oke", "berapa totalnya?", "siapa PIC-nya?", "coba buatkan"), PERTAHANKAN agent aktif "${opts.currentAgent}".\n` +
+    `2. Jika pesan jelas membahas topik/divisi lain (mis. tiba-tiba tanya stok -> "ops", tanya prospek/quotation -> "sales", tanya kas/Odoo/AR/AP -> "finance", tanya konten IG/LinkedIn -> "social_brand", tanya R&D/website -> "content_rd", tanya surat resmi -> "admin_ga", tanya chat customer -> "cs", tanya rangkuman seluruh kantor -> "coo"), pindahkan ke agent spesialis tersebut.\n` +
+    `3. Balas HANYA JSON valid: {"agent_key":"..."} dengan nilai salah satu dari ${JSON.stringify(opts.allowedAgents)}.`;
+
+  for (const model of ROUTER_MODELS) {
+    try {
+      const res = await fetch(
+        `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            contents: [{ parts: [{ text: prompt }] }],
+            generationConfig: { temperature: 0, responseMimeType: "application/json" },
+          }),
+          signal: AbortSignal.timeout(10000),
+        },
+      );
+      if (!res.ok) continue;
+      const j = await res.json();
+      const txt = j?.candidates?.[0]?.content?.parts?.[0]?.text || "";
+      if (!txt) continue;
+      const parsed = JSON.parse(txt.replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/i, "").trim());
+      const picked = String(parsed?.agent_key || "").trim().toLowerCase();
+      if (opts.allowedAgents.includes(picked)) return picked;
+    } catch {
+      // Try next model
+    }
+  }
+  return opts.currentAgent;
+}
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -182,6 +265,159 @@ Deno.serve(async (req: Request) => {
           `Kirim balasan 1 kali saja via finance_send_private_wa (message_kind="reply").`,
       });
       return new Response(JSON.stringify({ ok: res.ok, private: true }), {
+        headers: { ...corsHeaders, "Content-Type": "application/json" },
+      });
+    }
+
+    if (channel === "executive_private_wa" && record.message_text && record.wa_id) {
+      const waId = normalizeWaPhone(record.wa_id);
+      const msgText = String(record.message_text || "").trim();
+      const execMember =
+        findExecutiveByPhone(waId) ||
+        (isFinanceManagerPhone(waId)
+          ? {
+              phone: waId,
+              name: getFinanceManagerConfig().name,
+              short_name: getFinanceManagerConfig().name,
+              role: "Finance Manager",
+              role_type: "employee" as const,
+              default_agent: "finance",
+              allowed_agents: [...ALL_AI_AGENT_KEYS],
+              odoo_employee_id: null,
+              odoo_partner_id: null,
+            }
+          : null);
+
+      if (!execMember) {
+        return new Response(JSON.stringify({ ok: false, error: "Unauthorized executive phone" }), {
+          status: 403,
+          headers: { ...corsHeaders, "Content-Type": "application/json" },
+        });
+      }
+
+      const [{ data: sessRow }, { data: recentExec }] = await Promise.all([
+        adminDb
+          .from("executive_whatsapp_sessions")
+          .select("active_agent_key")
+          .eq("wa_id", waId)
+          .maybeSingle(),
+        adminDb
+          .from("executive_whatsapp_private_messages")
+          .select("id, direction, agent_key, message_text, created_at")
+          .eq("wa_id", waId)
+          .order("created_at", { ascending: false })
+          .limit(12),
+      ]);
+
+      const previousAgent =
+        sessRow?.active_agent_key && execMember.allowed_agents.includes(String(sessRow.active_agent_key))
+          ? String(sessRow.active_agent_key)
+          : execMember.default_agent;
+
+      const priorRows = (recentExec || [])
+        .reverse()
+        .filter((m: Record<string, unknown>) => String(m.id || "") !== String(record.id || "") && Boolean(m.message_text));
+
+      const explicitMention = detectExplicitAgentMention(msgText);
+      let targetAgent = previousAgent;
+      if (explicitMention && execMember.allowed_agents.includes(explicitMention)) {
+        targetAgent = explicitMention;
+      } else {
+        targetAgent = await routeExecutiveAgentWithGemini({
+          message: msgText,
+          currentAgent: previousAgent,
+          allowedAgents: execMember.allowed_agents,
+          recentDialogue: priorRows.slice(-6).map((m: Record<string, unknown>) => ({
+            who:
+              m.direction === "inbound"
+                ? execMember.short_name
+                : AGENT_LABELS[String(m.agent_key || "")]?.name || "AI Staff",
+            text: String(m.message_text || "").slice(0, 240),
+          })),
+        });
+      }
+
+      const switchedAgent = priorRows.length === 0 || targetAgent !== previousAgent;
+      await Promise.all([
+        adminDb.from("executive_whatsapp_sessions").upsert({
+          wa_id: waId,
+          active_agent_key: targetAgent,
+          ...(switchedAgent ? { last_switched_at: new Date().toISOString() } : {}),
+          updated_at: new Date().toISOString(),
+        }),
+        record.id
+          ? adminDb
+              .from("executive_whatsapp_private_messages")
+              .update({ agent_key: targetAgent })
+              .eq("id", String(record.id))
+          : Promise.resolve(),
+      ]);
+
+      const history = priorRows.slice(-10).map((m: Record<string, unknown>) => {
+        const who = AGENT_LABELS[String(m.agent_key || "")]?.name;
+        return {
+          role: (m.direction === "inbound" ? "user" : "model") as "user" | "model",
+          text:
+            m.direction === "outbound" && who
+              ? `[${who}]: ${String(m.message_text)}`
+              : String(m.message_text),
+        };
+      });
+
+      const agentInfo = AGENT_LABELS[targetAgent] || { name: targetAgent.toUpperCase(), role: "PILARK AI Staff", scope: "" };
+      let pendingOdooNote = "";
+      if (targetAgent === "finance" && (execMember.role_type === "director" || isFinanceManagerPhone(waId))) {
+        const { data: pendingConfs } = await adminDb
+          .from("finance_odoo_private_confirmations")
+          .select("confirmation_code, model, action_type, record_ids, summary_text, created_at")
+          .eq("status", "pending")
+          .gt("expires_at", new Date().toISOString())
+          .order("created_at", { ascending: false })
+          .limit(5);
+        if (pendingConfs && pendingConfs.length > 0) {
+          pendingOdooNote =
+            `\nPermintaan aksi sensitif Odoo yang sedang menunggu konfirmasi: ${JSON.stringify(pendingConfs)}. ` +
+            `Jika ${execMember.short_name} baru saja membalas menyetujui (mis. "oke", "ya", "setuju", "lanjut", "jalanin"), langsung eksekusi pakai confirmation_code yang sesuai tanpa meminta mengetik ulang kodenya. Jika menolak/membatalkan, pakai cancel_confirmation_code.`;
+        }
+      }
+
+      const rosterTip =
+        `Catatan tim internal: ${execMember.short_name} bisa kapan saja menyebut nama rekan divisi lain (Aria/COO, Clara/Finance, Rama/Sales, Nadia/CS, Dara/Ops & Inventory, Sinta/Admin & HR/GA, Kai/Content & R&D, Maya/Social Media) jika ingin berdiskusi langsung dengan divisi tersebut.`;
+
+      const res = await runAgentTask({
+        agentKey: targetAgent,
+        triggerSource: "executive_private_wa",
+        priority: "urgent",
+        privateMode: true,
+        executiveWaPhone: waId,
+        executiveName: execMember.short_name,
+        threadHistory: history,
+        taskTitle: `Private Management WhatsApp (${agentInfo.name})`,
+        instruction:
+          `${execMember.name} (${execMember.role} PILARK Composites) baru saja menghubungi Anda (${agentInfo.name} — ${agentInfo.role}) lewat WhatsApp pribadi:\n` +
+          `"${msgText}"\n\n` +
+          `GAYA BICARA (WAJIB): Ngobrol dan balas persis seperti kepala divisi / staf senior manusia asli yang hangat, sopan, luwes, cekatan, dan akrab secara profesional dengan manajemen (panggil "${execMember.short_name}" secara natural). DILARANG terdengar seperti robot, sistem otomatis, atau template kaku; jangan pakai Markdown (**, *, _, #, backtick).\n` +
+          (switchedAgent
+            ? `Karena ini awal obrolan atau baru berpindah ke Anda, buka dengan menyapa natural sambil menyebut nama Anda secara ringan (mis. "Halo ${execMember.short_name}, ini ${agentInfo.name}..." atau "Siap ${execMember.short_name}, ini ${agentInfo.name}...") supaya ${execMember.short_name} langsung tahu sedang berbicara dengan ${agentInfo.name}.\n`
+            : "") +
+          `Periksa data live CMS/ERP/Odoo menggunakan tools Anda sebelum menjawab pertanyaan angka/status agar 100% akurat (jangan mengarang data).${pendingOdooNote}\n` +
+          `${rosterTip}\n` +
+          `WAJIB kirim balasan 1 kali saja via tool executive_send_private_wa.`,
+      });
+
+      // Safety net: if model answered directly without calling executive_send_private_wa, deliver its reply cleanly
+      const calledPrivateSend = (res.toolTrace || []).some(
+        (t) => t.tool === "executive_send_private_wa" && t.status === "executed",
+      );
+      if (!calledPrivateSend && res.summary && res.summary.trim()) {
+        await sendPrivateExecutiveWhatsApp(adminDb, {
+          waId,
+          agentKey: targetAgent,
+          message: res.summary.trim(),
+        });
+      }
+
+      return new Response(JSON.stringify({ ok: res.ok, private: true, agent: targetAgent }), {
         headers: { ...corsHeaders, "Content-Type": "application/json" },
       });
     }

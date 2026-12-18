@@ -616,10 +616,10 @@ Deno.serve(async (req: Request) => {
       id: employeeId,
       employee_name: employeeName,
       wa_phone: waPhone,
-      role_type: "employee",
-      odoo_employee_id: null,
+      role_type: String(body.role_type || "employee").trim() === "director" ? "director" : "employee",
+      odoo_employee_id: Number(body.odoo_employee_id || 0) || null,
       odoo_employee_name: null,
-      odoo_partner_id: null,
+      odoo_partner_id: Number(body.odoo_partner_id || 0) || null,
       odoo_partner_name: null,
     };
     if (employeeId) {

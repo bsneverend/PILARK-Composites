@@ -42,6 +42,8 @@ export interface RunAgentOptions {
   userId?: string | null;
   depth?: number;
   privateMode?: boolean;
+  executiveWaPhone?: string;
+  executiveName?: string;
 }
 
 export interface RunAgentResult {
@@ -381,7 +383,11 @@ export async function runAgentTask(opts: RunAgentOptions): Promise<RunAgentResul
   const policyMap = new Map<string, PolicyRow>();
   for (const p of (policyRows || []) as PolicyRow[]) policyMap.set(p.tool_name, p);
 
-  const allowedToolNames = Array.isArray(agent.allowed_tools) ? agent.allowed_tools : [];
+  const baseAllowed = Array.isArray(agent.allowed_tools) ? [...agent.allowed_tools] : [];
+  const allowedToolNames =
+    isPrivate && opts.executiveWaPhone
+      ? Array.from(new Set([...baseAllowed.filter((n) => n !== "finance_send_private_wa"), "executive_send_private_wa"]))
+      : baseAllowed;
   const activeDeclarations = allowedToolNames
     .filter((name) => Boolean(PILARK_TOOLS[name]) && policyMap.get(name)?.execution_policy !== "disabled")
     .map((name) => {
@@ -433,8 +439,13 @@ OPERATIONAL & HUMAN-FIRST COMMUNICATION STANDARD (PILARK COMPOSITES):
     agentKey: agent.agent_key,
     taskId,
     privateMode: isPrivate,
+    executiveWaPhone: opts.executiveWaPhone,
+    executiveName: opts.executiveName,
     delegateFn: async (targetAgentKey, title, instruction, priority = "normal") => {
       if (depth >= 1) {
+        if (isPrivate) {
+          return { ok: false, error: "Delegation depth limit reached in private mode." };
+        }
         const { data } = await adminDb
           .from("ai_office_tasks")
           .insert({
@@ -451,15 +462,17 @@ OPERATIONAL & HUMAN-FIRST COMMUNICATION STANDARD (PILARK COMPOSITES):
           .single();
         return { ok: true, mode: "queued", task: data };
       }
-      await logActivity(adminDb, {
-        agent_key: agent.agent_key,
-        task_id: taskId,
-        event_type: "delegation",
-        cms_module: "office",
-        severity: "info",
-        title: `Delegated to ${targetAgentKey.toUpperCase()}: ${title}`,
-        detail: instruction.slice(0, 300),
-      });
+      if (!isPrivate) {
+        await logActivity(adminDb, {
+          agent_key: agent.agent_key,
+          task_id: taskId,
+          event_type: "delegation",
+          cms_module: "office",
+          severity: "info",
+          title: `Delegated to ${targetAgentKey.toUpperCase()}: ${title}`,
+          detail: instruction.slice(0, 300),
+        });
+      }
       const sub = await runAgentTask({
         agentKey: targetAgentKey,
         instruction,
@@ -470,6 +483,7 @@ OPERATIONAL & HUMAN-FIRST COMMUNICATION STANDARD (PILARK COMPOSITES):
         userJwt: opts.userJwt,
         userId: opts.userId,
         depth: depth + 1,
+        privateMode: isPrivate,
       });
       for (const ap of sub.approvalsCreated) approvalsCreated.push(ap);
       return {
