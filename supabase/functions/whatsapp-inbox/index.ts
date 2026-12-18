@@ -124,6 +124,36 @@ Deno.serve(async (req: Request) => {
       return jsonResponse({ ok: true, results });
     }
 
+    if (action === "delete_templates") {
+      if (!isServiceCall) return jsonResponse({ error: "Forbidden" }, 403);
+      const { apiToken, graphVersion, wabaId } = getWhatsAppConfig();
+      if (!apiToken || !wabaId) {
+        return jsonResponse({ ok: false, error: "WHATSAPP_ACCESS_TOKEN atau WHATSAPP_WABA_ID belum diatur." }, 400);
+      }
+      const names = Array.isArray(body.names)
+        ? body.names.map((n: unknown) => String(n || "").trim()).filter(Boolean)
+        : [];
+      const deleted: Record<string, unknown> = {};
+      for (const name of names) {
+        const delRes = await fetch(
+          `https://graph.facebook.com/${graphVersion}/${wabaId}/message_templates?name=${encodeURIComponent(name)}`,
+          { method: "DELETE", headers: { Authorization: `Bearer ${apiToken}` } },
+        );
+        const delJson = await delRes.json().catch(() => ({}));
+        deleted[name] = { ok: delRes.ok, status: delRes.status, result: delJson };
+      }
+      const listRes = await fetch(
+        `https://graph.facebook.com/${graphVersion}/${wabaId}/message_templates?fields=id,name,language,status,category,rejected_reason,components&limit=50`,
+        { headers: { Authorization: `Bearer ${apiToken}` } },
+      );
+      const listJson = await listRes.json().catch(() => ({}));
+      return jsonResponse({
+        ok: true,
+        deleted,
+        remaining_templates: Array.isArray(listJson?.data) ? listJson.data : [],
+      });
+    }
+
     if (action === "send_finance_intro") {
       if (!isServiceCall) return jsonResponse({ error: "Forbidden" }, 403);
       const force = Boolean(body.force);
