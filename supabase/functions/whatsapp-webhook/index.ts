@@ -333,12 +333,12 @@ Deno.serve(async (req: Request) => {
             }
 
             // CRITICAL PRIVACY & ANTI-SPLIT-BRAIN RULE:
-            // Management (Directors) & Finance Manager (Ibu Ayu) discuss, review, audit, and request PDF reports
-            // about employee reimbursements inside their STRICTLY PRIVATE Clara channel — NEVER hijack their
-            // text messages into employee_reimbursement_wa_logs (Expense Center)!
-            // Only route to Expense Center if they explicitly quote an existing personal reimbursement log,
-            // or upload an actual receipt image/PDF (non-Finance-Manager, or Finance Manager explicitly claiming own receipt).
-            if (isQuotedReimb) {
+            // Directors (Pak Bagus) & Finance Manager (Ibu Ayu) review/audit employee reimbursements
+            // inside their STRICTLY PRIVATE Clara channel — NEVER hijack their text messages into Expense Center!
+            // Regular employees who also have AI-team access (role_type !== "director" && !isFinanceMgr, e.g. Dhiego)
+            // STILL route all reimbursement-related chats & receipts to Expense Center so their history stays logged.
+            const isDirectorOrFinanceMgr = isFinanceMgr || execMember?.role_type === "director";
+            if (isQuotedReimb || (!isDirectorOrFinanceMgr && isLikelyReimbursementMessage(text))) {
               await dispatchManagementExpense();
               continue;
             }
