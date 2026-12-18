@@ -200,6 +200,12 @@ function renderLedgerPageSvg(opts: {
   categories: Array<{ name: string; total: number; count: number; pct: number }>;
   includeSignOffOnThisPage: boolean;
   showReceiptAppendixNote: boolean;
+  countKpiLabel?: string;
+  amountKpiLabel?: string;
+  partyColHeader?: string;
+  partyKpiLabel?: string;
+  categoryChartTitle?: string;
+  grandTotalLabel?: string;
 }): string {
   const {
     pageNum,
@@ -221,6 +227,12 @@ function renderLedgerPageSvg(opts: {
     categories,
     includeSignOffOnThisPage,
     showReceiptAppendixNote,
+    countKpiLabel = "TOTAL PENGAJUAN",
+    amountKpiLabel = "TOTAL NOMINAL (IDR)",
+    partyColHeader = "PENGAJU",
+    partyKpiLabel = "PENGAJU & PERIODE",
+    categoryChartTitle = "KOMPOSISI BIAYA BERDASARKAN KATEGORI AKUN",
+    grandTotalLabel = "GRAND TOTAL PENGAJUAN",
   } = opts;
 
   const parts: string[] = [];
@@ -276,25 +288,25 @@ function renderLedgerPageSvg(opts: {
     const proofPct = allItemsCount > 0 ? Math.round((withReceiptCount / allItemsCount) * 100) : 0;
     const kpiCards = [
       {
-        label: "TOTAL PENGAJUAN",
+        label: countKpiLabel,
         value: `${allItemsCount} Item`,
         sub: kicker.includes("DRAFT") ? "Status: Draft Odoo 20" : "Seluruh Status Aktif Odoo 20",
         accent: "#0B2540",
       },
       {
-        label: "TOTAL NOMINAL (IDR)",
+        label: amountKpiLabel,
         value: formatIdr(grandTotal),
         sub: `Rata-rata ${formatIdr(avgAmount)} / item`,
         accent: "#08A6E8",
       },
       {
         label: "KELENGKAPAN BUKTI",
-        value: `${withReceiptCount} / ${allItemsCount} Struk`,
+        value: `${withReceiptCount} / ${allItemsCount} Bukti`,
         sub: `${proofPct}% Terlampir di Odoo`,
         accent: proofPct >= 100 ? "#10B981" : "#D97706",
       },
       {
-        label: "PENGAJU & PERIODE",
+        label: partyKpiLabel,
         value: trunc(partySummary, 22),
         sub: trunc(periodSummary, 30),
         accent: "#C5A25D",
@@ -319,7 +331,7 @@ function renderLedgerPageSvg(opts: {
     // Category Allocation Bar (518..614)
     parts.push(
       `<rect x="70" y="518" width="${PAGE_W - 140}" height="96" rx="12" fill="#F8FAFC" stroke="#E2E8F0" stroke-width="1.2"/>`,
-      `<text x="94" y="544" font-family="Liberation Sans" font-size="12.5" font-weight="700" letter-spacing="1.3" fill="#475569">KOMPOSISI BIAYA BERDASARKAN KATEGORI AKUN</text>`,
+      `<text x="94" y="544" font-family="Liberation Sans" font-size="12.5" font-weight="700" letter-spacing="1.3" fill="#475569">${escXml(categoryChartTitle)}</text>`,
     );
     const barX = 94;
     const barY = 556;
@@ -350,30 +362,31 @@ function renderLedgerPageSvg(opts: {
       );
     });
   } else {
-    // Sleek Continuation Masthead (0..136)
+    // Sleek Continuation Masthead matching Page 1 Brand System (0..140)
     parts.push(
-      `<rect x="0" y="0" width="${PAGE_W}" height="132" fill="url(#navyGrad)"/>`,
-      `<rect x="0" y="132" width="${PAGE_W}" height="4" fill="url(#goldRule)"/>`,
-      renderPilarkEmblemSvg(70, 32, 68),
-      `<text x="156" y="60" font-family="Liberation Sans" font-size="13" font-weight="700" letter-spacing="2.4" fill="#D4B36A">PILARK COMPOSITES · LANJUTAN REGISTER KEUANGAN</text>`,
-      `<text x="156" y="96" font-family="Liberation Sans" font-size="25" font-weight="700" fill="#FFFFFF">${escXml(trunc(title, 62))}</text>`,
-      `<text x="1584" y="64" text-anchor="end" font-family="Liberation Sans" font-size="14" font-weight="700" fill="#FFFFFF">Ref: ${escXml(docRef)}</text>`,
-      `<text x="1584" y="92" text-anchor="end" font-family="Liberation Sans" font-size="13.5" font-weight="400" fill="#9BC0DC">Halaman ${pageNum} dari ${totalLedgerPages} · ${escXml(dateLabel)}</text>`,
+      `<rect x="0" y="0" width="${PAGE_W}" height="136" fill="url(#navyGrad)"/>`,
+      `<rect x="0" y="136" width="${PAGE_W}" height="4" fill="url(#goldRule)"/>`,
+      renderPilarkEmblemSvg(70, 32, 72),
+      `<text x="160" y="58" font-family="Liberation Sans" font-size="13.5" font-weight="700" letter-spacing="2.4" fill="#D4B36A">PILARK COMPOSITES  ·  LANJUTAN REGISTER KEUANGAN</text>`,
+      `<text x="160" y="96" font-family="Liberation Sans" font-size="25" font-weight="700" fill="#FFFFFF">${escXml(trunc(title, 58))}</text>`,
+      `<text x="1584" y="56" text-anchor="end" font-family="Liberation Sans" font-size="14" font-weight="700" fill="#FFFFFF">Ref: ${escXml(docRef)}</text>`,
+      `<text x="1584" y="82" text-anchor="end" font-family="Liberation Sans" font-size="13.5" font-weight="400" fill="#B5D0E6">Halaman ${pageNum} dari ${totalLedgerPages} · ${escXml(dateLabel)}</text>`,
+      `<text x="1584" y="106" text-anchor="end" font-family="Liberation Sans" font-size="12" font-weight="700" fill="#38BDF8">● LIVE SYNC ODOO 20 ERP</text>`,
     );
   }
 
-  // Ledger Table Geometry
+  // Ledger Table Geometry (100% identical across Page 1 & Continuation Pages)
   const tableX = 70;
   const tableW = PAGE_W - 140; // 1514
-  const tableTop = isFirstPage ? 636 : 164;
+  const tableTop = isFirstPage ? 636 : 168;
   const headH = 50;
   const rowH = 74;
 
-  // Column x coordinates
-  const cNo = tableX; // w: 58
-  const cDate = tableX + 58; // w: 146
-  const cId = tableX + 204; // w: 108
-  const cDesc = tableX + 312; // w: 590
+  // Column x coordinates (Generous 164px ID ODOO column prevents ANY overlap on BNK1/2026/00026 or MISC/2026/10/0007!)
+  const cNo = tableX; // w: 56
+  const cDate = tableX + 56; // w: 146
+  const cId = tableX + 202; // w: 164
+  const cDesc = tableX + 366; // w: 536
   const cParty = tableX + 902; // w: 200
   const cProof = tableX + 1102; // w: 152
   const cAmtRight = tableX + tableW - 22; // right aligned inside last 260px
@@ -382,11 +395,11 @@ function renderLedgerPageSvg(opts: {
   parts.push(
     `<rect x="${tableX}" y="${tableTop}" width="${tableW}" height="${headH}" rx="10" fill="#0B2239"/>`,
     `<rect x="${tableX}" y="${tableTop + headH - 10}" width="${tableW}" height="10" fill="#0B2239"/>`,
-    `<text x="${cNo + 29}" y="${tableTop + 31}" text-anchor="middle" font-family="Liberation Sans" font-size="13" font-weight="700" letter-spacing="1" fill="#E2E8F0">NO</text>`,
+    `<text x="${cNo + 28}" y="${tableTop + 31}" text-anchor="middle" font-family="Liberation Sans" font-size="13" font-weight="700" letter-spacing="1" fill="#E2E8F0">NO</text>`,
     `<text x="${cDate + 12}" y="${tableTop + 31}" font-family="Liberation Sans" font-size="13" font-weight="700" letter-spacing="1" fill="#E2E8F0">TANGGAL</text>`,
-    `<text x="${cId + 54}" y="${tableTop + 31}" text-anchor="middle" font-family="Liberation Sans" font-size="13" font-weight="700" letter-spacing="1" fill="#E2E8F0">ID ODOO</text>`,
+    `<text x="${cId + 82}" y="${tableTop + 31}" text-anchor="middle" font-family="Liberation Sans" font-size="13" font-weight="700" letter-spacing="1" fill="#E2E8F0">ID ODOO</text>`,
     `<text x="${cDesc + 12}" y="${tableTop + 31}" font-family="Liberation Sans" font-size="13" font-weight="700" letter-spacing="1" fill="#E2E8F0">URAIAN TRANSAKSI &amp; KATEGORI BIAYA</text>`,
-    `<text x="${cParty + 12}" y="${tableTop + 31}" font-family="Liberation Sans" font-size="13" font-weight="700" letter-spacing="1" fill="#E2E8F0">PENGAJU</text>`,
+    `<text x="${cParty + 12}" y="${tableTop + 31}" font-family="Liberation Sans" font-size="13" font-weight="700" letter-spacing="1" fill="#E2E8F0">${escXml(partyColHeader)}</text>`,
     `<text x="${cProof + 76}" y="${tableTop + 31}" text-anchor="middle" font-family="Liberation Sans" font-size="13" font-weight="700" letter-spacing="1" fill="#E2E8F0">LAMPIRAN</text>`,
     `<text x="${cAmtRight}" y="${tableTop + 31}" text-anchor="end" font-family="Liberation Sans" font-size="13" font-weight="700" letter-spacing="1" fill="#E6C983">NOMINAL (IDR)</text>`,
   );
@@ -412,22 +425,24 @@ function renderLedgerPageSvg(opts: {
     const proofIconSvg = hasProof
       ? `<path d="M${cProof + 36} ${curY + 37} l4 4 l8 -8" fill="none" stroke="${proofFg}" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>`
       : "";
+    const codeText = trunc(it.code, 19);
+    const codeFontSize = codeText.length > 14 ? 11.5 : codeText.length > 10 ? 12.5 : 13.5;
 
     parts.push(
       `<rect x="${tableX}" y="${curY}" width="${tableW}" height="${rowH}" fill="${bg}"/>`,
       `<line x1="${tableX}" y1="${curY + rowH}" x2="${tableX + tableW}" y2="${curY + rowH}" stroke="#E5ECF3" stroke-width="1"/>`,
       // No
-      `<text x="${cNo + 29}" y="${curY + 42}" text-anchor="middle" font-family="Liberation Sans" font-size="15" font-weight="700" fill="#64748B">${rowNum}</text>`,
-      // Date
+      `<text x="${cNo + 28}" y="${curY + 42}" text-anchor="middle" font-family="Liberation Sans" font-size="15" font-weight="700" fill="#64748B">${rowNum}</text>`,
+      // Date + Status Pill
       `<text x="${cDate + 12}" y="${curY + 34}" font-family="Liberation Sans" font-size="14.5" font-weight="700" fill="#0F1F30">${escXml(formatDateId(it.date))}</text>`,
       `<rect x="${cDate + 12}" y="${curY + 44}" width="76" height="20" rx="10" fill="${stMeta.bg}" stroke="${stMeta.border}" stroke-width="1"/>`,
       `<text x="${cDate + 50}" y="${curY + 58}" text-anchor="middle" font-family="Liberation Sans" font-size="10.5" font-weight="700" fill="${stMeta.fg}">${escXml(stMeta.label)}</text>`,
-      // ID Odoo
-      `<rect x="${cId + 16}" y="${curY + 23}" width="76" height="28" rx="6" fill="#EEF4FA" stroke="#D3E0EC" stroke-width="1"/>`,
-      `<text x="${cId + 54}" y="${curY + 42}" text-anchor="middle" font-family="Liberation Sans" font-size="13.5" font-weight="700" fill="#0D2C4A">${escXml(it.code)}</text>`,
+      // ID Odoo (148px pill cleanly fits EXP-66 AND BNK1/2026/00026 / MISC/2026/10/0007)
+      `<rect x="${cId + 8}" y="${curY + 23}" width="148" height="28" rx="6" fill="#EEF4FA" stroke="#D3E0EC" stroke-width="1"/>`,
+      `<text x="${cId + 82}" y="${curY + 41.5}" text-anchor="middle" font-family="Liberation Sans" font-size="${codeFontSize}" font-weight="700" fill="#0D2C4A">${escXml(codeText)}</text>`,
       // Description + Category
-      `<text x="${cDesc + 12}" y="${curY + 33}" font-family="Liberation Sans" font-size="15.5" font-weight="700" fill="#0A1E33">${escXml(trunc(it.title, 54))}</text>`,
-      `<text x="${cDesc + 12}" y="${curY + 56}" font-family="Liberation Sans" font-size="13" font-weight="400" fill="#5A6F84">Kategori: ${escXml(trunc(it.category, 56))}</text>`,
+      `<text x="${cDesc + 12}" y="${curY + 33}" font-family="Liberation Sans" font-size="15.5" font-weight="700" fill="#0A1E33">${escXml(trunc(it.title, 48))}</text>`,
+      `<text x="${cDesc + 12}" y="${curY + 56}" font-family="Liberation Sans" font-size="13" font-weight="400" fill="#5A6F84">Kategori: ${escXml(trunc(it.category, 50))}</text>`,
       // Party
       `<text x="${cParty + 12}" y="${curY + 42}" font-family="Liberation Sans" font-size="14.5" font-weight="400" fill="#1E3347">${escXml(trunc(it.party, 22))}</text>`,
       // Proof pill with crisp vector SVG checkmark
@@ -452,8 +467,8 @@ function renderLedgerPageSvg(opts: {
     parts.push(
       `<rect x="${tableX}" y="${gtY}" width="${tableW}" height="74" rx="10" fill="url(#navyGrad)"/>`,
       `<rect x="${tableX}" y="${gtY}" width="8" height="74" rx="4" fill="#C5A25D"/>`,
-      `<text x="${tableX + 28}" y="${gtY + 32}" font-family="Liberation Sans" font-size="12.5" font-weight="700" letter-spacing="1.6" fill="#E6C983">GRAND TOTAL PENGAJUAN (${allItemsCount} ITEM TERCATAT DI ODOO 20)</text>`,
-      `<text x="${tableX + 28}" y="${gtY + 56}" font-family="Liberation Sans" font-size="14" font-weight="400" fill="#A9C6DE">${withReceiptCount} dari ${allItemsCount} transaksi memiliki lampiran bukti digital${showReceiptAppendixNote ? "  ·  Lampiran struk asli terlampir pada halaman berikutnya" : ""}</text>`,
+      `<text x="${tableX + 28}" y="${gtY + 32}" font-family="Liberation Sans" font-size="12.5" font-weight="700" letter-spacing="1.6" fill="#E6C983">${escXml(grandTotalLabel)} (${allItemsCount} ITEM TERCATAT DI ODOO 20)</text>`,
+      `<text x="${tableX + 28}" y="${gtY + 56}" font-family="Liberation Sans" font-size="14" font-weight="400" fill="#A9C6DE">${withReceiptCount} dari ${allItemsCount} transaksi memiliki lampiran bukti digital${showReceiptAppendixNote ? "  ·  Lampiran bukti asli terlampir pada halaman berikutnya" : ""}</text>`,
       `<text x="${cAmtRight}" y="${gtY + 48}" text-anchor="end" font-family="Liberation Sans" font-size="28" font-weight="700" fill="#FFFFFF">${escXml(formatIdr(grandTotal))}</text>`,
     );
     curY = gtY + 74;
@@ -499,9 +514,9 @@ function renderLedgerPageSvg(opts: {
   return parts.join("\n");
 }
 
-function renderSvgToPng(svg: string, fontBuffers: Uint8Array[]): Uint8Array {
+function renderSvgToPng(svg: string, fontBuffers: Uint8Array[], targetWidth = 1320): Uint8Array {
   const resvg = new Resvg(svg, {
-    fitTo: { mode: "width", value: 1320 },
+    fitTo: { mode: "width", value: targetWidth },
     font: {
       fontBuffers,
       loadSystemFonts: false,
@@ -535,6 +550,8 @@ function drawVectorFinanceContinuationPage(opts: {
   grandTotal: number;
   withReceiptCount: number;
   showReceiptAppendixNote: boolean;
+  partyColHeader?: string;
+  grandTotalLabel?: string;
 }) {
   const {
     pdfDoc,
@@ -552,6 +569,8 @@ function drawVectorFinanceContinuationPage(opts: {
     grandTotal,
     withReceiptCount,
     showReceiptAppendixNote,
+    partyColHeader = "PENGAJU",
+    grandTotalLabel = "GRAND TOTAL PENGAJUAN",
   } = opts;
 
   const page = pdfDoc.addPage([A4_PT_W, A4_PT_H]);
@@ -567,14 +586,14 @@ function drawVectorFinanceContinuationPage(opts: {
   // Sleek Navy Continuation Masthead
   page.drawRectangle({ x: 0, y: A4_PT_H - 52, width: A4_PT_W, height: 52, color: navy });
   page.drawRectangle({ x: 0, y: A4_PT_H - 54.5, width: A4_PT_W, height: 2.5, color: gold });
-  page.drawText("PILARK COMPOSITES  |  LANJUTAN REGISTER KEUANGAN", {
+  page.drawText("PILARK COMPOSITES  -  LANJUTAN REGISTER KEUANGAN", {
     x: 26,
     y: A4_PT_H - 22,
     size: 8,
     font: helvBold,
     color: goldText,
   });
-  page.drawText(asciiSafe(trunc(title, 62)), {
+  page.drawText(asciiSafe(trunc(title, 58)), {
     x: 26,
     y: A4_PT_H - 39,
     size: 11.5,
@@ -598,36 +617,36 @@ function drawVectorFinanceContinuationPage(opts: {
     color: rgb(0.66, 0.78, 0.88),
   });
 
-  // Table Geometry (543.28pt wide, left 26, right 26)
+  // Table Geometry (543.28pt wide, left 26, right 26) — exact Page 1 column order + wide 76pt ID column
   const tx = 26;
   const tw = A4_PT_W - 52;
   const topY = A4_PT_H - 72;
   const headH = 22;
   const rowH = 26;
 
-  // Column x offsets
-  const xNo = tx; // 24
-  const xDate = tx + 24; // 62
-  const xId = tx + 86; // 44
-  const xDesc = tx + 130; // 218
-  const xParty = tx + 348; // 68
-  const xStatus = tx + 416; // 54
-  const xAmtR = tx + tw - 8; // right edge
+  // Column x offsets (ZERO overlap even for 19-char codes like BNK1/2026/00026)
+  const xNo = tx; // 22
+  const xDate = tx + 22; // 58
+  const xId = tx + 80; // 78
+  const xDesc = tx + 158; // 184
+  const xParty = tx + 342; // 66
+  const xProof = tx + 408; // 54
+  const xAmtR = tx + tw - 8; // right edge (~81pt)
 
   // Table Header
   page.drawRectangle({ x: tx, y: topY - headH, width: tw, height: headH, color: navy });
   const hY = topY - 14.5;
-  page.drawText("NO", { x: xNo + 6, y: hY, size: 7.2, font: helvBold, color: rgb(0.89, 0.92, 0.95) });
-  page.drawText("TANGGAL", { x: xDate + 2, y: hY, size: 7.2, font: helvBold, color: rgb(0.89, 0.92, 0.95) });
-  page.drawText("ID", { x: xId + 10, y: hY, size: 7.2, font: helvBold, color: rgb(0.89, 0.92, 0.95) });
-  page.drawText("URAIAN TRANSAKSI & KATEGORI", { x: xDesc + 4, y: hY, size: 7.2, font: helvBold, color: rgb(0.89, 0.92, 0.95) });
-  page.drawText("PENGAJU", { x: xParty + 4, y: hY, size: 7.2, font: helvBold, color: rgb(0.89, 0.92, 0.95) });
-  page.drawText("STATUS", { x: xStatus + 8, y: hY, size: 7.2, font: helvBold, color: rgb(0.89, 0.92, 0.95) });
+  page.drawText("NO", { x: xNo + 5, y: hY, size: 7, font: helvBold, color: rgb(0.89, 0.92, 0.95) });
+  page.drawText("TANGGAL", { x: xDate + 2, y: hY, size: 7, font: helvBold, color: rgb(0.89, 0.92, 0.95) });
+  page.drawText("ID ODOO", { x: xId + 18, y: hY, size: 7, font: helvBold, color: rgb(0.89, 0.92, 0.95) });
+  page.drawText("URAIAN TRANSAKSI & KATEGORI", { x: xDesc + 4, y: hY, size: 7, font: helvBold, color: rgb(0.89, 0.92, 0.95) });
+  page.drawText(asciiSafe(trunc(partyColHeader, 12)), { x: xParty + 4, y: hY, size: 7, font: helvBold, color: rgb(0.89, 0.92, 0.95) });
+  page.drawText("LAMPIRAN", { x: xProof + 6, y: hY, size: 7, font: helvBold, color: rgb(0.89, 0.92, 0.95) });
   const amtHead = "NOMINAL (IDR)";
   page.drawText(amtHead, {
-    x: xAmtR - helvBold.widthOfTextAtSize(amtHead, 7.2),
+    x: xAmtR - helvBold.widthOfTextAtSize(amtHead, 7),
     y: hY,
-    size: 7.2,
+    size: 7,
     font: helvBold,
     color: goldText,
   });
@@ -641,34 +660,44 @@ function drawVectorFinanceContinuationPage(opts: {
     page.drawLine({ start: { x: tx, y: rowBottom }, end: { x: tx + tw, y: rowBottom }, thickness: 0.5, color: border });
 
     const rowNum = String(startIndex + idx + 1);
-    page.drawText(rowNum, { x: xNo + 6, y: rowBottom + 10, size: 7.8, font: helvBold, color: slate });
-    page.drawText(asciiSafe(formatDateId(it.date)), { x: xDate + 2, y: rowBottom + 13.5, size: 7.5, font: helvBold, color: ink });
-    const proofShort = it.attachments.length > 0 ? "Bukti: Ada" : "Tanpa Bukti";
-    page.drawText(proofShort, {
-      x: xDate + 2,
-      y: rowBottom + 4.5,
-      size: 6.3,
-      font: helvReg,
-      color: it.attachments.length > 0 ? rgb(0.02, 0.42, 0.28) : rgb(0.65, 0.14, 0.14),
-    });
-
-    page.drawText(asciiSafe(it.code), { x: xId + 4, y: rowBottom + 10, size: 7.4, font: helvBold, color: navy });
-    page.drawText(asciiSafe(trunc(it.title, 48)), { x: xDesc + 4, y: rowBottom + 13.5, size: 7.8, font: helvBold, color: ink });
-    page.drawText(asciiSafe(`Kategori: ${trunc(it.category, 46)}`), { x: xDesc + 4, y: rowBottom + 4.5, size: 6.5, font: helvReg, color: slate });
-    page.drawText(asciiSafe(trunc(it.party, 16)), { x: xParty + 4, y: rowBottom + 10, size: 7.4, font: helvReg, color: ink });
-
+    page.drawText(rowNum, { x: xNo + 5, y: rowBottom + 10, size: 7.5, font: helvBold, color: slate });
+    page.drawText(asciiSafe(formatDateId(it.date)), { x: xDate + 2, y: rowBottom + 13.5, size: 7.2, font: helvBold, color: ink });
     const stLabel = statusBadgeMeta(it.state).label;
     const isDraft = it.state.toLowerCase() === "draft";
-    const pillBg = isDraft ? rgb(0.996, 0.953, 0.78) : rgb(0.859, 0.918, 0.996);
-    const pillFg = isDraft ? rgb(0.573, 0.251, 0.055) : rgb(0.09, 0.3, 0.65);
-    page.drawRectangle({ x: xStatus + 2, y: rowBottom + 7, width: 48, height: 12, color: pillBg });
-    page.drawText(asciiSafe(trunc(stLabel, 10)), { x: xStatus + 6, y: rowBottom + 10.5, size: 6.2, font: helvBold, color: pillFg });
+    page.drawText(asciiSafe(trunc(stLabel, 10)), {
+      x: xDate + 2,
+      y: rowBottom + 4.5,
+      size: 6,
+      font: helvBold,
+      color: isDraft ? rgb(0.65, 0.32, 0.05) : rgb(0.02, 0.42, 0.28),
+    });
+
+    // Wide ID ODOO pill (72pt wide)
+    const idCode = asciiSafe(trunc(it.code, 19));
+    const idSize = idCode.length > 13 ? 6.2 : 6.8;
+    page.drawRectangle({ x: xId + 2, y: rowBottom + 6.5, width: 72, height: 13, color: rgb(0.933, 0.957, 0.98) });
+    const idW = helvBold.widthOfTextAtSize(idCode, idSize);
+    page.drawText(idCode, { x: xId + 38 - idW / 2, y: rowBottom + 10.5, size: idSize, font: helvBold, color: navy });
+
+    page.drawText(asciiSafe(trunc(it.title, 40)), { x: xDesc + 4, y: rowBottom + 13.5, size: 7.4, font: helvBold, color: ink });
+    page.drawText(asciiSafe(`Kategori: ${trunc(it.category, 38)}`), { x: xDesc + 4, y: rowBottom + 4.5, size: 6.2, font: helvReg, color: slate });
+    page.drawText(asciiSafe(trunc(it.party, 14)), { x: xParty + 4, y: rowBottom + 10, size: 7, font: helvReg, color: ink });
+
+    // Lampiran pill matching Page 1
+    const hasProof = it.attachments.length > 0;
+    const hasPdf = it.attachments.some((a) => a.mimetype.toLowerCase().includes("pdf") || a.name.toLowerCase().endsWith(".pdf"));
+    const proofLabel = hasProof ? (it.attachments.length > 1 ? `${it.attachments.length} FILE` : hasPdf ? "PDF" : "STRUK") : "BELUM ADA";
+    const pBg = hasProof ? rgb(0.925, 0.992, 0.961) : rgb(0.996, 0.949, 0.949);
+    const pFg = hasProof ? rgb(0.024, 0.373, 0.275) : rgb(0.6, 0.106, 0.106);
+    page.drawRectangle({ x: xProof + 2, y: rowBottom + 7, width: 48, height: 12, color: pBg });
+    const pW = helvBold.widthOfTextAtSize(proofLabel, 6);
+    page.drawText(proofLabel, { x: xProof + 26 - pW / 2, y: rowBottom + 10.5, size: 6, font: helvBold, color: pFg });
 
     const amtStr = asciiSafe(formatIdr(it.amount));
     page.drawText(amtStr, {
-      x: xAmtR - helvBold.widthOfTextAtSize(amtStr, 8),
+      x: xAmtR - helvBold.widthOfTextAtSize(amtStr, 7.6),
       y: rowBottom + 10,
-      size: 8,
+      size: 7.6,
       font: helvBold,
       color: ink,
     });
@@ -691,7 +720,7 @@ function drawVectorFinanceContinuationPage(opts: {
     const gtH = 34;
     page.drawRectangle({ x: tx, y: gtTop - gtH, width: tw, height: gtH, color: navy });
     page.drawRectangle({ x: tx, y: gtTop - gtH, width: 4, height: gtH, color: gold });
-    page.drawText(asciiSafe(`GRAND TOTAL PENGAJUAN (${allItemsCount} ITEM TERCATAT DI ODOO 20)`), {
+    page.drawText(asciiSafe(`${grandTotalLabel} (${allItemsCount} ITEM TERCATAT DI ODOO 20)`), {
       x: tx + 14,
       y: gtTop - 13,
       size: 7.5,
@@ -1632,9 +1661,63 @@ export async function generateExecutiveFinanceReport(
   const docRef = `PILARK/FIN/${docRefPrefix}/${refDate}`;
   const subtitle = `${subtitleLead} · Lingkup: ${partySummary} · Periode: ${periodSummary} · Mata Uang: IDR`;
 
-  // Paginate cleanly: Page 1 (18 rows via crisp resvg SVG->PNG), Pages 2..N (25 rows/page via ultra-fast pure vector pdf-lib!)
+  // Report-aware executive labels (so Bank/Bills/GL reports never say "PENGAJUAN")
+  const isBankOutflow = opts.reportType === "bank_outflows";
+  const isBankMut = opts.reportType === "bank_mutations";
+  const isBillRpt = opts.reportType === "draft_bills" || opts.reportType === "all_bills";
+  const isInvRpt = opts.reportType === "customer_invoices";
+  const isReimbRpt =
+    opts.reportType === "draft_reimbursements" ||
+    opts.reportType === "misc_reimbursements" ||
+    opts.reportType === "all_reimbursements";
+  const uiLabels = {
+    countKpiLabel: isReimbRpt
+      ? "TOTAL PENGAJUAN"
+      : isBankOutflow
+      ? "TOTAL PENGELUARAN"
+      : isBankMut
+      ? "TOTAL MUTASI BANK"
+      : isBillRpt || isInvRpt
+      ? "TOTAL DOKUMEN"
+      : "TOTAL TRANSAKSI",
+    amountKpiLabel: isBankOutflow
+      ? "TOTAL KELUAR (IDR)"
+      : isBankMut
+      ? "SALDO AKHIR (IDR)"
+      : "TOTAL NOMINAL (IDR)",
+    partyColHeader: isReimbRpt
+      ? "PENGAJU"
+      : isBankOutflow || isBankMut
+      ? "PIHAK / BANK"
+      : isBillRpt
+      ? "VENDOR"
+      : isInvRpt
+      ? "PELANGGAN"
+      : "PIHAK / AKUN",
+    partyKpiLabel: isReimbRpt
+      ? "PENGAJU & PERIODE"
+      : isBankOutflow || isBankMut
+      ? "REKENING & PERIODE"
+      : "LINGKUP & PERIODE",
+    categoryChartTitle: isBankOutflow
+      ? "KOMPOSISI PENGELUARAN REKENING BERDASARKAN KATEGORI"
+      : isBankMut
+      ? "KOMPOSISI MUTASI REKENING BERDASARKAN KATEGORI"
+      : "KOMPOSISI BIAYA BERDASARKAN KATEGORI AKUN",
+    grandTotalLabel: isReimbRpt
+      ? "GRAND TOTAL PENGAJUAN"
+      : isBankOutflow
+      ? "GRAND TOTAL PENGELUARAN REKENING"
+      : isBankMut
+      ? "SALDO AKHIR REKENING"
+      : isBillRpt || isInvRpt
+      ? "GRAND TOTAL TAGIHAN"
+      : "GRAND TOTAL TRANSAKSI",
+  };
+
+  // Paginate cleanly: Page 1 (18 rows), Pages 2..N (24 rows/page, leaving generous room for Grand Total + Sign-Off)
   const FIRST_PAGE_CAP = 18;
-  const VECTOR_PAGE_CAP = 25;
+  const CONT_PAGE_CAP = 24;
   const pagesData: Array<{ items: FinanceLedgerItem[]; startIndex: number }> = [];
   if (ledgerItems.length === 0) {
     pagesData.push({ items: [], startIndex: 0 });
@@ -1642,13 +1725,12 @@ export async function generateExecutiveFinanceReport(
     pagesData.push({ items: ledgerItems.slice(0, FIRST_PAGE_CAP), startIndex: 0 });
     let idx = FIRST_PAGE_CAP;
     while (idx < ledgerItems.length) {
-      pagesData.push({ items: ledgerItems.slice(idx, idx + VECTOR_PAGE_CAP), startIndex: idx });
-      idx += VECTOR_PAGE_CAP;
+      pagesData.push({ items: ledgerItems.slice(idx, idx + CONT_PAGE_CAP), startIndex: idx });
+      idx += CONT_PAGE_CAP;
     }
   }
 
   const totalLedgerPages = pagesData.length;
-  // Render ONLY Page 1 with resvg WASM (1x render = ~350ms CPU, zero resource limit risk!)
   const fontBuffers = await ensureResvgAndFonts(adminDb);
   const page1Svg = renderLedgerPageSvg({
     pageNum: 1,
@@ -1670,6 +1752,7 @@ export async function generateExecutiveFinanceReport(
     categories,
     includeSignOffOnThisPage: totalLedgerPages === 1 && pagesData[0].items.length <= 14,
     showReceiptAppendixNote: includeReceipts && withReceiptCount > 0,
+    ...uiLabels,
   });
   const previewPngBytes = renderSvgToPng(page1Svg, fontBuffers);
 
@@ -1688,25 +1771,59 @@ export async function generateExecutiveFinanceReport(
   const firstPage = pdfDoc.addPage([A4_PT_W, A4_PT_H]);
   firstPage.drawImage(p1Img, { x: 0, y: 0, width: A4_PT_W, height: A4_PT_H });
 
-  // Pages 2..N: Ultra-fast pure vector ledger continuation pages (5ms/page, handles 200+ rows smoothly!)
+  // Pages 2..3: Pixel-identical SVG->PNG executive template (covers up to 66 items: Mandiri, Draft Reimb, Bills, MISC!)
+  // Pages 4+: Ultra-fast aligned vector fallback (5ms/page, identical 7-column layout & wide zero-overlap ID pill) so 90–250 row reports stay well under Supabase CPU limits.
+  const MAX_SVG_LEDGER_PAGES = 3;
   for (let p = 1; p < pagesData.length; p++) {
-    drawVectorFinanceContinuationPage({
-      pdfDoc,
-      helvBold,
-      helvReg,
-      pageNum: p + 1,
-      totalLedgerPages,
-      isLastPage: p === pagesData.length - 1,
-      title: reportTitle,
-      docRef,
-      dateLabel,
-      items: pagesData[p].items,
-      startIndex: pagesData[p].startIndex,
-      allItemsCount: ledgerItems.length,
-      grandTotal,
-      withReceiptCount,
-      showReceiptAppendixNote: includeReceipts && withReceiptCount > 0,
-    });
+    const isLast = p === pagesData.length - 1;
+    if (p < MAX_SVG_LEDGER_PAGES) {
+      const contSvg = renderLedgerPageSvg({
+        pageNum: p + 1,
+        totalLedgerPages,
+        isFirstPage: false,
+        isLastPage: isLast,
+        title: reportTitle,
+        kicker,
+        subtitle,
+        docRef,
+        dateLabel,
+        items: pagesData[p].items,
+        startIndex: pagesData[p].startIndex,
+        allItemsCount: ledgerItems.length,
+        grandTotal,
+        withReceiptCount,
+        partySummary,
+        periodSummary,
+        categories,
+        includeSignOffOnThisPage: isLast && pagesData[p].items.length <= 21,
+        showReceiptAppendixNote: includeReceipts && withReceiptCount > 0,
+        ...uiLabels,
+      });
+      const contPng = renderSvgToPng(contSvg, fontBuffers, 1180);
+      const cImg = await pdfDoc.embedPng(contPng);
+      const cPage = pdfDoc.addPage([A4_PT_W, A4_PT_H]);
+      cPage.drawImage(cImg, { x: 0, y: 0, width: A4_PT_W, height: A4_PT_H });
+    } else {
+      drawVectorFinanceContinuationPage({
+        pdfDoc,
+        helvBold,
+        helvReg,
+        pageNum: p + 1,
+        totalLedgerPages,
+        isLastPage: isLast,
+        title: reportTitle,
+        docRef,
+        dateLabel,
+        items: pagesData[p].items,
+        startIndex: pagesData[p].startIndex,
+        allItemsCount: ledgerItems.length,
+        grandTotal,
+        withReceiptCount,
+        showReceiptAppendixNote: includeReceipts && withReceiptCount > 0,
+        partyColHeader: uiLabels.partyColHeader,
+        grandTotalLabel: uiLabels.grandTotalLabel,
+      });
+    }
   }
 
   // Optional Real Receipt Proof Appendix (smartly capped so large historical reports stay fast & within memory!)
