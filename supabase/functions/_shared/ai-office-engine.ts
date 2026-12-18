@@ -44,6 +44,13 @@ export interface RunAgentOptions {
   privateMode?: boolean;
   executiveWaPhone?: string;
   executiveName?: string;
+  researchTeamMember?: {
+    id?: string | null;
+    name: string;
+    role: string;
+    phone: string;
+    canEdit: boolean;
+  } | null;
   mediaAttachment?: {
     base64: string;
     mimeType: string;
@@ -455,6 +462,7 @@ OPERATIONAL & HUMAN-FIRST COMMUNICATION STANDARD (PILARK COMPOSITES):
     privateMode: isPrivate,
     executiveWaPhone: opts.executiveWaPhone,
     executiveName: opts.executiveName,
+    researchTeamMember: opts.researchTeamMember ?? null,
     delegateFn: async (targetAgentKey, title, instruction, priority = "normal") => {
       if (depth >= 1) {
         if (isPrivate) {

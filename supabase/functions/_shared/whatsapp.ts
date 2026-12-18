@@ -529,6 +529,69 @@ export async function sendPrivateExecutiveWhatsApp(
   return { ok: true, message_id: wamid };
 }
 
+export async function sendResearchTeamWhatsApp(
+  db: any,
+  opts: {
+    waPhone: string;
+    teamMemberId?: string | null;
+    memberName: string;
+    memberRole?: string | null;
+    message: string;
+    relatedCodes?: string[];
+    actionsTaken?: Array<Record<string, unknown>>;
+  },
+): Promise<{ ok: boolean; message_id?: string | null; meta_code?: number | null; error?: string }> {
+  const { apiToken, phoneId, graphVersion } = getWhatsAppConfig();
+  const targetPhone = normalizeWaPhone(opts.waPhone);
+  const cleanMsg = sanitizeWhatsAppText(String(opts.message ?? "")).slice(0, 3800);
+  if (!apiToken || !phoneId || !targetPhone) {
+    return { ok: false, error: "WhatsApp API atau nomor tujuan tim R&D tidak valid." };
+  }
+  if (!cleanMsg) {
+    return { ok: false, error: "Pesan kosong." };
+  }
+
+  let graph: Response;
+  let result: any = {};
+  try {
+    graph = await fetch(`https://graph.facebook.com/${graphVersion}/${phoneId}/messages`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${apiToken}`, "Content-Type": "application/json" },
+      body: JSON.stringify({
+        messaging_product: "whatsapp",
+        recipient_type: "individual",
+        to: targetPhone,
+        type: "text",
+        text: { preview_url: false, body: cleanMsg },
+      }),
+    });
+    result = await graph.json().catch(() => ({}));
+  } catch (netErr) {
+    return { ok: false, error: netErr instanceof Error ? netErr.message : String(netErr) };
+  }
+
+  if (!graph.ok) {
+    const diag = diagnoseMetaError(result, "Meta rejected R&D team WhatsApp message");
+    return { ok: false, meta_code: diag.code, error: diag.user_message };
+  }
+
+  const wamid = result?.messages?.[0]?.id ?? null;
+  await db.from("research_wa_messages").insert({
+    team_member_id: opts.teamMemberId ?? null,
+    member_name: opts.memberName,
+    member_role: opts.memberRole ?? null,
+    wa_phone: targetPhone,
+    wa_message_id: wamid,
+    direction: "outbound",
+    message_type: "text",
+    message_text: cleanMsg,
+    related_codes: Array.isArray(opts.relatedCodes) ? opts.relatedCodes : [],
+    actions_taken: Array.isArray(opts.actionsTaken) ? opts.actionsTaken : [],
+  });
+
+  return { ok: true, message_id: wamid };
+}
+
 export interface MetaErrorDiagnosis {
   code: number | null;
   subcode: number | null;

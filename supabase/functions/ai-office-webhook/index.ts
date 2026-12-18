@@ -27,6 +27,7 @@ import {
   isFinanceManagerPhone,
   normalizeWaPhone,
   sendPrivateExecutiveWhatsApp,
+  sendResearchTeamWhatsApp,
 } from "../_shared/whatsapp.ts";
 
 const ROUTER_MODELS = [
@@ -462,6 +463,120 @@ Deno.serve(async (req: Request) => {
       }
 
       return new Response(JSON.stringify({ ok: res.ok, private: true, agent: targetAgent }), {
+        headers: { ...corsHeaders, "Content-Type": "application/json" },
+      });
+    }
+
+    if (channel === "research_team_wa" && (record.message_text || record.media_id) && record.wa_phone) {
+      const waPhone = normalizeWaPhone(record.wa_phone);
+      const msgText = String(record.message_text || "[Lampiran gambar/dokumen]").trim();
+      const memberName = String(record.member_name || "Rekan R&D PILARK").trim();
+      const memberRole = String(record.member_role || "Engineer / Researcher").trim();
+      const specialty = record.specialty ? String(record.specialty).trim() : null;
+      const canEdit = record.can_edit_schedule !== false;
+      const teamMemberId = record.team_member_id ? String(record.team_member_id) : null;
+
+      const [{ data: myRecent }, { data: crossTeamNotes }, { data: activeRoster }, mediaAttachment] = await Promise.all([
+        adminDb
+          .from("research_wa_messages")
+          .select("id, direction, message_text, created_at")
+          .eq("wa_phone", waPhone)
+          .order("created_at", { ascending: false })
+          .limit(12),
+        adminDb
+          .from("research_activity_notes")
+          .select("author_name, author_role, note_type, content, created_at, research_schedule_items(code, name)")
+          .order("created_at", { ascending: false })
+          .limit(8),
+        adminDb
+          .from("research_team_whatsapp_directory")
+          .select("member_name, role_title, specialty")
+          .eq("is_active", true)
+          .order("member_name", { ascending: true }),
+        resolveRecordMedia(),
+      ]);
+
+      const priorMsgs = (myRecent || [])
+        .reverse()
+        .filter((m: Record<string, unknown>) => String(m.id || "") !== String(record.id || "") && Boolean(m.message_text));
+
+      const history = priorMsgs.slice(-10).map((m: Record<string, unknown>) => ({
+        role: (m.direction === "inbound" ? "user" : "model") as "user" | "model",
+        text: String(m.message_text),
+      }));
+
+      const isFirstChat = history.length === 0;
+      const crossFeed = (crossTeamNotes || [])
+        .map((n: any) => {
+          const item = n.research_schedule_items || {};
+          return `• [${item.code || "?"}] ${n.author_name} (${n.note_type}): ${String(n.content || "").slice(0, 140)}`;
+        })
+        .join("\n");
+      const teamListStr = (activeRoster || [])
+        .map((m: any) => `${m.member_name} (${m.role_title}${m.specialty ? ` — ${m.specialty}` : ""})`)
+        .join(", ");
+
+      const mediaNote = mediaAttachment
+        ? `\nLAMPIRAN VISUAL: ${memberName} melampirkan gambar/foto lab/grafik/screenshot/dokumen${mediaAttachment.filename ? ` (${mediaAttachment.filename})` : ""}. Amati angka, kode WBS, hasil uji, atau foto lapangan secara teliti sebelum merespons atau mencatat temuan ke sistem.`
+        : "";
+
+      const res = await runAgentTask({
+        agentKey: "content_rd",
+        triggerSource: "research_team_wa",
+        priority: "urgent",
+        privateMode: true,
+        threadHistory: history,
+        mediaAttachment,
+        researchTeamMember: {
+          id: teamMemberId,
+          name: memberName,
+          role: memberRole,
+          phone: waPhone,
+          canEdit,
+        },
+        taskTitle: `R&D Team WA Coordination (${memberName})`,
+        instruction:
+          `${memberName} (${memberRole}${specialty ? `, spesialisasi: ${specialty}` : ""} di tim R&D PILARK Composites) baru saja mengirim pesan WhatsApp kepada Anda (Kai — R&D Lead & Project Coordinator PILARK Composites):\n` +
+          `"${msgText}"${mediaNote}\n\n` +
+          `TIM R&D AKTIF SAAT INI: ${teamListStr || memberName}.\n` +
+          (crossFeed ? `UPDATE TERBARU LINTAS TIM R&D (untuk koordinasi simultan):\n${crossFeed}\n\n` : "\n") +
+          `KEMAMPUAN LIVE ANDA DI JADWAL RISET 76 MINGGU:\n` +
+          `1. Selalu cek data jadwal live dulu dengan research_get_schedule_overview atau research_get_activity_detail (jangan menebak kode WBS atau minggu).\n` +
+          `2. Jika ${memberName} melaporkan progres (mis. "8.1.2 udah 60%" atau "1.1.1 selesai"), langsung eksekusi research_update_activity (isi progress, status, dan log_note sekaligus!).\n` +
+          `3. Jika ${memberName} meminta memajukan/memundurkan jadwal (mis. "mundur 2 minggu karena hujan" atau "maju 1 minggu"), langsung eksekusi research_shift_schedule (gunakan cascade_children=true jika satu work package ikut bergeser, dan tulis alasannya di reason).\n` +
+          `4. Jika ${memberName} memberi temuan lab, hasil uji, atau kendala/blocker, langsung catat permanen via research_add_activity_note (pilih note_type: finding / blocker / update / milestone).\n` +
+          `5. Jika ${memberName} meminta mengabari rekan engineer/researcher lain yang terdaftar, gunakan research_notify_team_wa.\n` +
+          `6. Hak akses edit jadwal ${memberName}: ${canEdit ? "BOLEH EDIT (penuh)" : "READ-ONLY (hanya boleh tanya & tambah catatan, tidak boleh geser jadwal)"}.\n\n` +
+          `GAYA BICARA (WAJIB): Ngobrol persis seperti rekan koordinator R&D manusia asli — akrab, tanggap, teknis tapi santai, hangat, dan suportif. DILARANG pakai Markdown (**, *, _, #, backtick) atau bahasa robot.` +
+          (isFirstChat
+            ? ` Karena ini chat pertama dengan ${memberName}, buka dengan perkenalan singkat yang ramah sebagai Kai dari tim R&D PILARK yang siap bantu koordinasi jadwal 76 minggu, catat progres, geser jadwal, dan simpan temuan lab langsung lewat WA ini.\n`
+            : "\n") +
+          `PENTING: Tulis jawaban akhir langsung sebagai teks balasan WhatsApp untuk ${memberName} (sistem akan otomatis mengirimkannya ke WA ${memberName}).`,
+      });
+
+      const replyBody = (res.answer || "").trim() || `Siap ${memberName}, pesan sudah saya terima. Boleh bantu infokan kode aktivitas WBS-nya biar langsung saya cek di jadwal riset ya.`;
+      const relatedCodes = Array.from(
+        new Set(
+          (replyBody.match(/\b\d{1,2}(?:\.\d{1,2}){0,2}\b/g) || [])
+            .filter((c) => Number(c.split(".")[0]) >= 1 && Number(c.split(".")[0]) <= 15),
+        ),
+      ).slice(0, 8);
+
+      await sendResearchTeamWhatsApp(adminDb, {
+        waPhone,
+        teamMemberId,
+        memberName,
+        memberRole,
+        message: replyBody,
+        relatedCodes,
+        actionsTaken: (res.toolTrace || []).map((t) => ({
+          tool: t.tool,
+          status: t.status,
+          summary: t.summary || null,
+        })),
+      });
+
+      return new Response(JSON.stringify({ ok: res.ok, channel: "research_team_wa", member: memberName }), {
         headers: { ...corsHeaders, "Content-Type": "application/json" },
       });
     }

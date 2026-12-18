@@ -4,7 +4,7 @@
 <title>PILARK Admin Dashboard</title><link rel="icon" type="image/svg+xml" href="/favicon.svg?v=20261217"><link rel="icon" type="image/png" sizes="32x32" href="/favicon-32x32.png?v=20261217"><link rel="icon" href="/favicon.ico?v=20261217" sizes="any"><link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png?v=20261217">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="admin.css?v=20261217-unified-login-v9"><link rel="stylesheet" href="whatsapp-inbox.css?v=20261216-wa-fix-v1"><link rel="stylesheet" href="accounting.css?v=20261008-quotation-v1"><link rel="stylesheet" href="bank-reconciliation.css?v=20261006-stable-pre-floating"><link rel="stylesheet" href="sales.css?v=20261104-document-modal-v1"><link rel="stylesheet" href="purchase.css?v=20261116-payment-terms-v1"><link rel="stylesheet" href="inventory.css?v=20261010-product-prices-v1"><link rel="stylesheet" href="odoo-director.css?v=20261008-v3"><link rel="stylesheet" href="virtual-office.css?v=20261217-luxe-v12">
+<link rel="stylesheet" href="admin.css?v=20261218-research-pro-v1"><link rel="stylesheet" href="whatsapp-inbox.css?v=20261216-wa-fix-v1"><link rel="stylesheet" href="accounting.css?v=20261008-quotation-v1"><link rel="stylesheet" href="bank-reconciliation.css?v=20261006-stable-pre-floating"><link rel="stylesheet" href="sales.css?v=20261104-document-modal-v1"><link rel="stylesheet" href="purchase.css?v=20261116-payment-terms-v1"><link rel="stylesheet" href="inventory.css?v=20261010-product-prices-v1"><link rel="stylesheet" href="odoo-director.css?v=20261008-v3"><link rel="stylesheet" href="virtual-office.css?v=20261217-luxe-v12">
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script><script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js"></script><script src="supabase-config.js"></script><script src="cms.js"></script><script src="odoo-director.js?v=20261008-v4"></script><link rel="stylesheet" href="transaction-input.css?v=20261217-wa-reimb-v3"></head><body>
 <div id="loginView" class="login-view"><div class="login-card"><a class="admin-logo" href="index.html"><img src="assets/pilark-logo.svg" alt="PILARK Composites"></a><div class="eyebrow">PILARK Portal Access</div><h1>Welcome back.</h1><p>Pilih workspace tujuan lalu klik masuk untuk membuka AI Digital Office atau Full CMS &amp; ERP.</p><form id="loginForm" novalidate><div class="login-dest-wrap"><span class="login-dest-label">Masuk ke Workspace</span><div class="login-dest-grid" role="radiogroup" aria-label="Pilih workspace tujuan"><button type="button" class="login-dest-card active" data-login-target="office" aria-pressed="true"><span class="login-dest-ico">🏢</span><b>AI Digital Office</b><small>Full-Screen 3D HQ</small></button><button type="button" class="login-dest-card" data-login-target="cms" aria-pressed="false"><span class="login-dest-ico">⚙</span><b>PILARK CMS &amp; ERP</b><small>Admin · CRM · Finance</small></button></div><input type="hidden" id="loginTargetInput" value="office"></div><div id="loginSessionPill" class="login-session-pill" hidden><div class="login-session-info"><b id="loginSessionEmail">admin@pilarkomposit.com</b><small>Sesi aktif di perangkat ini</small></div><button type="button" id="loginSwitchAccountBtn" class="login-switch-btn">Ganti akun</button></div><div id="loginCredsFields" class="login-creds-fields"><label>Email<input id="adminEmail" type="email" placeholder="admin@pilarkomposit.com" required autocomplete="email"></label><label>Password<input id="adminPassword" type="password" placeholder="Enter password" required autocomplete="current-password"></label></div><button id="loginBtn" class="primary-btn" type="submit">Masuk ke AI Digital Office →</button><div id="loginStatus" class="content-status"></div></form><div class="prototype-note"><b>Secure PILARK Portal</b><span>Satu akun untuk AI Digital Office (3D Spatial HQ) maupun PILARK CMS &amp; ERP. Klik tombol Masuk untuk melanjutkan.</span></div><a class="back-link" href="index.html">← Back to website</a></div></div>
 <div id="adminApp" class="admin-app" hidden><aside class="sidebar"><button id="mobileNavToggle" class="mobile-nav-toggle" type="button" aria-label="Open admin navigation" aria-expanded="false"><span></span><span></span><span></span></button><a class="admin-logo" href="index.html"><img src="assets/pilark-logo-footer.svg" alt="PILARK Composites"></a><div class="sidebar-menu-group" data-menu-group="virtual-office"><button class="sidebar-parent" type="button" data-menu-toggle="virtual-office" aria-expanded="true"><span>✦ AI Virtual Office</span><span class="sidebar-chevron">⌄</span></button><div class="sidebar-children" data-menu-children="virtual-office"><button class="side-link active" data-view="virtual-office">24/7 Command HQ <span id="voApprovalNavBadge" class="chat-unread-badge" hidden>0</span></button></div></div><div class="sidebar-menu-group" data-menu-group="content"><button class="sidebar-parent" type="button" data-menu-toggle="content" aria-expanded="false"><span>Content Management</span><span class="sidebar-chevron">⌄</span></button><div class="sidebar-children" data-menu-children="content"><button class="side-link" data-view="dashboard">Overview</button><button class="side-link" data-view="media">Media Library</button><button class="side-link" data-view="products">Products</button><button class="side-link" data-view="sections">Website Content</button></div></div><div class="sidebar-menu-group" data-menu-group="communication"><button class="sidebar-parent" type="button" data-menu-toggle="communication" aria-expanded="false"><span>Customer Communication</span><span class="sidebar-chevron">⌄</span></button><div class="sidebar-children" data-menu-children="communication"><button class="side-link" data-view="chat">Live Chat <span id="chatUnreadBadge" class="chat-unread-badge" hidden>0</span></button><button class="side-link" data-view="whatsapp">WhatsApp Center <span id="whatsappUnreadBadge" class="chat-unread-badge" hidden>0</span></button></div></div><div class="sidebar-menu-group" data-menu-group="correspondence"><button class="sidebar-parent" type="button" data-menu-toggle="correspondence" aria-expanded="false"><span>Administration &amp; HR/GA</span><span class="sidebar-chevron">⌄</span></button><div class="sidebar-children" data-menu-children="correspondence"><button class="side-link" data-view="document-register">Document Register</button><button class="side-link" data-view="company-letters">Company Letters</button></div></div><div class="sidebar-menu-group" data-menu-group="finance"><button class="sidebar-parent" type="button" data-menu-toggle="finance" aria-expanded="false"><span>Finance</span><span class="sidebar-chevron">⌄</span></button><div class="sidebar-children" data-menu-children="finance"><button class="side-link" data-view="odoo-director-dashboard">Director Dashboard</button><button class="side-link" data-view="general-ledger">General Ledger</button><button class="side-link" data-view="transaction-input">Expense Center</button><button class="side-link" data-view="sales">Sales</button><button class="side-link" data-view="purchase">Purchase</button><button class="side-link" data-view="inventory">Inventory</button></div></div><div class="sidebar-menu-group" data-menu-group="research"><button class="sidebar-parent" type="button" data-menu-toggle="research" aria-expanded="false"><span>Research</span><span class="sidebar-chevron">⌄</span></button><div class="sidebar-children" data-menu-children="research"><button class="side-link" data-view="research-schedule">Schedule</button></div></div><div class="sidebar-menu-group" data-menu-group="settings"><button class="sidebar-parent" type="button" data-menu-toggle="settings" aria-expanded="false"><span>Settings</span><span class="sidebar-chevron">⌄</span></button><div class="sidebar-children" data-menu-children="settings"><button class="side-link" data-view="settings">User Access</button></div></div><div class="sidebar-bottom"><a href="index.html" target="_blank">View website ↗</a><button id="logoutBtn">Logout</button></div></aside>
@@ -1030,79 +1030,382 @@
   </div>
 </section>
 <section class="view" id="view-research-schedule">
-  <div class="research-schedule-actions research-schedule-actions-top">
-    <button id="researchAddBtn" class="primary-btn" type="button">+ Add Activity</button>
-  </div>
-  <div class="research-metrics">
-    <div class="sales-metric"><span>Total activities</span><b id="researchMetricTotal">0</b></div>
-    <div class="sales-metric"><span>Scheduled</span><b id="researchMetricScheduled">0</b></div>
-    <div class="sales-metric"><span>Completed</span><b id="researchMetricCompleted">0%</b></div>
-    <div class="sales-metric"><span>Current plan span</span><b id="researchMetricSpan">76 weeks</b></div>
-  </div>
-  <div class="panel research-schedule-panel">
-    <div class="research-toolbar">
-      <input id="researchSearch" type="search" placeholder="Search activity, code or work package…">
-      <select id="researchStatusFilter">
-        <option value="">All statuses</option>
-        <option value="planned">Planned</option>
-        <option value="in_progress">In progress</option>
-        <option value="completed">Completed</option>
-        <option value="on_hold">On hold</option>
-      </select>
-      <select id="researchLevelFilter">
-        <option value="">All levels</option>
-        <option value="group">Main groups</option>
-        <option value="work_package">Work packages</option>
-        <option value="task">Tasks</option>
-      </select>
+  <div class="research-topbar">
+    <div class="research-subtabs" role="tablist" aria-label="Research Schedule sections">
+      <button type="button" class="research-subtab active" data-research-tab="gantt">Gantt &amp; Timetable</button>
+      <button type="button" class="research-subtab" data-research-tab="logs">Log Aktivitas &amp; Riwayat</button>
+      <button type="button" class="research-subtab" data-research-tab="team">Tim R&amp;D &amp; WA Kai <span id="researchTeamCountBadge" class="research-tab-badge">0</span></button>
     </div>
-    <div id="researchScheduleStatus" class="content-status"></div>
-    <div class="research-gantt-wrap">
-      <table class="research-gantt-table">
-        <thead id="researchGanttHead"></thead>
-        <tbody id="researchGanttBody"></tbody>
-      </table>
+    <div class="research-schedule-actions">
+      <button id="researchJumpTodayBtn" class="accounting-small-btn" type="button" title="Scroll ke minggu berjalan saat ini">📍 Minggu Ini</button>
+      <button id="researchBulkShiftBtn" class="accounting-small-btn" type="button">⇄ Geser Jadwal</button>
+      <button id="researchExportCsvBtn" class="accounting-small-btn" type="button">⤓ Export CSV</button>
+      <button id="researchRefreshBtn" class="accounting-small-btn" type="button">↻ Refresh</button>
+      <button id="researchAddBtn" class="primary-btn" type="button">+ Add Activity</button>
+    </div>
+  </div>
+
+  <!-- SUB-TAB 1: GANTT & TIMETABLE -->
+  <div id="researchTab-gantt" class="research-tab-pane active">
+    <div class="research-metrics research-metrics-5">
+      <div class="sales-metric"><span>Overall Real Progress</span><b id="researchMetricCompleted">0%</b><small id="researchMetricDoneSub">0 / 0 tasks</small></div>
+      <div class="sales-metric"><span>Active This Week</span><b id="researchMetricThisWeek">0</b><small id="researchMetricWeekLabel">Minggu 1</small></div>
+      <div class="sales-metric metric-alert"><span>Overdue / Delayed</span><b id="researchMetricDelayed">0</b><small>Melewati target / mundur</small></div>
+      <div class="sales-metric"><span>Shifted vs Baseline</span><b id="researchMetricShifted">0</b><small id="researchMetricScheduledSub">0 scheduled</small></div>
+      <div class="sales-metric"><span>High Risk / On Hold</span><b id="researchMetricRisk">0</b><small id="researchMetricTotalSub">0 total WBS</small></div>
+    </div>
+
+    <div class="panel research-schedule-panel">
+      <div class="research-toolbar">
+        <input id="researchSearch" type="search" placeholder="Cari aktivitas, kode WBS (mis. 8.1.2), PIC, atau catatan…">
+        <select id="researchGroupFilter">
+          <option value="">Semua Group (1–11)</option>
+        </select>
+        <select id="researchStatusFilter">
+          <option value="">All statuses</option>
+          <option value="planned">Planned</option>
+          <option value="in_progress">In progress</option>
+          <option value="completed">Completed</option>
+          <option value="delayed">Delayed</option>
+          <option value="on_hold">On hold</option>
+        </select>
+        <select id="researchLevelFilter">
+          <option value="">All levels</option>
+          <option value="group">Main groups</option>
+          <option value="work_package">Work packages</option>
+          <option value="task">Tasks</option>
+        </select>
+      </div>
+      <div class="research-quick-bar">
+        <div class="research-quick-pills" id="researchQuickPills">
+          <button type="button" class="research-qpill active" data-qfilter="all">Semua</button>
+          <button type="button" class="research-qpill" data-qfilter="this_week">Minggu Ini</button>
+          <button type="button" class="research-qpill" data-qfilter="overdue">Terlambat / Overdue</button>
+          <button type="button" class="research-qpill" data-qfilter="in_progress">Sedang Jalan</button>
+          <button type="button" class="research-qpill" data-qfilter="completed">Selesai</button>
+          <button type="button" class="research-qpill" data-qfilter="shifted">Bergeser Baseline</button>
+          <button type="button" class="research-qpill" data-qfilter="notes">Ada Catatan</button>
+        </div>
+        <div class="research-legend">
+          <span class="leg-item"><i class="leg-dot completed"></i>Selesai</span>
+          <span class="leg-item"><i class="leg-dot in_progress"></i>Berjalan</span>
+          <span class="leg-item"><i class="leg-dot delayed"></i>Terlambat</span>
+          <span class="leg-item"><i class="leg-dot on_hold"></i>On Hold</span>
+          <span class="leg-item"><i class="leg-dot planned"></i>Planned</span>
+          <span class="leg-item"><i class="leg-dot baseline"></i>Baseline Awal</span>
+          <button type="button" id="researchCollapseToggleBtn" class="research-mini-btn">▾ Ringkas Group</button>
+        </div>
+      </div>
+      <div id="researchScheduleStatus" class="content-status"></div>
+      <div class="research-gantt-wrap" id="researchGanttWrap">
+        <table class="research-gantt-table">
+          <thead id="researchGanttHead"></thead>
+          <tbody id="researchGanttBody"></tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  <!-- SUB-TAB 2: LOG AKTIVITAS & RIWAYAT -->
+  <div id="researchTab-logs" class="research-tab-pane" hidden>
+    <div class="research-logs-grid">
+      <div class="panel research-log-panel">
+        <div class="research-panel-head">
+          <div>
+            <h3>Catatan Riset &amp; Temuan Lab</h3>
+            <p>Log kronologis dari CMS maupun langsung dari Engineer &amp; Researcher via WhatsApp Kai.</p>
+          </div>
+          <select id="researchLogTypeFilter">
+            <option value="">Semua Tipe</option>
+            <option value="update">Update Progres</option>
+            <option value="finding">Temuan Lab</option>
+            <option value="blocker">Hambatan / Blocker</option>
+            <option value="schedule_change">Perubahan Jadwal</option>
+            <option value="milestone">Milestone</option>
+          </select>
+        </div>
+        <div id="researchGlobalNotesList" class="research-feed-list">
+          <div class="research-empty">Memuat catatan riset…</div>
+        </div>
+      </div>
+      <div class="panel research-log-panel">
+        <div class="research-panel-head">
+          <div>
+            <h3>Audit Trail Perubahan Jadwal &amp; Progres</h3>
+            <p>Setiap perubahan % progres, status, dan pergeseran minggu terekam otomatis beserta pelakunya.</p>
+          </div>
+        </div>
+        <div id="researchGlobalHistoryList" class="research-feed-list">
+          <div class="research-empty">Memuat riwayat perubahan…</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- SUB-TAB 3: TIM R&D & KOORDINASI WA KAI -->
+  <div id="researchTab-team" class="research-tab-pane" hidden>
+    <div class="panel research-team-panel">
+      <div class="research-panel-head">
+        <div>
+          <h3>Direktori Engineer &amp; Researcher (Koordinasi Simultan via WhatsApp Kai)</h3>
+          <p>Nomor WhatsApp tim R&amp;D yang didaftarkan di sini bisa langsung chat, kirim foto hasil uji/lab, update progres, tambah catatan, atau menggeser jadwal secara natural bersama <b>Kai</b> di nomor resmi PILARK (+62 856-0797-6800) — terpisah dari WhatsApp Center customer &amp; Expense Center.</p>
+        </div>
+        <button id="researchAddMemberBtn" class="primary-btn" type="button">+ Tambah Engineer / Researcher</button>
+      </div>
+      <div id="researchTeamStatus" class="content-status"></div>
+      <div class="research-team-table-wrap">
+        <table class="research-team-table">
+          <thead>
+            <tr>
+              <th>Nama</th>
+              <th>Jabatan / Role</th>
+              <th>Spesialisasi</th>
+              <th>Nomor WhatsApp</th>
+              <th>Izin Edit Jadwal</th>
+              <th>Status</th>
+              <th>Aksi</th>
+            </tr>
+          </thead>
+          <tbody id="researchTeamBody">
+            <tr><td colspan="7" class="research-empty">Belum ada engineer/researcher yang didaftarkan. Klik "+ Tambah Engineer / Researcher" untuk mulai.</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="panel research-team-panel" style="margin-top:16px">
+      <div class="research-panel-head">
+        <div>
+          <h3>Log Koordinasi WhatsApp Tim R&amp;D ↔ Kai</h3>
+          <p>Riwayat koordinasi simultan antara Engineer/Researcher dan Kai (khusus tim R&amp;D — chat pribadi Manajemen tetap 100% rahasia dan tidak muncul di sini).</p>
+        </div>
+        <button id="researchRefreshWaLogBtn" class="accounting-small-btn" type="button">↻ Refresh Log WA</button>
+      </div>
+      <div id="researchWaCoordList" class="research-feed-list">
+        <div class="research-empty">Belum ada percakapan koordinasi WA dari tim R&amp;D.</div>
+      </div>
     </div>
   </div>
 </section>
+
+<!-- ACTIVITY INSPECTOR & EDIT MODAL -->
 <div class="crm-modal" id="researchActivityModal" hidden>
   <div class="crm-modal-backdrop" data-research-close></div>
-  <div class="crm-modal-card research-modal-card" role="dialog" aria-modal="true" aria-labelledby="researchActivityTitle">
+  <div class="crm-modal-card research-modal-card research-inspector-card" role="dialog" aria-modal="true" aria-labelledby="researchActivityTitle">
     <div class="crm-modal-head">
-      <div><div class="eyebrow">Research Schedule</div><h2 id="researchActivityTitle">Edit Activity</h2><p>Update timing and execution status without changing the master hierarchy.</p></div>
+      <div>
+        <div class="eyebrow">Research Schedule · Enterprise Inspector</div>
+        <h2 id="researchActivityTitle">Edit Activity</h2>
+        <p id="researchActivitySubtitle">Atur progres aktual, status, pergeseran jadwal, temuan lab, dan catatan tim secara live.</p>
+      </div>
       <button id="researchActivityClose" class="crm-modal-close" type="button" aria-label="Close">×</button>
     </div>
     <form id="researchActivityForm" class="crm-modal-body accounting-form">
       <input id="researchActivityId" type="hidden">
       <div class="accounting-form-row">
-        <label>Code<input id="researchActivityCode" required></label>
-        <label>Level<select id="researchActivityLevel"><option value="1">Main group</option><option value="2">Work package</option><option value="3" selected>Task</option><option value="4">Sub-task</option></select></label>
+        <label>Code<input id="researchActivityCode" required placeholder="mis. 8.1.2"></label>
+        <label>Level<select id="researchActivityLevel"><option value="1">Main group</option><option value="2">Work package</option><option value="3" selected>Task</option></select></label>
       </div>
       <label>Activity / Work Breakdown<input id="researchActivityName" required></label>
-      <div class="accounting-form-row">
-        <label>Start week<input id="researchActivityStart" type="number" min="1" max="76"></label>
-        <label>End week<input id="researchActivityEnd" type="number" min="1" max="76"></label>
+
+      <div class="research-modal-section">
+        <div class="research-modal-sec-head">
+          <strong>Jadwal &amp; Baseline</strong>
+          <span id="researchBaselineBadge" class="research-variance-pill neutral">Baseline: —</span>
+        </div>
+        <div class="accounting-form-row">
+          <label>Start week (1–76)<input id="researchActivityStart" type="number" min="1" max="76"></label>
+          <label>End week (1–76)<input id="researchActivityEnd" type="number" min="1" max="76"></label>
+        </div>
+        <div class="research-shift-inline">
+          <span>Geser cepat:</span>
+          <button type="button" class="research-shift-chip" data-modal-shift="-4">−4w</button>
+          <button type="button" class="research-shift-chip" data-modal-shift="-2">−2w</button>
+          <button type="button" class="research-shift-chip" data-modal-shift="-1">−1w</button>
+          <button type="button" class="research-shift-chip" data-modal-shift="1">+1w</button>
+          <button type="button" class="research-shift-chip" data-modal-shift="2">+2w</button>
+          <button type="button" class="research-shift-chip" data-modal-shift="4">+4w</button>
+        </div>
+        <label id="researchCascadeWrap" class="research-checkbox-inline" hidden>
+          <input id="researchActivityCascade" type="checkbox" checked>
+          <span>Ikut geser semua sub-aktivitas di bawah kode ini secara proporsional</span>
+        </label>
       </div>
-      <div class="accounting-form-row">
-        <label>Status (Auto)<select id="researchActivityStatus"><option value="planned">Planned</option><option value="in_progress">In progress</option><option value="completed">Completed</option><option value="on_hold">On hold</option></select></label>
-        <label>Schedule Progress %<input id="researchActivityProgress" type="number" min="0" max="100" step="1" value="0" readonly></label>
+
+      <div class="research-modal-section">
+        <div class="research-modal-sec-head">
+          <strong>Progres &amp; Status Aktual</strong>
+          <small id="researchProgressRollupHint"></small>
+        </div>
+        <div class="accounting-form-row">
+          <label>Status<select id="researchActivityStatus">
+            <option value="planned">Planned</option>
+            <option value="in_progress">In progress</option>
+            <option value="completed">Completed</option>
+            <option value="delayed">Delayed</option>
+            <option value="on_hold">On hold</option>
+          </select></label>
+          <label>Real Progress (%)
+            <div class="research-modal-prog-wrap">
+              <input id="researchActivityProgressRange" type="range" min="0" max="100" step="5" value="0">
+              <input id="researchActivityProgress" type="number" min="0" max="100" step="1" value="0">
+            </div>
+          </label>
+        </div>
+        <div class="research-shift-inline">
+          <span>Set cepat:</span>
+          <button type="button" class="research-shift-chip" data-modal-prog="0">0%</button>
+          <button type="button" class="research-shift-chip" data-modal-prog="25">25%</button>
+          <button type="button" class="research-shift-chip" data-modal-prog="50">50%</button>
+          <button type="button" class="research-shift-chip" data-modal-prog="75">75%</button>
+          <button type="button" class="research-shift-chip done" data-modal-prog="100">✓ 100% Selesai</button>
+        </div>
       </div>
+
       <div class="accounting-form-row">
-        <label>Responsible / PIC<input id="researchActivityAssignee" placeholder="Research team / PIC"></label>
+        <label>Responsible / PIC<input id="researchActivityAssignee" placeholder="Engineer / Researcher PIC"></label>
         <label>Priority<select id="researchActivityPriority"><option value="low">Low</option><option value="normal" selected>Normal</option><option value="high">High</option><option value="critical">Critical</option></select></label>
       </div>
-      <label>Deliverable<input id="researchActivityDeliverable" placeholder="Expected output / deliverable"></label>
-      <label>Dependency<input id="researchActivityDependency" placeholder="Related activity code or dependency"></label>
-      <label>Document / Reference URL<input id="researchActivityDocumentUrl" type="url" placeholder="https://…"></label>
       <div class="accounting-form-row">
-        <label>Budget (IDR)<input id="researchActivityBudget" type="number" min="0" step="1000" placeholder="0"></label>
-        <label>Risk<input id="researchActivityRisk" placeholder="Low / medium / high or description"></label>
+        <label>Deliverable<input id="researchActivityDeliverable" placeholder="Expected output / deliverable"></label>
+        <label>Dependency<input id="researchActivityDependency" placeholder="Related WBS code e.g. 5.1.2"></label>
       </div>
-      <label>Research Result / Summary<textarea id="researchActivityResult" rows="3" placeholder="Findings, result, conclusion or latest update…"></textarea></label>
-      <label>Notes<textarea id="researchActivityNotes" rows="3" placeholder="Research notes…"></textarea></label>
+      <div class="accounting-form-row">
+        <label>Document / Lab Report URL<input id="researchActivityDocumentUrl" type="url" placeholder="https://…"></label>
+        <label>Budget (IDR)<input id="researchActivityBudget" type="number" min="0" step="1000" placeholder="0"></label>
+      </div>
+      <label>Risk / Blocker<input id="researchActivityRisk" placeholder="Kendala teknis, cuaca, ketersediaan lab, dll."></label>
+      <label>Research Result / Summary<textarea id="researchActivityResult" rows="2" placeholder="Hasil pengujian, angka kekuatan material, kesimpulan terbaru…"></textarea></label>
+      <label>General Notes<textarea id="researchActivityNotes" rows="2" placeholder="Catatan umum aktivitas…"></textarea></label>
+
+      <!-- CHRONOLOGICAL LAB NOTES & AUDIT HISTORY INSIDE MODAL -->
+      <div id="researchModalNotesBlock" class="research-modal-section" hidden>
+        <div class="research-modal-sec-head">
+          <strong>Catatan Kronologis &amp; Temuan Lab</strong>
+          <small>Tidak menimpa catatan lama</small>
+        </div>
+        <div class="research-note-composer">
+          <select id="researchNewNoteType">
+            <option value="update">Update Progres</option>
+            <option value="finding">Temuan Lab</option>
+            <option value="blocker">Hambatan / Blocker</option>
+            <option value="schedule_change">Perubahan Jadwal</option>
+            <option value="milestone">Milestone</option>
+          </select>
+          <input id="researchNewNoteText" type="text" placeholder="Tulis update terbaru, hasil uji, atau alasan pergeseran jadwal…">
+          <button id="researchAddNoteBtn" class="accounting-small-btn" type="button">+ Catat</button>
+        </div>
+        <div id="researchItemNotesList" class="research-item-feed"></div>
+        <details class="research-history-details">
+          <summary>Lihat Audit Trail Perubahan (<span id="researchItemHistoryCount">0</span>)</summary>
+          <div id="researchItemHistoryList" class="research-item-feed"></div>
+        </details>
+      </div>
+
+      <div class="crm-modal-form-actions research-modal-footer">
+        <button id="researchActivityDelete" class="accounting-small-btn danger-btn" type="button" hidden>Hapus Aktivitas</button>
+        <div style="display:flex;gap:8px;margin-left:auto">
+          <button id="researchActivityCancel" class="accounting-small-btn" type="button">Cancel</button>
+          <button class="primary-btn" type="submit">Save Activity →</button>
+        </div>
+      </div>
+    </form>
+  </div>
+</div>
+
+<!-- BULK SCHEDULE SHIFT MODAL -->
+<div class="crm-modal" id="researchBulkShiftModal" hidden>
+  <div class="crm-modal-backdrop" data-bulk-shift-close></div>
+  <div class="crm-modal-card" style="max-width:560px" role="dialog" aria-modal="true">
+    <div class="crm-modal-head">
+      <div>
+        <div class="eyebrow">Research Schedule · Rescheduling</div>
+        <h2>Geser Jadwal Massal (Majukan / Mundurkan)</h2>
+        <p>Geser satu Work Package, satu Group penuh, atau seluruh aktivitas mulai minggu tertentu — baseline awal tetap tersimpan untuk deteksi keterlambatan.</p>
+      </div>
+      <button id="researchBulkShiftClose" class="crm-modal-close" type="button" aria-label="Close">×</button>
+    </div>
+    <form id="researchBulkShiftForm" class="crm-modal-body accounting-form">
+      <label>Cakupan Pergeseran
+        <select id="researchBulkScope">
+          <option value="code">Berdasarkan Group / Work Package (ikut semua sub-task)</option>
+          <option value="after_week">Semua aktivitas mulai Minggu ke-X ke belakang</option>
+        </select>
+      </label>
+      <label id="researchBulkCodeWrap">Pilih Group / Work Package
+        <select id="researchBulkCodeSelect"></select>
+      </label>
+      <label id="researchBulkAfterWrap" hidden>Mulai dari Minggu ke- (1–76)
+        <input id="researchBulkAfterWeek" type="number" min="1" max="76" value="16">
+      </label>
+      <div class="accounting-form-row">
+        <label>Arah Pergeseran
+          <select id="researchBulkDirection">
+            <option value="1">Mundurkan (+ minggu lebih lambat)</option>
+            <option value="-1">Majukan (− minggu lebih cepat)</option>
+          </select>
+        </label>
+        <label>Jumlah Minggu
+          <input id="researchBulkWeeks" type="number" min="1" max="40" value="2" required>
+        </label>
+      </div>
+      <label class="research-checkbox-inline">
+        <input id="researchBulkMarkDelayed" type="checkbox">
+        <span>Tandai aktivitas belum selesai sebagai status <b>Delayed</b> jika dimundurkan</span>
+      </label>
+      <label>Alasan Perubahan Jadwal (dicatat ke Audit Trail)
+        <input id="researchBulkReason" required placeholder="mis. Penyesuaian jadwal lab uji lapangan / cuaca / pengiriman spesimen">
+      </label>
+      <div id="researchBulkPreview" class="research-bulk-preview">Memilih cakupan…</div>
       <div class="crm-modal-form-actions">
-        <button id="researchActivityCancel" class="accounting-small-btn" type="button">Cancel</button>
-        <button class="primary-btn" type="submit">Save Activity →</button>
+        <button id="researchBulkShiftCancel" class="accounting-small-btn" type="button">Cancel</button>
+        <button class="primary-btn" type="submit">Terapkan Pergeseran →</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<!-- R&D TEAM MEMBER (WHATSAPP KAI) MODAL -->
+<div class="crm-modal" id="researchTeamMemberModal" hidden>
+  <div class="crm-modal-backdrop" data-rd-member-close></div>
+  <div class="crm-modal-card" style="max-width:520px" role="dialog" aria-modal="true">
+    <div class="crm-modal-head">
+      <div>
+        <div class="eyebrow">Tim R&amp;D &amp; WhatsApp Kai</div>
+        <h2 id="researchTeamMemberTitle">Tambah Engineer / Researcher</h2>
+        <p>Nomor yang aktif di sini bisa langsung koordinasi 2 arah bersama Kai lewat WhatsApp PILARK untuk update progres, geser jadwal, dan catat temuan lab.</p>
+      </div>
+      <button id="researchTeamMemberClose" class="crm-modal-close" type="button" aria-label="Close">×</button>
+    </div>
+    <form id="researchTeamMemberForm" class="crm-modal-body accounting-form">
+      <input id="researchMemberId" type="hidden">
+      <label>Nama Lengkap<input id="researchMemberName" required placeholder="mis. Rizal Putri / Hendra Wijaya"></label>
+      <div class="accounting-form-row">
+        <label>Jabatan / Role
+          <input id="researchMemberRole" required placeholder="mis. Structural Engineer / FRP Researcher" value="Researcher">
+        </label>
+        <label>Nomor WhatsApp
+          <input id="researchMemberPhone" required placeholder="mis. 081234567890 atau 62812...">
+        </label>
+      </div>
+      <label>Spesialisasi / Fokus WBS (opsional)
+        <input id="researchMemberSpecialty" placeholder="mis. Pultrusi GFRP, Uji Lapangan Sheet Pile, Analisis Numerik FEA">
+      </label>
+      <label class="research-checkbox-inline">
+        <input id="researchMemberCanEdit" type="checkbox" checked>
+        <span>Izinkan update progres &amp; menggeser jadwal langsung lewat chat Kai</span>
+      </label>
+      <label class="research-checkbox-inline">
+        <input id="researchMemberAlerts" type="checkbox" checked>
+        <span>Aktifkan notifikasi handoff / koordinasi lintas tim dari Kai</span>
+      </label>
+      <label class="research-checkbox-inline">
+        <input id="researchMemberActive" type="checkbox" checked>
+        <span>Status Aktif</span>
+      </label>
+      <div class="crm-modal-form-actions">
+        <button id="researchTeamMemberCancel" class="accounting-small-btn" type="button">Cancel</button>
+        <button class="primary-btn" type="submit">Simpan Anggota R&amp;D →</button>
       </div>
     </form>
   </div>
@@ -1110,4 +1413,4 @@
 <div class="crm-modal" id="purchaseDocumentModal" hidden><div class="crm-modal-backdrop" data-purchase-close></div><div class="crm-modal-card purchase-document-modal-card" role="dialog" aria-modal="true" aria-labelledby="purchaseDocumentTitle"><div class="crm-modal-head"><div><div class="eyebrow">Purchase Document</div><h2 id="purchaseDocumentTitle">RFQ</h2><p id="purchaseDocumentMessage">Review purchase document.</p></div><button id="purchaseDocumentClose" class="crm-modal-close" type="button" aria-label="Close">×</button></div><div id="purchaseDocumentPreview" class="purchase-document-preview"></div><div class="crm-modal-form-actions purchase-document-actions"><button id="purchaseDocumentPrint" class="accounting-small-btn" type="button" hidden>Print / Save PDF</button><button id="purchaseDocumentCloseBtn" class="accounting-small-btn" type="button">Close</button></div></div></div>
 <div class="crm-modal purchase-rfq-modal" id="purchaseRfqModal" hidden><div class="crm-modal-backdrop" data-rfq-close></div><div class="crm-modal-card purchase-rfq-modal-card"><div class="crm-modal-head"><div><div class="eyebrow">Purchase</div><h2 id="purchaseRfqTitle">New Request for Quotation</h2><p id="purchaseRfqDescription">Create a supplier RFQ without leaving the Purchase screen.</p></div><button id="purchaseRfqClose" class="crm-modal-close" type="button" aria-label="Close">×</button></div><form id="purchaseForm" class="accounting-form purchase-rfq-form"><div class="quotation-header-grid"><label>Vendor<select id="purchasePartner" required></select></label><label>RFQ Date<input id="purchaseDate" type="date" required></label><label>Valid Until<input id="purchaseValidity" type="date"></label><label>Payment Terms / Termin Pembayaran<select id="purchasePaymentTerms"><option value="DP 35% dan Pelunasan 65% Sebelum Dikirim" selected>DP 35% dan Pelunasan 65% Sebelum Dikirim</option><option value="Cash Before Delivery">Cash Before Delivery</option><option value="30 Hari">30 Hari</option><option value="45 Hari">45 Hari</option><option value="60 Hari">60 Hari</option><option value="custom">Custom…</option></select><input id="purchasePaymentTermsCustom" type="text" placeholder="Custom payment terms" hidden></label><label class="quotation-reference">Reference<input id="purchaseReference" placeholder="Supplier RFQ / reference"></label></div><div class="quotation-items-section"><div class="quotation-section-title"><div><strong>Purchase Items</strong><span>Enter products, quantities, pricing and expense account. Product source: <b>Inventory → Stock</b> (active inventory master).</span></div><button id="addPurchaseLine" type="button" class="accounting-small-btn">+ Add line</button></div><div class="purchase-line-head"><span>Product (Inventory Master)</span><span>Description</span><span>Qty</span><span>Unit price</span><span>Discount %</span><span>Tax %</span><span>Expense account</span><span></span></div><div id="purchaseLines" class="purchase-lines"></div></div><div class="purchase-totals"><span>Subtotal <b id="purchaseSubtotal">Rp0</b></span><span>Input VAT <b id="purchaseTax">Rp0</b></span><strong>Total <b id="purchaseTotal">Rp0</b></strong></div><div class="quotation-terms-grid"><label class="quotation-wide">Notes<textarea id="purchaseNotes" rows="4" placeholder="Procurement notes / terms"></textarea></label></div><div class="quotation-save-row"><button id="purchaseFormCancel" class="accounting-small-btn" type="button">Cancel</button><button class="primary-btn" type="submit">Create RFQ →</button></div></form></div></div>
 </div>
-</main></div><script src="admin.js?v=20261217-unified-login-v5"></script><script src="whatsapp-inbox.js?v=20261217-clara-v6"></script><script src="sales.js?v=20261111-global-numbering-v8"></script><script src="purchase.js?v=20261116-payment-terms-v1"></script><script src="inventory.js?v=20261010-product-prices-v2"></script><script src="bank-reconciliation.js?v=20261006-stable-pre-floating"></script><script src="general-ledger.js?v=20261009-odoo-gl-v10"></script><script src="transaction-input.js?v=20261217-wa-reimb-v6"></script><script src="document-register.js?v=20261104-v1"></script><script src="https://cdn.jsdelivr.net/npm/three@0.147.0/build/three.min.js"></script><script src="virtual-office-3d.js?v=20261217-props-v9"></script><script src="virtual-office.js?v=20261217-jacking-v34"></script></body></html>
+</main></div><script src="admin.js?v=20261218-research-pro-v1"></script><script src="whatsapp-inbox.js?v=20261217-clara-v6"></script><script src="sales.js?v=20261111-global-numbering-v8"></script><script src="purchase.js?v=20261116-payment-terms-v1"></script><script src="inventory.js?v=20261010-product-prices-v2"></script><script src="bank-reconciliation.js?v=20261006-stable-pre-floating"></script><script src="general-ledger.js?v=20261009-odoo-gl-v10"></script><script src="transaction-input.js?v=20261217-wa-reimb-v6"></script><script src="document-register.js?v=20261104-v1"></script><script src="https://cdn.jsdelivr.net/npm/three@0.147.0/build/three.min.js"></script><script src="virtual-office-3d.js?v=20261217-props-v9"></script><script src="virtual-office.js?v=20261217-jacking-v34"></script></body></html>

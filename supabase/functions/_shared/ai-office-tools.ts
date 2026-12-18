@@ -22,6 +22,7 @@ import {
 import {
   sendPrivateFinanceWhatsApp,
   sendPrivateExecutiveWhatsApp,
+  sendResearchTeamWhatsApp,
   getFinanceManagerConfig,
 } from "./whatsapp.ts";
 import {
@@ -43,6 +44,13 @@ export interface ToolContext {
   privateMode?: boolean;
   executiveWaPhone?: string;
   executiveName?: string;
+  researchTeamMember?: {
+    id?: string | null;
+    name: string;
+    role: string;
+    phone: string;
+    canEdit: boolean;
+  } | null;
   delegateFn?: (targetAgentKey: string, title: string, instruction: string, priority?: string) => Promise<Record<string, unknown>>;
 }
 
@@ -1861,86 +1869,710 @@ export const PILARK_TOOLS: Record<string, ToolDeclaration> = {
   },
 
   // --------------------------------------------------------------------------
-  // 8. RESEARCH & DEVELOPMENT (76-WEEK SCHEDULE)
+  // 8. RESEARCH & DEVELOPMENT (ENTERPRISE 76-WEEK SCHEDULE & LIVE COORDINATION)
   // --------------------------------------------------------------------------
   research_get_schedule_overview: {
     name: "research_get_schedule_overview",
-    description: "Inspect the 76-week PILARK Research Schedule (research_schedule_items): work packages, priorities, risks, deliverables, PICs, and budgets.",
+    description:
+      "Inspect the 76-week PILARK Research Schedule (research_schedule_items) with live Jakarta current_week, real progress %, baseline vs actual variance, overdue/delayed detection, group rollups, and flexible filters (group_code, search, status_filter, only_overdue, only_this_week).",
     cms_module: "research",
     parameters: {
       type: "OBJECT",
       properties: {
+        group_code: { type: "STRING", description: "Filter by main group or work package code prefix, e.g. '8' or '8.1' or '5'." },
+        search: { type: "STRING", description: "Search keyword across code, name, assignee/PIC, notes, or deliverable." },
+        status_filter: { type: "STRING", enum: ["all", "planned", "in_progress", "completed", "delayed", "on_hold"] },
         priority_filter: { type: "STRING", enum: ["all", "low", "normal", "high", "critical"] },
+        only_overdue: { type: "BOOLEAN", description: "If true, return only tasks whose end_week < current_week and progress < 100." },
+        only_this_week: { type: "BOOLEAN", description: "If true, return tasks active during current_week." },
       },
     },
     execute: async (args, ctx) => {
+      const wbsCmp = (a: string, b: string) => {
+        const pa = String(a || "").split(".").map((p) => (Number.isFinite(Number(p)) ? Number(p) : p.toLowerCase()));
+        const pb = String(b || "").split(".").map((p) => (Number.isFinite(Number(p)) ? Number(p) : p.toLowerCase()));
+        const len = Math.max(pa.length, pb.length);
+        for (let i = 0; i < len; i++) {
+          if (i >= pa.length) return -1;
+          if (i >= pb.length) return 1;
+          if (pa[i] === pb[i]) continue;
+          if (typeof pa[i] === "number" && typeof pb[i] === "number") return (pa[i] as number) - (pb[i] as number);
+          return String(pa[i]).localeCompare(String(pb[i]));
+        }
+        return 0;
+      };
+
+      const nowWibParts = new Intl.DateTimeFormat("en-CA", {
+        timeZone: "Asia/Jakarta",
+        year: "numeric",
+        month: "2-digit",
+        day: "2-digit",
+      }).format(new Date()).split("-").map(Number);
+      const monthOffset = (nowWibParts[0] - 2026) * 12 + (nowWibParts[1] - 8); // Aug 2026 = week 1
+      const currentWeek = monthOffset < 0 ? 0 : Math.max(1, monthOffset * 4 + Math.min(4, Math.ceil(nowWibParts[2] / 7)));
+
       const { data, error } = await ctx.adminDb
         .from("research_schedule_items")
-        .select("id, code, name, level, item_type, start_week, end_week, status, priority, assignee, deliverable, risk, budget, result_summary, notes")
-        .order("code", { ascending: true })
-        .limit(120);
+        .select(
+          "id, code, name, level, item_type, start_week, end_week, duration_weeks, baseline_start_week, baseline_end_week, status, progress, priority, assignee, deliverable, dependency, risk, budget, result_summary, notes, is_milestone, last_updated_by_name, last_update_source, updated_at",
+        )
+        .limit(500);
       if (error) return { ok: false, error: error.message };
-      let items = data || [];
-      if (args.priority_filter && args.priority_filter !== "all") {
-        items = items.filter((i: Record<string, unknown>) => i.priority === args.priority_filter);
+
+      const allItems = (data || []).sort((a: any, b: any) => wbsCmp(a.code, b.code));
+      const leafTasks = allItems.filter((i: any) => Number(i.level || 3) >= 3);
+      const overallProgress = leafTasks.length
+        ? Math.round(leafTasks.reduce((s: number, i: any) => s + Number(i.progress || 0), 0) / leafTasks.length)
+        : 0;
+      const overdueItems = leafTasks.filter(
+        (i: any) => Number(i.end_week || 0) > 0 && Number(i.end_week) < currentWeek && Number(i.progress || 0) < 100 && i.status !== "completed",
+      );
+      const shiftedItems = allItems.filter(
+        (i: any) =>
+          (i.baseline_start_week != null && i.start_week != null && Number(i.start_week) !== Number(i.baseline_start_week)) ||
+          (i.baseline_end_week != null && i.end_week != null && Number(i.end_week) !== Number(i.baseline_end_week)),
+      );
+      const activeThisWeek = leafTasks.filter(
+        (i: any) => Number(i.start_week || 0) <= currentWeek && Number(i.end_week || 0) >= currentWeek,
+      );
+
+      const groupsSummary = allItems
+        .filter((i: any) => Number(i.level || 3) === 1)
+        .map((g: any) => ({
+          code: g.code,
+          name: g.name,
+          weeks: `${g.start_week ?? "?"}-${g.end_week ?? "?"}`,
+          baseline_weeks: `${g.baseline_start_week ?? g.start_week ?? "?"}-${g.baseline_end_week ?? g.end_week ?? "?"}`,
+          status: g.status,
+          progress: Number(g.progress || 0),
+          assignee: g.assignee || null,
+        }));
+
+      let filtered = [...allItems];
+      const gCode = String(args.group_code || "").trim();
+      if (gCode) {
+        filtered = filtered.filter((i: any) => String(i.code) === gCode || String(i.code).startsWith(`${gCode}.`));
       }
-      const totalBudget = items.reduce((s: number, i: Record<string, unknown>) => s + Number(i.budget || 0), 0);
+      const q = String(args.search || "").trim().toLowerCase();
+      if (q) {
+        filtered = filtered.filter((i: any) =>
+          `${i.code} ${i.name} ${i.assignee || ""} ${i.deliverable || ""} ${i.notes || ""} ${i.result_summary || ""}`
+            .toLowerCase()
+            .includes(q)
+        );
+      }
+      if (args.status_filter && args.status_filter !== "all") {
+        filtered = filtered.filter((i: any) => i.status === args.status_filter);
+      }
+      if (args.priority_filter && args.priority_filter !== "all") {
+        filtered = filtered.filter((i: any) => i.priority === args.priority_filter);
+      }
+      if (args.only_overdue) {
+        filtered = filtered.filter(
+          (i: any) => Number(i.end_week || 0) > 0 && Number(i.end_week) < currentWeek && Number(i.progress || 0) < 100 && i.status !== "completed",
+        );
+      }
+      if (args.only_this_week) {
+        filtered = filtered.filter(
+          (i: any) => Number(i.start_week || 0) <= currentWeek && Number(i.end_week || 0) >= currentWeek,
+        );
+      }
+
+      const compact = filtered.slice(0, 60).map((i: any) => {
+        const baseEnd = i.baseline_end_week ?? i.end_week;
+        const varianceWeeks = baseEnd != null && i.end_week != null ? Number(i.end_week) - Number(baseEnd) : 0;
+        const isOverdue = Number(i.end_week || 0) > 0 && Number(i.end_week) < currentWeek && Number(i.progress || 0) < 100 && i.status !== "completed";
+        return {
+          id: i.id,
+          code: i.code,
+          name: i.name,
+          level: i.level,
+          start_week: i.start_week,
+          end_week: i.end_week,
+          baseline_start_week: i.baseline_start_week,
+          baseline_end_week: i.baseline_end_week,
+          variance_weeks: varianceWeeks,
+          is_overdue: isOverdue,
+          status: i.status,
+          progress: Number(i.progress || 0),
+          priority: i.priority,
+          assignee: i.assignee,
+          deliverable: i.deliverable,
+          risk: i.risk,
+          result_summary: i.result_summary,
+          notes: i.notes,
+          last_updated_by: i.last_updated_by_name,
+        };
+      });
+
       return {
         ok: true,
-        total_items: items.length,
-        critical_or_high: items.filter((i: Record<string, unknown>) => ["high", "critical"].includes(String(i.priority || ""))).length,
-        total_budget_idr: totalBudget,
-        items: items.slice(0, 40),
+        current_week: currentWeek,
+        plan_start: "Agustus 2026 (Minggu 1)",
+        total_items: allItems.length,
+        leaf_tasks_count: leafTasks.length,
+        overall_real_progress_pct: overallProgress,
+        completed_tasks: leafTasks.filter((i: any) => i.status === "completed" || Number(i.progress || 0) >= 100).length,
+        in_progress_tasks: leafTasks.filter((i: any) => i.status === "in_progress").length,
+        delayed_status_tasks: leafTasks.filter((i: any) => i.status === "delayed" || i.status === "on_hold").length,
+        overdue_vs_current_week_count: overdueItems.length,
+        shifted_vs_baseline_count: shiftedItems.length,
+        active_this_week_count: activeThisWeek.length,
+        groups_summary: groupsSummary,
+        matched_count: filtered.length,
+        items: compact,
+      };
+    },
+  },
+
+  research_get_activity_detail: {
+    name: "research_get_activity_detail",
+    description:
+      "Read complete detail for a specific R&D activity (by WBS code e.g. '8.1.2' or UUID), including direct child tasks, chronological lab/engineering notes, and progress/schedule-shift audit history.",
+    cms_module: "research",
+    parameters: {
+      type: "OBJECT",
+      properties: {
+        code: { type: "STRING", description: "WBS activity code, e.g. '8.1.2' or '5.1'." },
+        id: { type: "STRING", description: "Activity UUID (optional if code is provided)." },
+      },
+    },
+    execute: async (args, ctx) => {
+      let query = ctx.adminDb.from("research_schedule_items").select("*");
+      if (args.id) query = query.eq("id", String(args.id));
+      else if (args.code) query = query.eq("code", String(args.code).trim());
+      else return { ok: false, error: "Provide code or id." };
+
+      const { data: item, error } = await query.maybeSingle();
+      if (error) return { ok: false, error: error.message };
+      if (!item) return { ok: false, error: `Activity "${args.code || args.id}" tidak ditemukan.` };
+
+      const [{ data: notes }, { data: history }, { data: children }] = await Promise.all([
+        ctx.adminDb
+          .from("research_activity_notes")
+          .select("id, author_name, author_role, source, note_type, content, attachment_url, created_at")
+          .eq("research_item_id", item.id)
+          .order("created_at", { ascending: false })
+          .limit(15),
+        ctx.adminDb
+          .from("research_progress_history")
+          .select("old_progress, new_progress, old_status, new_status, old_start_week, new_start_week, old_end_week, new_end_week, change_type, note, changed_by_name, source, changed_at")
+          .eq("research_item_id", item.id)
+          .order("changed_at", { ascending: false })
+          .limit(15),
+        ctx.adminDb
+          .from("research_schedule_items")
+          .select("id, code, name, level, start_week, end_week, baseline_start_week, baseline_end_week, status, progress, assignee")
+          .like("code", `${item.code}.%`)
+          .order("code", { ascending: true })
+          .limit(40),
+      ]);
+
+      return {
+        ok: true,
+        activity: item,
+        children: children || [],
+        lab_notes: notes || [],
+        history: history || [],
       };
     },
   },
 
   research_update_activity: {
     name: "research_update_activity",
-    description: "Update an existing R&D schedule activity (assignee/PIC, priority, risk, deliverable, result_summary, notes) or insert a new task if id is omitted.",
+    description:
+      "Update an existing R&D schedule activity (by WBS code e.g. '8.1.2' or UUID): real progress %, status (planned/in_progress/completed/delayed/on_hold), start_week, end_week, assignee/PIC, priority, risk, deliverable, result_summary, notes, or create a new activity. Automatically recalculates parent Work Package/Group progress & bounds and records audit history.",
     cms_module: "research",
     parameters: {
       type: "OBJECT",
       properties: {
-        id: { type: "STRING", description: "Existing row UUID to update (omit to create a new activity)." },
-        code: { type: "STRING" },
+        id: { type: "STRING", description: "Existing row UUID (optional if code matches an existing item)." },
+        code: { type: "STRING", description: "WBS code e.g. '8.1.2' (used to find existing activity, or set code for a new one)." },
         name: { type: "STRING" },
-        start_week: { type: "INTEGER" },
-        end_week: { type: "INTEGER" },
+        start_week: { type: "INTEGER", description: "Start week (1-76)." },
+        end_week: { type: "INTEGER", description: "End week (1-76)." },
+        progress: { type: "NUMBER", description: "Real completion progress percentage (0 to 100)." },
+        status: { type: "STRING", enum: ["planned", "in_progress", "completed", "delayed", "on_hold"] },
         priority: { type: "STRING", enum: ["low", "normal", "high", "critical"] },
         assignee: { type: "STRING" },
         deliverable: { type: "STRING" },
+        dependency: { type: "STRING" },
+        document_url: { type: "STRING" },
         risk: { type: "STRING" },
         result_summary: { type: "STRING" },
         notes: { type: "STRING" },
+        log_note: { type: "STRING", description: "Optional timestamped lab/update note to append into chronological research_activity_notes." },
+        note_type: { type: "STRING", enum: ["update", "finding", "blocker", "schedule_change", "milestone"] },
+        is_milestone: { type: "BOOLEAN" },
       },
     },
     execute: async (args, ctx) => {
-      const patch: Record<string, unknown> = { updated_at: new Date().toISOString() };
-      for (const k of ["code", "name", "start_week", "end_week", "priority", "assignee", "deliverable", "risk", "result_summary", "notes"]) {
-        if (args[k] !== undefined && args[k] !== null && args[k] !== "") patch[k] = args[k];
+      if (ctx.researchTeamMember && !ctx.researchTeamMember.canEdit) {
+        return {
+          ok: false,
+          error: `${ctx.researchTeamMember.name} saat ini diset mode read-only (tidak memiliki izin ubah jadwal/progress). Gunakan research_add_activity_note untuk menambahkan catatan saja.`,
+        };
       }
+
+      const actorName = ctx.researchTeamMember
+        ? `${ctx.researchTeamMember.name} (${ctx.researchTeamMember.role} · WA Kai)`
+        : ctx.executiveName
+          ? `${ctx.executiveName} (via WA Kai)`
+          : "Kai (R&D AI)";
+      const actorSource = ctx.researchTeamMember || ctx.executiveWaPhone ? "whatsapp_kai" : "ai_office";
+
+      let existing: any = null;
       if (args.id) {
-        const { data, error } = await ctx.adminDb
+        const { data } = await ctx.adminDb.from("research_schedule_items").select("*").eq("id", String(args.id)).maybeSingle();
+        existing = data;
+      } else if (args.code) {
+        const { data } = await ctx.adminDb.from("research_schedule_items").select("*").eq("code", String(args.code).trim()).maybeSingle();
+        existing = data;
+      }
+
+      const nowIso = new Date().toISOString();
+      const todayIso = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Jakarta" }).format(new Date());
+
+      if (existing) {
+        const patch: Record<string, unknown> = {
+          updated_at: nowIso,
+          last_updated_by_name: actorName,
+          last_update_source: actorSource,
+        };
+        for (const k of ["name", "priority", "assignee", "deliverable", "dependency", "document_url", "risk", "result_summary", "notes", "is_milestone"]) {
+          if (args[k] !== undefined && args[k] !== null && args[k] !== "") patch[k] = args[k];
+        }
+
+        const nextStart = args.start_week !== undefined && args.start_week !== null ? Math.max(1, Math.min(76, Math.round(Number(args.start_week)))) : existing.start_week;
+        const nextEnd = args.end_week !== undefined && args.end_week !== null ? Math.max(1, Math.min(76, Math.round(Number(args.end_week)))) : existing.end_week;
+        if (nextStart != null && nextEnd != null && nextEnd < nextStart) {
+          return { ok: false, error: "end_week tidak boleh lebih kecil dari start_week." };
+        }
+        if (args.start_week !== undefined || args.end_week !== undefined) {
+          patch.start_week = nextStart;
+          patch.end_week = nextEnd;
+          patch.duration_weeks = nextStart && nextEnd ? nextEnd - nextStart + 1 : existing.duration_weeks;
+          if (existing.baseline_start_week == null) patch.baseline_start_week = existing.start_week;
+          if (existing.baseline_end_week == null) patch.baseline_end_week = existing.end_week;
+        }
+
+        let nextProgress = Number(existing.progress || 0);
+        let nextStatus = String(existing.status || "planned");
+        if (args.progress !== undefined && args.progress !== null) {
+          nextProgress = Math.max(0, Math.min(100, Math.round(Number(args.progress))));
+          patch.progress = nextProgress;
+          if (!args.status) {
+            if (nextProgress >= 100) nextStatus = "completed";
+            else if (nextProgress > 0) nextStatus = existing.status === "delayed" ? "delayed" : "in_progress";
+            else nextStatus = "planned";
+            patch.status = nextStatus;
+          }
+        }
+        if (args.status) {
+          nextStatus = String(args.status);
+          patch.status = nextStatus;
+          if (nextStatus === "completed" && args.progress === undefined) {
+            nextProgress = 100;
+            patch.progress = 100;
+          }
+        }
+        if (nextStatus === "in_progress" && !existing.actual_start_date) patch.actual_start_date = todayIso;
+        if (nextStatus === "completed") {
+          if (!existing.actual_start_date) patch.actual_start_date = todayIso;
+          patch.actual_end_date = todayIso;
+        }
+
+        const { data: updated, error } = await ctx.adminDb
           .from("research_schedule_items")
           .update(patch)
-          .eq("id", String(args.id))
-          .select("id, code, name, priority, assignee, risk")
+          .eq("id", existing.id)
+          .select("id, code, name, level, start_week, end_week, baseline_start_week, baseline_end_week, status, progress, assignee, risk, result_summary, notes")
           .single();
         if (error) return { ok: false, error: error.message };
-        return { ok: true, updated_activity: data };
+
+        // Log audit history
+        const scheduleChanged = nextStart !== existing.start_week || nextEnd !== existing.end_week;
+        await ctx.adminDb.from("research_progress_history").insert({
+          research_item_id: existing.id,
+          old_progress: Number(existing.progress || 0),
+          new_progress: nextProgress,
+          old_status: existing.status,
+          new_status: nextStatus,
+          old_start_week: existing.start_week,
+          new_start_week: nextStart,
+          old_end_week: existing.end_week,
+          new_end_week: nextEnd,
+          change_type: scheduleChanged ? "schedule_shift" : "progress",
+          note: String(args.log_note || args.result_summary || args.notes || "").slice(0, 500) || null,
+          changed_by_name: actorName,
+          source: actorSource,
+        });
+
+        if (args.log_note && String(args.log_note).trim()) {
+          await ctx.adminDb.from("research_activity_notes").insert({
+            research_item_id: existing.id,
+            author_name: ctx.researchTeamMember?.name || ctx.executiveName || "Kai (R&D AI)",
+            author_role: ctx.researchTeamMember?.role || (ctx.executiveName ? "Management" : "R&D AI Lead"),
+            source: actorSource,
+            note_type: String(args.note_type || (scheduleChanged ? "schedule_change" : "update")),
+            content: String(args.log_note).trim(),
+          });
+        }
+
+        // Recalculate parent Work Package (level 2) & Main Group (level 1) progress & week bounds
+        const codeParts = String(existing.code || "").split(".");
+        const ancestorCodes: string[] = [];
+        if (codeParts.length >= 3) ancestorCodes.push(codeParts.slice(0, 2).join("."));
+        if (codeParts.length >= 2) ancestorCodes.push(codeParts[0]);
+        for (const ancCode of ancestorCodes) {
+          const { data: anc } = await ctx.adminDb
+            .from("research_schedule_items")
+            .select("id, code, level, status")
+            .eq("code", ancCode)
+            .maybeSingle();
+          if (!anc) continue;
+          const { data: kids } = await ctx.adminDb
+            .from("research_schedule_items")
+            .select("level, start_week, end_week, progress, status")
+            .like("code", `${anc.code}.%`);
+          const directKids = (kids || []).filter((k: any) => Number(k.level) === Number(anc.level) + 1);
+          if (!directKids.length) continue;
+          const avgProg = Math.round(
+            directKids.reduce((s: number, k: any) => s + Number(k.progress || 0), 0) / directKids.length,
+          );
+          const validStarts = directKids.map((k: any) => Number(k.start_week)).filter((n: number) => n > 0);
+          const validEnds = directKids.map((k: any) => Number(k.end_week)).filter((n: number) => n > 0);
+          const ancPatch: Record<string, unknown> = {
+            progress: avgProg,
+            status: avgProg >= 100
+              ? "completed"
+              : directKids.some((k: any) => k.status === "delayed")
+                ? "delayed"
+                : avgProg > 0 || directKids.some((k: any) => k.status === "in_progress")
+                  ? "in_progress"
+                  : "planned",
+            updated_at: nowIso,
+          };
+          if (validStarts.length && validEnds.length) {
+            const mn = Math.min(...validStarts);
+            const mx = Math.max(...validEnds);
+            ancPatch.start_week = mn;
+            ancPatch.end_week = mx;
+            ancPatch.duration_weeks = mx - mn + 1;
+          }
+          await ctx.adminDb.from("research_schedule_items").update(ancPatch).eq("id", anc.id);
+        }
+
+        return { ok: true, updated_activity: updated, updated_by: actorName };
       }
-      if (!patch.code || !patch.name) return { ok: false, error: "code and name are required to create a new research activity." };
-      patch.level = 3;
-      patch.item_type = "task";
-      patch.status = "planned";
-      const { data, error } = await ctx.adminDb
+
+      if (!args.code || !args.name) {
+        return { ok: false, error: "code dan name wajib diisi untuk membuat aktivitas riset baru." };
+      }
+      const startW = args.start_week ? Math.max(1, Math.min(76, Math.round(Number(args.start_week)))) : null;
+      const endW = args.end_week ? Math.max(1, Math.min(76, Math.round(Number(args.end_week)))) : null;
+      const newProg = Math.max(0, Math.min(100, Math.round(Number(args.progress || 0))));
+      const dotDepth = String(args.code).trim().split(".").length;
+      const level = dotDepth === 1 ? 1 : dotDepth === 2 ? 2 : 3;
+      const { data: created, error } = await ctx.adminDb
         .from("research_schedule_items")
-        .insert(patch)
-        .select("id, code, name, start_week, end_week")
+        .insert({
+          code: String(args.code).trim(),
+          name: String(args.name).trim(),
+          level,
+          item_type: level === 1 ? "group" : level === 2 ? "work_package" : "task",
+          sort_order: 999,
+          start_week: startW,
+          end_week: endW,
+          baseline_start_week: startW,
+          baseline_end_week: endW,
+          duration_weeks: startW && endW ? endW - startW + 1 : null,
+          status: String(args.status || (newProg >= 100 ? "completed" : newProg > 0 ? "in_progress" : "planned")),
+          progress: newProg,
+          priority: String(args.priority || "normal"),
+          assignee: args.assignee ? String(args.assignee) : null,
+          deliverable: args.deliverable ? String(args.deliverable) : null,
+          risk: args.risk ? String(args.risk) : null,
+          notes: args.notes ? String(args.notes) : null,
+          last_updated_by_name: actorName,
+          last_update_source: actorSource,
+          updated_at: nowIso,
+        })
+        .select("id, code, name, start_week, end_week, status, progress")
         .single();
       if (error) return { ok: false, error: error.message };
-      return { ok: true, created_activity: data };
+      return { ok: true, created_activity: created, created_by: actorName };
+    },
+  },
+
+  research_shift_schedule: {
+    name: "research_shift_schedule",
+    description:
+      "Advance (negative delta_weeks e.g. -2) or postpone/delay (positive delta_weeks e.g. +2) an R&D task, Work Package, or entire Group schedule. Preserves original baseline weeks, optionally cascades to all child tasks, updates parent bounds, and writes chronological audit logs.",
+    cms_module: "research",
+    parameters: {
+      type: "OBJECT",
+      required: ["code", "delta_weeks"],
+      properties: {
+        code: { type: "STRING", description: "WBS code to shift, e.g. '8.1.2' (single task) or '8.1' (work package) or '8' (group)." },
+        delta_weeks: { type: "INTEGER", description: "Number of weeks to shift: negative advances earlier (e.g. -2), positive delays later (e.g. +3)." },
+        cascade_children: { type: "BOOLEAN", description: "If true (default for groups/work packages), also shift all child tasks under this code by the same delta_weeks." },
+        mark_delayed_if_postponed: { type: "BOOLEAN", description: "If true and delta_weeks > 0, mark non-completed shifted tasks as status='delayed'." },
+        reason: { type: "STRING", description: "Clear reason for the schedule change (recorded in lab notes & history)." },
+      },
+    },
+    execute: async (args, ctx) => {
+      if (ctx.researchTeamMember && !ctx.researchTeamMember.canEdit) {
+        return {
+          ok: false,
+          error: `${ctx.researchTeamMember.name} tidak memiliki izin menggeser jadwal. Silakan tambahkan catatan saja atau minta PIC/Manajemen.`,
+        };
+      }
+
+      const code = String(args.code || "").trim();
+      const delta = Math.round(Number(args.delta_weeks || 0));
+      if (!code || !delta) return { ok: false, error: "code dan delta_weeks (bukan 0) wajib diisi." };
+
+      const { data: root, error: rootErr } = await ctx.adminDb
+        .from("research_schedule_items")
+        .select("*")
+        .eq("code", code)
+        .maybeSingle();
+      if (rootErr || !root) return { ok: false, error: `Aktivitas kode "${code}" tidak ditemukan.` };
+
+      const cascade = args.cascade_children !== undefined ? Boolean(args.cascade_children) : Number(root.level || 3) < 3;
+      let targets: any[] = [root];
+      if (cascade) {
+        const { data: kids } = await ctx.adminDb
+          .from("research_schedule_items")
+          .select("*")
+          .like("code", `${root.code}.%`);
+        if (kids?.length) targets = [root, ...kids];
+      }
+
+      const actorName = ctx.researchTeamMember
+        ? `${ctx.researchTeamMember.name} (${ctx.researchTeamMember.role} · WA Kai)`
+        : ctx.executiveName
+          ? `${ctx.executiveName} (via WA Kai)`
+          : "Kai (R&D AI)";
+      const actorSource = ctx.researchTeamMember || ctx.executiveWaPhone ? "whatsapp_kai" : "ai_office";
+      const nowIso = new Date().toISOString();
+      const reason = String(args.reason || (delta > 0 ? `Jadwal dimundurkan +${delta} minggu` : `Jadwal dimajukan ${delta} minggu`)).trim();
+
+      const shifted: Array<Record<string, unknown>> = [];
+      for (const item of targets) {
+        if (!item.start_week || !item.end_week) continue;
+        const dur = Math.max(1, Number(item.end_week) - Number(item.start_week) + 1);
+        let newStart = Number(item.start_week) + delta;
+        let newEnd = newStart + dur - 1;
+        if (newStart < 1) {
+          newStart = 1;
+          newEnd = Math.min(76, newStart + dur - 1);
+        }
+        if (newEnd > 76) {
+          newEnd = 76;
+          newStart = Math.max(1, newEnd - dur + 1);
+        }
+
+        const nextStatus =
+          args.mark_delayed_if_postponed && delta > 0 && item.status !== "completed"
+            ? "delayed"
+            : item.status;
+
+        await ctx.adminDb
+          .from("research_schedule_items")
+          .update({
+            start_week: newStart,
+            end_week: newEnd,
+            duration_weeks: newEnd - newStart + 1,
+            baseline_start_week: item.baseline_start_week ?? item.start_week,
+            baseline_end_week: item.baseline_end_week ?? item.end_week,
+            status: nextStatus,
+            last_updated_by_name: actorName,
+            last_update_source: actorSource,
+            updated_at: nowIso,
+          })
+          .eq("id", item.id);
+
+        await ctx.adminDb.from("research_progress_history").insert({
+          research_item_id: item.id,
+          old_progress: Number(item.progress || 0),
+          new_progress: Number(item.progress || 0),
+          old_status: item.status,
+          new_status: nextStatus,
+          old_start_week: item.start_week,
+          new_start_week: newStart,
+          old_end_week: item.end_week,
+          new_end_week: newEnd,
+          change_type: "schedule_shift",
+          note: reason,
+          changed_by_name: actorName,
+          source: actorSource,
+        });
+
+        shifted.push({
+          code: item.code,
+          name: item.name,
+          old_weeks: `W${item.start_week}-W${item.end_week}`,
+          new_weeks: `W${newStart}-W${newEnd}`,
+        });
+      }
+
+      // Add a single clean schedule_change note on the root item
+      await ctx.adminDb.from("research_activity_notes").insert({
+        research_item_id: root.id,
+        author_name: ctx.researchTeamMember?.name || ctx.executiveName || "Kai (R&D AI)",
+        author_role: ctx.researchTeamMember?.role || (ctx.executiveName ? "Management" : "R&D AI Lead"),
+        source: actorSource,
+        note_type: "schedule_change",
+        content: `${delta > 0 ? `Jadwal dimundurkan +${delta} minggu` : `Jadwal dimajukan ${Math.abs(delta)} minggu`} (${shifted.length} aktivitas): ${reason}`,
+      });
+
+      // Sync ancestor bounds
+      const parts = root.code.split(".");
+      const ancCodes: string[] = [];
+      if (parts.length >= 3) ancCodes.push(parts.slice(0, 2).join("."));
+      if (parts.length >= 2) ancCodes.push(parts[0]);
+      for (const ancCode of ancCodes) {
+        const { data: anc } = await ctx.adminDb.from("research_schedule_items").select("id, code, level").eq("code", ancCode).maybeSingle();
+        if (!anc) continue;
+        const { data: kids } = await ctx.adminDb.from("research_schedule_items").select("level, start_week, end_week").like("code", `${anc.code}.%`);
+        const direct = (kids || []).filter((k: any) => Number(k.level) === Number(anc.level) + 1 && k.start_week && k.end_week);
+        if (!direct.length) continue;
+        const mn = Math.min(...direct.map((k: any) => Number(k.start_week)));
+        const mx = Math.max(...direct.map((k: any) => Number(k.end_week)));
+        await ctx.adminDb
+          .from("research_schedule_items")
+          .update({ start_week: mn, end_week: mx, duration_weeks: mx - mn + 1, updated_at: nowIso })
+          .eq("id", anc.id);
+      }
+
+      return {
+        ok: true,
+        direction: delta > 0 ? "postponed" : "advanced",
+        delta_weeks: delta,
+        shifted_count: shifted.length,
+        shifted_items: shifted.slice(0, 25),
+        reason,
+      };
+    },
+  },
+
+  research_add_activity_note: {
+    name: "research_add_activity_note",
+    description:
+      "Append a timestamped lab/engineering note (progress update, test finding, blocker, schedule change, or milestone) to any R&D activity by WBS code or UUID without overwriting previous notes.",
+    cms_module: "research",
+    parameters: {
+      type: "OBJECT",
+      required: ["code", "content"],
+      properties: {
+        code: { type: "STRING", description: "WBS activity code, e.g. '8.1.2' or '5.1.1'." },
+        note_type: { type: "STRING", enum: ["update", "finding", "blocker", "schedule_change", "milestone"] },
+        content: { type: "STRING", description: "Detailed engineering/research note, test metrics, or blocker description." },
+        attachment_url: { type: "STRING", description: "Optional link to lab report/document." },
+      },
+    },
+    execute: async (args, ctx) => {
+      const code = String(args.code || "").trim();
+      const content = String(args.content || "").trim();
+      if (!code || !content) return { ok: false, error: "code dan content wajib diisi." };
+
+      const { data: item, error } = await ctx.adminDb
+        .from("research_schedule_items")
+        .select("id, code, name")
+        .eq("code", code)
+        .maybeSingle();
+      if (error || !item) return { ok: false, error: `Aktivitas kode "${code}" tidak ditemukan.` };
+
+      const authorName = ctx.researchTeamMember?.name || ctx.executiveName || "Kai (R&D AI)";
+      const authorRole = ctx.researchTeamMember?.role || (ctx.executiveName ? "Management" : "R&D AI Lead");
+      const source = ctx.researchTeamMember || ctx.executiveWaPhone ? "whatsapp_kai" : "ai_office";
+
+      const { data: inserted, error: insErr } = await ctx.adminDb
+        .from("research_activity_notes")
+        .insert({
+          research_item_id: item.id,
+          author_name: authorName,
+          author_role: authorRole,
+          source,
+          note_type: String(args.note_type || "update"),
+          content,
+          attachment_url: args.attachment_url ? String(args.attachment_url) : null,
+        })
+        .select("id, note_type, author_name, content, created_at")
+        .single();
+      if (insErr) return { ok: false, error: insErr.message };
+
+      await ctx.adminDb
+        .from("research_schedule_items")
+        .update({
+          last_updated_by_name: `${authorName} (${source === "whatsapp_kai" ? "WA Kai" : "AI Office"})`,
+          last_update_source: source,
+          updated_at: new Date().toISOString(),
+        })
+        .eq("id", item.id);
+
+      return { ok: true, activity_code: item.code, activity_name: item.name, note: inserted };
+    },
+  },
+
+  research_notify_team_wa: {
+    name: "research_notify_team_wa",
+    description:
+      "List active registered PILARK Engineers/Researchers OR send a simultaneous WhatsApp coordination update/handoff message to a specific registered Engineer/Researcher.",
+    cms_module: "research",
+    parameters: {
+      type: "OBJECT",
+      properties: {
+        action: { type: "STRING", enum: ["list_team", "send_message"], description: "Use 'list_team' to see registered engineers/researchers, or 'send_message' to notify one." },
+        member_name: { type: "STRING", description: "Target engineer/researcher name (required for send_message)." },
+        message: { type: "STRING", description: "Natural plain-text Indonesian coordination message (no Markdown)." },
+        related_codes: { type: "ARRAY", items: { type: "STRING" }, description: "Related WBS codes e.g. ['8.1.2']." },
+      },
+    },
+    execute: async (args, ctx) => {
+      const { data: team, error } = await ctx.adminDb
+        .from("research_team_whatsapp_directory")
+        .select("id, member_name, role_title, specialty, wa_phone, can_edit_schedule, receive_alerts, is_active")
+        .eq("is_active", true)
+        .order("member_name", { ascending: true });
+      if (error) return { ok: false, error: error.message };
+      const roster = team || [];
+
+      if (String(args.action || "list_team") === "list_team" || !args.message) {
+        return {
+          ok: true,
+          active_members_count: roster.length,
+          members: roster.map((m: any) => ({
+            id: m.id,
+            member_name: m.member_name,
+            role_title: m.role_title,
+            specialty: m.specialty,
+            can_edit_schedule: m.can_edit_schedule,
+            receive_alerts: m.receive_alerts,
+          })),
+        };
+      }
+
+      const targetQuery = String(args.member_name || "").trim().toLowerCase();
+      const target = roster.find((m: any) => String(m.member_name || "").toLowerCase().includes(targetQuery));
+      if (!target) {
+        return { ok: false, error: `Anggota tim R&D "${args.member_name}" tidak ditemukan di direktori aktif.` };
+      }
+      if (!target.receive_alerts) {
+        return { ok: false, error: `${target.member_name} menonaktifkan notifikasi koordinasi.` };
+      }
+
+      const res = await sendResearchTeamWhatsApp(ctx.adminDb, {
+        waPhone: target.wa_phone,
+        teamMemberId: target.id,
+        memberName: target.member_name,
+        memberRole: target.role_title,
+        message: String(args.message),
+        relatedCodes: Array.isArray(args.related_codes) ? args.related_codes.map(String) : [],
+      });
+      return { ok: res.ok, sent_to: target.member_name, role: target.role_title, error: res.error || null };
     },
   },
 

@@ -412,7 +412,174 @@ Deno.serve(async (req: Request) => {
             continue;
           }
 
-          // --- PRIORITY 2: Regular Registered Employee Reimbursement WhatsApp Channel ---
+          // --- PRIORITY 2: Registered PILARK Engineers & Researchers (Simultaneous R&D Coordination with Kai) ---
+          // Rule:
+          //   • If they are ALSO in employee_whatsapp_directory AND send a real receipt / reimbursement chat -> Expense Center (Clara)
+          //   • All other texts, lab photos, test screenshots, CAD/drawings, PDFs, progress/schedule updates -> Kai (R&D AI) via research_team_wa!
+          const { data: rdMember } = await db
+            .from("research_team_whatsapp_directory")
+            .select("id, member_name, role_title, specialty, wa_phone, can_edit_schedule, receive_alerts, is_active")
+            .eq("wa_phone", normalizedSender)
+            .eq("is_active", true)
+            .maybeSingle();
+
+          if (rdMember?.id) {
+            const dispatchToKaiRd = async (mediaMeta?: {
+              mediaId?: string | null;
+              mimeType?: string | null;
+              filename?: string | null;
+              mediaSummary?: string | null;
+              mediaBase64?: string | null;
+            } | null) => {
+              const effectiveText =
+                (text && text.trim()) ||
+                (mediaMeta?.mediaSummary ? `[Lampiran: ${mediaMeta.mediaSummary}]` : mediaMeta?.mediaId ? "[Lampiran gambar/dokumen]" : "");
+              if (!effectiveText && !mediaMeta?.mediaId) return;
+
+              const { data: rdRow, error: rdErr } = await db
+                .from("research_wa_messages")
+                .upsert(
+                  {
+                    team_member_id: rdMember.id,
+                    member_name: rdMember.member_name,
+                    member_role: rdMember.role_title,
+                    wa_phone: normalizedSender,
+                    wa_message_id: message.id ?? null,
+                    direction: "inbound",
+                    message_type: msgType,
+                    message_text: effectiveText,
+                    media_summary: mediaMeta?.mediaSummary ?? null,
+                  },
+                  { onConflict: "wa_message_id", ignoreDuplicates: true },
+                )
+                .select("id")
+                .maybeSingle();
+              if (rdErr) throw rdErr;
+
+              if (rdRow?.id) {
+                const hookSecret = Deno.env.get("AI_OFFICE_WEBHOOK_SECRET") || "";
+                await fetch(`${supabaseUrl}/functions/v1/ai-office-webhook`, {
+                  method: "POST",
+                  headers: {
+                    "Content-Type": "application/json",
+                    ...(hookSecret ? { "x-ai-office-webhook-secret": hookSecret } : {}),
+                  },
+                  body: JSON.stringify({
+                    channel: "research_team_wa",
+                    record: {
+                      id: rdRow.id,
+                      team_member_id: rdMember.id,
+                      member_name: rdMember.member_name,
+                      member_role: rdMember.role_title,
+                      specialty: rdMember.specialty ?? null,
+                      can_edit_schedule: Boolean(rdMember.can_edit_schedule),
+                      wa_phone: normalizedSender,
+                      message_text: effectiveText,
+                      media_id: mediaMeta?.mediaId ?? null,
+                      mime_type: mediaMeta?.mimeType ?? null,
+                      filename: mediaMeta?.filename ?? null,
+                      media_summary: mediaMeta?.mediaSummary ?? null,
+                      media_base64: mediaMeta?.mediaBase64 ?? null,
+                    },
+                  }),
+                }).catch((e) => console.error("Kai R&D Team WhatsApp trigger error:", e));
+              }
+            };
+
+            const { data: dualRegEmp } = await db
+              .from("employee_whatsapp_directory")
+              .select("id, employee_name, role_type, odoo_employee_id, odoo_partner_id")
+              .eq("wa_phone", normalizedSender)
+              .eq("is_active", true)
+              .maybeSingle();
+
+            let isQuotedReimb = false;
+            if (dualRegEmp?.id && message.context?.id) {
+              const { data: qReimb } = await db
+                .from("employee_reimbursement_wa_logs")
+                .select("id")
+                .eq("wa_message_id", message.context.id)
+                .eq("wa_phone", normalizedSender)
+                .maybeSingle();
+              if (qReimb?.id) isQuotedReimb = true;
+            }
+
+            if (dualRegEmp?.id && (isQuotedReimb || isLikelyReimbursementMessage(text))) {
+              await dispatchToExpenseCenter({
+                id: dualRegEmp.id,
+                employee_name: dualRegEmp.employee_name,
+                role_type: dualRegEmp.role_type,
+                odoo_employee_id: dualRegEmp.odoo_employee_id,
+                odoo_partner_id: dualRegEmp.odoo_partner_id,
+              });
+              continue;
+            }
+
+            if (isReceiptAttachment && mediaObj?.id) {
+              const rdMediaTask = (async () => {
+                try {
+                  if (message.id) {
+                    const [{ data: seenRd }, { data: seenReimb }] = await Promise.all([
+                      db.from("research_wa_messages").select("id").eq("wa_message_id", message.id).maybeSingle(),
+                      db.from("employee_reimbursement_wa_logs").select("id").eq("wa_message_id", message.id).maybeSingle(),
+                    ]);
+                    if (seenRd?.id || seenReimb?.id) return;
+                  }
+
+                  const dl = await downloadMetaWhatsAppMedia(String(mediaObj.id));
+                  if (dualRegEmp?.id) {
+                    const cls = await classifyWhatsAppMediaForReimbursement({
+                      base64: dl.base64,
+                      mimeType: dl.mimeType,
+                      caption: text,
+                      activeAgentKey: "content_rd",
+                      filename: message.document?.filename ?? null,
+                    });
+                    if (cls.is_receipt) {
+                      await dispatchToExpenseCenter({
+                        id: dualRegEmp.id,
+                        employee_name: dualRegEmp.employee_name,
+                        role_type: dualRegEmp.role_type,
+                        odoo_employee_id: dualRegEmp.odoo_employee_id,
+                        odoo_partner_id: dualRegEmp.odoo_partner_id,
+                      });
+                      return;
+                    }
+                    await dispatchToKaiRd({
+                      mediaId: String(mediaObj.id),
+                      mimeType: dl.mimeType,
+                      filename: message.document?.filename ?? null,
+                      mediaSummary: cls.summary,
+                      mediaBase64: dl.base64.length <= 5_000_000 ? dl.base64 : null,
+                    });
+                    return;
+                  }
+
+                  await dispatchToKaiRd({
+                    mediaId: String(mediaObj.id),
+                    mimeType: dl.mimeType,
+                    filename: message.document?.filename ?? null,
+                    mediaBase64: dl.base64.length <= 5_000_000 ? dl.base64 : null,
+                  });
+                } catch (err) {
+                  console.error("R&D team media dispatch error:", err);
+                  await dispatchToKaiRd({
+                    mediaId: String(mediaObj.id),
+                    mimeType: mediaObj?.mime_type ?? null,
+                    filename: message.document?.filename ?? null,
+                  });
+                }
+              })();
+              (globalThis as any).EdgeRuntime?.waitUntil?.(rdMediaTask);
+              continue;
+            }
+
+            const rdTextTask = dispatchToKaiRd(null).catch((e) => console.error("R&D team text dispatch error:", e));
+            (globalThis as any).EdgeRuntime?.waitUntil?.(rdTextTask);
+            continue;
+          }
+
+          // --- PRIORITY 3: Regular Registered Employee Reimbursement WhatsApp Channel ---
           // Routed exclusively into Finance -> Expense Center (WA Reimburse History), NOT customer WhatsApp Center!
           const { data: regEmployee } = await db
             .from("employee_whatsapp_directory")

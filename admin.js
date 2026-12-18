@@ -542,89 +542,66 @@ function openSidebarForView(view){
 }
 
 
-const RESEARCH_MONTH_LABELS=['Agt 2026','Sept 2026','Okt 2026','Nov 2026','Des 2026','Jan 2027','Feb 2027','Mar 2027','Apr 2027','Mei 2027','Jun 2027','Jul 2027','Agt 2027','Sept 2027','Nov 2027','Des 2027','Jan 2028','Feb 2028','Mar 2028'];
+const RESEARCH_MONTH_LABELS=[
+  'Agt 2026','Sept 2026','Okt 2026','Nov 2026','Des 2026',
+  'Jan 2027','Feb 2027','Mar 2027','Apr 2027','Mei 2027','Jun 2027',
+  'Jul 2027','Agt 2027','Sept 2027','Okt 2027','Nov 2027','Des 2027',
+  'Jan 2028','Feb 2028'
+];
 const RESEARCH_MONTHS=RESEARCH_MONTH_LABELS.map((label,i)=>({label,start:i*4+1,end:i*4+4}));
-let researchScheduleState={items:[],filtered:[],loaded:false};
+const RESEARCH_SELECT_COLS='id,code,name,item_type,level,start_week,end_week,duration_weeks,baseline_start_week,baseline_end_week,actual_start_date,actual_end_date,is_milestone,status,progress,assignee,notes,priority,deliverable,dependency,document_url,budget,result_summary,risk,last_updated_by_name,last_update_source,updated_at';
+let researchScheduleState={
+  items:[],
+  filtered:[],
+  loaded:false,
+  activeTab:'gantt',
+  quickFilter:'all',
+  collapsedGroups:new Set(),
+  noteCountByItem:new Map(),
+  teamMembers:[],
+  waLogs:[],
+  globalNotes:[],
+  globalHistory:[]
+};
 let researchScheduleInteraction={moveId:null};
 
 function researchStatusLabel(status){
-  return ({planned:'Planned',in_progress:'In progress',completed:'Completed',on_hold:'On hold'})[status]||status||'Planned';
+  return ({planned:'Planned',in_progress:'In progress',completed:'Completed',delayed:'Delayed',on_hold:'On hold'})[status]||status||'Planned';
+}
+function researchNoteTypeLabel(t){
+  return ({update:'Update Progres',finding:'Temuan Lab',blocker:'Hambatan / Blocker',schedule_change:'Perubahan Jadwal',milestone:'Milestone'})[t]||t||'Update';
 }
 function researchEscape(v){return escapeHtml(v==null?'':v)}
-function researchRenderHeader(){
-  const head=document.getElementById('researchGanttHead'); if(!head)return;
-  head.innerHTML='<tr><th class="research-fixed-code">Code</th><th class="research-fixed-name">Activity / Work Breakdown</th><th class="research-fixed-meta">Status</th><th class="research-fixed-meta">Progress</th><th class="research-fixed-meta">PIC</th>'+RESEARCH_MONTHS.map(m=>'<th class="research-month" colspan="4">'+researchEscape(m.label)+'</th>').join('')+'</tr><tr><th></th><th></th><th></th><th></th><th></th>'+Array.from({length:76},(_,i)=>'<th class="research-week">'+(i+1)+'</th>').join('')+'</tr>';
+function researchCurrentActorName(){
+  const u=window.PILARK_CMS?.user;
+  return (u?.user_metadata?.full_name||u?.user_metadata?.name||u?.email||'Admin CMS').trim();
 }
-function researchApplyFilters(){
-  const q=(document.getElementById('researchSearch')?.value||'').trim().toLowerCase();
-  const status=document.getElementById('researchStatusFilter')?.value||'';
-  const level=document.getElementById('researchLevelFilter')?.value||'';
-  researchScheduleState.filtered=researchScheduleState.items.filter(x=>{
-    const hay=(x.code+' '+x.name+' '+(x.assignee||'')).toLowerCase();
-    return (!q||hay.includes(q))&&(!status||(x.calculated_status||researchStatusFromSchedule(x))===status)&&(!level||x.item_type===level);
-  }).sort((a,b)=>{
-    // Render the WBS in true hierarchy order: 1 → 1.1 → 1.1.1 → 1.1.2 → 1.2 …
-    // rather than relying on database insertion/sort_order, which can put a
-    // newly inserted work package after its child tasks.
-    const parseCode=value=>String(value||'').split('.').map(part=>{
-      const n=Number(part);
-      return Number.isFinite(n)?n:part.toLowerCase();
-    });
-    const aa=parseCode(a.code),bb=parseCode(b.code);
-    const length=Math.max(aa.length,bb.length);
-    for(let i=0;i<length;i++){
-      if(i>=aa.length)return -1;
-      if(i>=bb.length)return 1;
-      if(aa[i]===bb[i])continue;
-      if(typeof aa[i]==='number'&&typeof bb[i]==='number')return aa[i]-bb[i];
-      return String(aa[i]).localeCompare(String(bb[i]));
-    }
-    return 0;
+function researchWbsCompare(aCode,bCode){
+  const parseCode=value=>String(value||'').split('.').map(part=>{
+    const n=Number(part);
+    return Number.isFinite(n)?n:part.toLowerCase();
   });
-  researchRenderRows();
+  const aa=parseCode(aCode),bb=parseCode(bCode);
+  const length=Math.max(aa.length,bb.length);
+  for(let i=0;i<length;i++){
+    if(i>=aa.length)return -1;
+    if(i>=bb.length)return 1;
+    if(aa[i]===bb[i])continue;
+    if(typeof aa[i]==='number'&&typeof bb[i]==='number')return aa[i]-bb[i];
+    return String(aa[i]).localeCompare(String(bb[i]));
+  }
+  return 0;
 }
-function researchRenderRows(){
-  const body=document.getElementById('researchGanttBody'); if(!body)return;
-  const items=researchScheduleState.filtered;
-  body.innerHTML=items.map(x=>{
-    const isGroup=Number(x.level||3)===1||x.item_type==='group';
-    const bar=isGroup
-      ? Array.from({length:76},(_,i)=>{
-          const selected=researchScheduleInteraction.moveId===x.id;
-          return '<td class="research-week-cell research-parent-fill'+(selected?' move-selected':'')+'" data-research-week="'+(i+1)+'" data-research-id="'+x.id+'" title="Parent task — schedule is represented by child tasks."></td>';
-        }).join('')
-      : (x.start_week&&x.end_week)?Array.from({length:76},(_,i)=>{
-          const w=i+1, active=w>=x.start_week&&w<=x.end_week;
-          const selected=researchScheduleInteraction.moveId===x.id;
-          return '<td class="research-week-cell '+(active?'active '+(x.item_type==='work_package'?'package-bar':'task-bar'):'')+(selected?' move-selected':'')+'" data-research-week="'+w+'" data-research-id="'+x.id+'" title="'+(active?'Click to select this activity for moving.':'Click to move selected activity here.')+'"></td>';
-        }).join('')
-      : Array.from({length:76},(_,i)=>'<td class="research-week-cell" data-research-week="'+(i+1)+'" data-research-id="'+x.id+'" title="Click to place this activity here."></td>').join('');
-    const indent=Math.max(0,(Number(x.level||3)-1)*16);
-    return '<tr class="research-row research-'+researchEscape(x.item_type)+'" data-research-id="'+x.id+'">'+
-      '<td class="research-code">'+researchEscape(x.code)+'</td>'+
-      '<td class="research-name"><button type="button" class="research-edit-link" data-research-edit="'+x.id+'"><span style="padding-left:'+indent+'px">'+researchEscape(x.name)+'</span></button></td>'+
-      '<td class="research-status"><span class="research-status-pill '+researchEscape(x.calculated_status||researchStatusFromSchedule(x))+'">'+researchStatusLabel(x.calculated_status||researchStatusFromSchedule(x))+'</span></td>'+
-      '<td class="research-progress"><div class="research-progress-editor '+(Number(x.level||3)<3?'auto-progress':'')+'"><span class="research-progress-value">'+Number(x.calculated_progress??researchDateProgress(x)).toFixed(0)+'%</span></div></td>'+
-      '<td class="research-pic"><input class="research-pic-input" data-research-pic="'+x.id+'" value="'+researchEscape(x.assignee||'')+'" placeholder="PIC" aria-label="PIC for '+researchEscape(x.code)+'"></td>'+bar+'</tr>';
-  }).join('')||'<tr><td colspan="81" class="research-empty">No research activities match the current filters.</td></tr>';
-  document.querySelectorAll('[data-research-edit]').forEach(b=>b.onclick=()=>researchOpenModal(b.dataset.researchEdit));
-  const scheduled=researchScheduleState.items.filter(x=>x.start_week&&x.end_week).length;
-  const completed=researchScheduleState.items.length?Math.round(researchScheduleState.items.reduce((a,x)=>a+Number(x.calculated_progress??researchDateProgress(x)),0)/researchScheduleState.items.length):0;
-  document.getElementById('researchMetricTotal').textContent=researchScheduleState.items.length;
-  document.getElementById('researchMetricScheduled').textContent=scheduled;
-  document.getElementById('researchMetricCompleted').textContent=completed+'%';
+function researchFormatDateTime(iso){
+  if(!iso)return '-';
+  try{return new Date(iso).toLocaleString('id-ID',{day:'2-digit',month:'short',year:'numeric',hour:'2-digit',minute:'2-digit'});}
+  catch(_){return String(iso);}
 }
-async function researchPersistRow(id,payload){
-  const result=await window.PILARK_CMS.client.from('research_schedule_items')
-    .update({...payload,updated_at:new Date().toISOString()})
-    .eq('id',id)
-    .select('id,code,name,item_type,level,start_week,end_week,duration_weeks,status,progress,assignee,notes,priority,deliverable,dependency,document_url,budget,result_summary,risk')
-    .single();
-  if(result.error)throw result.error;
-  const idx=researchScheduleState.items.findIndex(x=>x.id===id);
-  if(idx>=0)researchScheduleState.items[idx]=result.data;
-  researchScheduleState.filtered=researchScheduleState.filtered.map(x=>x.id===id?result.data:x);
-  return result.data;
+function researchWeekToMonthLabel(week){
+  const w=Number(week);
+  if(!w||w<1)return '-';
+  const idx=Math.min(RESEARCH_MONTH_LABELS.length-1,Math.floor((w-1)/4));
+  return 'W'+w+' ('+RESEARCH_MONTH_LABELS[idx]+')';
 }
 const RESEARCH_PLAN_START_YEAR=2026;
 const RESEARCH_PLAN_START_MONTH=7; // August, zero-based
@@ -632,135 +609,375 @@ function researchCurrentPlanWeek(date=new Date()){
   const y=date.getFullYear(),m=date.getMonth(),d=date.getDate();
   const monthOffset=(y-RESEARCH_PLAN_START_YEAR)*12+(m-RESEARCH_PLAN_START_MONTH);
   if(monthOffset<0)return 0;
-  return Math.max(1,monthOffset*4+Math.min(4,Math.ceil(d/7)));
+  return Math.max(1,Math.min(76,monthOffset*4+Math.min(4,Math.ceil(d/7))));
 }
-function researchDateProgress(item,date=new Date()){
-  const start=Number(item.start_week),end=Number(item.end_week);
-  if(!start||!end||end<start)return 0;
-  const currentWeek=researchCurrentPlanWeek(date);
-  if(currentWeek<start)return 0;
-  if(currentWeek>=end)return 100;
-  const duration=end-start+1;
-  const elapsed=currentWeek-start+1;
-  return Math.round(Math.max(0,Math.min(100,(elapsed/duration)*100)));
+function researchStatusFromProgress(progress,prevStatus='planned'){
+  const p=Math.max(0,Math.min(100,Number(progress)||0));
+  if(p>=100)return 'completed';
+  if(p>0)return prevStatus==='delayed'?'delayed':prevStatus==='on_hold'?'on_hold':'in_progress';
+  return prevStatus==='on_hold'?'on_hold':prevStatus==='delayed'?'delayed':'planned';
 }
-function researchStatusFromSchedule(item,date=new Date()){
-  const progress=researchDateProgress(item,date);
-  const start=Number(item.start_week);
-  const currentWeek=researchCurrentPlanWeek(date);
-  if(progress>=100)return 'completed';
-  if(start&&currentWeek>=start)return 'in_progress';
-  return 'planned';
+function researchItemVariance(item){
+  const baseEnd=item.baseline_end_week??item.end_week;
+  if(baseEnd==null||item.end_week==null)return 0;
+  return Number(item.end_week)-Number(baseEnd);
 }
+function researchItemIsOverdue(item,curWeek=researchCurrentPlanWeek()){
+  if(!item||!item.end_week)return false;
+  const effStatus=item.calculated_status||item.status||'planned';
+  const effProg=Number(item.calculated_progress??item.progress??0);
+  return Number(item.end_week)<curWeek && effProg<100 && effStatus!=='completed';
+}
+function researchHasChildren(item){
+  const prefix=String(item.code||'')+'.';
+  const lvl=Number(item.level||3);
+  return researchScheduleState.items.some(x=>Number(x.level||3)===lvl+1 && String(x.code||'').startsWith(prefix));
+}
+
+function researchRenderHeader(){
+  const head=document.getElementById('researchGanttHead'); if(!head)return;
+  const curW=researchCurrentPlanWeek();
+  head.innerHTML=
+    '<tr><th class="research-fixed-code">Code</th><th class="research-fixed-name">Activity / Work Breakdown</th><th class="research-fixed-meta">Status</th><th class="research-fixed-meta">Progress</th><th class="research-fixed-meta">PIC</th>'+
+    RESEARCH_MONTHS.map(m=>'<th class="research-month" colspan="4">'+researchEscape(m.label)+'</th>').join('')+
+    '</tr><tr><th></th><th></th><th></th><th></th><th></th>'+
+    Array.from({length:76},(_,i)=>{
+      const w=i+1;
+      const isToday=w===curW;
+      return '<th class="research-week'+(isToday?' is-today-week':'')+'" data-header-week="'+w+'" title="'+(isToday?'Minggu berjalan saat ini (W'+w+')':'Minggu '+w)+'">'+w+'</th>';
+    }).join('')+'</tr>';
+}
+
 function researchApplyCalculatedProgress(){
-  const now=new Date();
   researchScheduleState.items.forEach(item=>{
-    item.calculated_progress=researchDateProgress(item,now);
-    item.calculated_status=researchStatusFromSchedule(item,now);
+    const p=Math.max(0,Math.min(100,Number(item.progress||0)));
+    item.calculated_progress=Math.round(p);
+    item.calculated_status=item.status||researchStatusFromProgress(p);
   });
 }
 function researchRecalculateParents(){
   const items=researchScheduleState.items;
-  const byCode=new Map(items.map(x=>[String(x.code||''),x]));
-  // Three-level hierarchy:
-  // Level 3 task -> calculated directly from its schedule.
-  // Level 2 sub-child -> average of its level 3 child tasks.
-  // Level 1 parent -> average of its level 2 sub-child tasks.
-  const updateLevel=(level)=>{
+  const updateLevel=level=>{
     items.filter(x=>Number(x.level||3)===level).forEach(parent=>{
       const prefix=String(parent.code||'')+'.';
-      const children=items.filter(x=>{
-        const childCode=String(x.code||'');
-        return Number(x.level||3)===level+1 && childCode.startsWith(prefix);
-      });
+      const children=items.filter(x=>Number(x.level||3)===level+1 && String(x.code||'').startsWith(prefix));
       if(children.length){
-        const total=children.reduce((sum,x)=>sum+Number(x.calculated_progress??researchDateProgress(x)),0);
-        parent.calculated_progress=Math.round(total/children.length);
-        parent.calculated_status=parent.calculated_progress>=100?'completed':parent.calculated_progress>0?'in_progress':'planned';
+        const total=children.reduce((sum,x)=>sum+Number(x.calculated_progress??x.progress??0),0);
+        const avg=Math.round(total/children.length);
+        parent.calculated_progress=avg;
+        if(avg>=100)parent.calculated_status='completed';
+        else if(children.some(c=>(c.calculated_status||c.status)==='delayed'))parent.calculated_status='delayed';
+        else if(avg>0||children.some(c=>(c.calculated_status||c.status)==='in_progress'))parent.calculated_status='in_progress';
+        else if(children.every(c=>(c.calculated_status||c.status)==='on_hold'))parent.calculated_status='on_hold';
+        else parent.calculated_status='planned';
       }else{
-        // A work package can legitimately have no level-3 children.
-        // In that case its own planned schedule remains the source of truth
-        // instead of being reset to 0%.
-        parent.calculated_progress=researchDateProgress(parent);
-        parent.calculated_status=researchStatusFromSchedule(parent);
+        parent.calculated_progress=Math.round(Number(parent.progress||0));
+        parent.calculated_status=parent.status||researchStatusFromProgress(parent.progress||0);
       }
     });
   };
   updateLevel(2);
   updateLevel(1);
 }
-async function researchSyncScheduleBounds(){
+
+async function researchSyncScheduleBounds(persistProgress=false){
   const items=researchScheduleState.items;
   const syncLevel=level=>{
     const parents=items.filter(x=>Number(x.level||3)===level);
     return parents.reduce((changed,parent)=>{
       const prefix=String(parent.code||'')+'.';
-      const children=items.filter(x=>{
-        const childCode=String(x.code||'');
-        return Number(x.level||3)===level+1 &&
-          childCode.startsWith(prefix) &&
-          Number(x.start_week)>0 &&
-          Number(x.end_week)>=Number(x.start_week);
-      });
+      const children=items.filter(x=>Number(x.level||3)===level+1 && String(x.code||'').startsWith(prefix));
       if(!children.length)return changed;
-      const start=Math.min(...children.map(x=>Number(x.start_week)));
-      const end=Math.max(...children.map(x=>Number(x.end_week)));
-      const duration=end-start+1;
-      if(Number(parent.start_week)===start && Number(parent.end_week)===end && Number(parent.duration_weeks)===duration)return changed;
-      parent.start_week=start;
-      parent.end_week=end;
-      parent.duration_weeks=duration;
-      changed.push(parent);
+      const validKids=children.filter(x=>Number(x.start_week)>0 && Number(x.end_week)>=Number(x.start_week));
+      const nextPatch={};
+      if(validKids.length){
+        const start=Math.min(...validKids.map(x=>Number(x.start_week)));
+        const end=Math.max(...validKids.map(x=>Number(x.end_week)));
+        const duration=end-start+1;
+        if(Number(parent.start_week)!==start||Number(parent.end_week)!==end||Number(parent.duration_weeks)!==duration){
+          parent.start_week=start;parent.end_week=end;parent.duration_weeks=duration;
+          nextPatch.start_week=start;nextPatch.end_week=end;nextPatch.duration_weeks=duration;
+        }
+      }
+      if(persistProgress){
+        const avg=Math.round(children.reduce((s,c)=>s+Number(c.calculated_progress??c.progress??0),0)/children.length);
+        const st=avg>=100?'completed':children.some(c=>(c.calculated_status||c.status)==='delayed')?'delayed':(avg>0||children.some(c=>(c.calculated_status||c.status)==='in_progress'))?'in_progress':'planned';
+        if(Number(parent.progress||0)!==avg||parent.status!==st){
+          parent.progress=avg;parent.status=st;
+          nextPatch.progress=avg;nextPatch.status=st;
+        }
+      }
+      if(Object.keys(nextPatch).length)changed.push({parent,patch:nextPatch});
       return changed;
     },[]);
   };
 
   const changedParents=[...syncLevel(2),...syncLevel(1)];
-  for(const parent of changedParents){
+  for(const entry of changedParents){
     const result=await window.PILARK_CMS.client
       .from('research_schedule_items')
-      .update({
-        start_week:parent.start_week,
-        end_week:parent.end_week,
-        duration_weeks:parent.duration_weeks,
-        updated_at:new Date().toISOString()
-      })
-      .eq('id',parent.id)
-      .select('id,code,name,item_type,level,start_week,end_week,duration_weeks,status,progress,assignee,notes,priority,deliverable,dependency,document_url,budget,result_summary,risk')
+      .update({...entry.patch,updated_at:new Date().toISOString()})
+      .eq('id',entry.parent.id)
+      .select(RESEARCH_SELECT_COLS)
       .single();
     if(result.error)throw result.error;
-    const idx=items.findIndex(x=>x.id===parent.id);
+    const idx=items.findIndex(x=>x.id===entry.parent.id);
     if(idx>=0)items[idx]=result.data;
   }
   return changedParents.length;
 }
-async function researchQuickUpdate(id,payload){
+
+function researchPopulateGroupDropdown(){
+  const sel=document.getElementById('researchGroupFilter');
+  const bulkSel=document.getElementById('researchBulkCodeSelect');
+  const groups=researchScheduleState.items.filter(x=>Number(x.level||3)===1).sort((a,b)=>researchWbsCompare(a.code,b.code));
+  const wps=researchScheduleState.items.filter(x=>Number(x.level||3)<=2).sort((a,b)=>researchWbsCompare(a.code,b.code));
+  if(sel){
+    const prev=sel.value;
+    sel.innerHTML='<option value="">Semua Group ('+groups.length+')</option>'+groups.map(g=>'<option value="'+researchEscape(g.code)+'">'+researchEscape(g.code)+' — '+researchEscape(g.name)+'</option>').join('');
+    if(prev)sel.value=prev;
+  }
+  if(bulkSel){
+    const prevB=bulkSel.value;
+    bulkSel.innerHTML=wps.map(w=>'<option value="'+researchEscape(w.code)+'">'+(Number(w.level)===2?'↳ ':'')+researchEscape(w.code)+' — '+researchEscape(w.name)+' (W'+(w.start_week||'?')+'–W'+(w.end_week||'?')+')</option>').join('');
+    if(prevB)bulkSel.value=prevB;
+  }
+}
+
+function researchApplyFilters(){
+  const q=(document.getElementById('researchSearch')?.value||'').trim().toLowerCase();
+  const groupCode=document.getElementById('researchGroupFilter')?.value||'';
+  const status=document.getElementById('researchStatusFilter')?.value||'';
+  const level=document.getElementById('researchLevelFilter')?.value||'';
+  const qf=researchScheduleState.quickFilter||'all';
+  const curW=researchCurrentPlanWeek();
+  const isFiltering=Boolean(q||groupCode||status||level||qf!=='all');
+
+  researchScheduleState.filtered=researchScheduleState.items.filter(x=>{
+    const topGroup=String(x.code||'').split('.')[0];
+    if(!isFiltering && Number(x.level||3)>1 && researchScheduleState.collapsedGroups.has(topGroup))return false;
+    const hay=(x.code+' '+x.name+' '+(x.assignee||'')+' '+(x.notes||'')+' '+(x.result_summary||'')+' '+(x.deliverable||'')).toLowerCase();
+    const effStatus=x.calculated_status||x.status||'planned';
+    if(q && !hay.includes(q))return false;
+    if(groupCode && String(x.code)!==groupCode && !String(x.code).startsWith(groupCode+'.'))return false;
+    if(status && effStatus!==status)return false;
+    if(level && x.item_type!==level)return false;
+    if(qf==='this_week' && !(Number(x.start_week||0)<=curW && Number(x.end_week||0)>=curW))return false;
+    if(qf==='overdue' && !(effStatus==='delayed' || researchItemIsOverdue(x,curW)))return false;
+    if(qf==='in_progress' && effStatus!=='in_progress')return false;
+    if(qf==='completed' && effStatus!=='completed')return false;
+    if(qf==='shifted' && researchItemVariance(x)===0)return false;
+    if(qf==='notes' && !((researchScheduleState.noteCountByItem.get(x.id)||0)>0 || (x.notes&&x.notes.trim()) || (x.result_summary&&x.result_summary.trim())))return false;
+    return true;
+  }).sort((a,b)=>researchWbsCompare(a.code,b.code));
+  researchRenderRows();
+}
+
+function researchUpdateMetrics(){
+  const items=researchScheduleState.items;
+  const curW=researchCurrentPlanWeek();
+  const leaves=items.filter(x=>!researchHasChildren(x));
+  const doneCount=leaves.filter(x=>(x.calculated_status||x.status)==='completed'||Number(x.calculated_progress??x.progress??0)>=100).length;
+  const avgProg=leaves.length?Math.round(leaves.reduce((s,x)=>s+Number(x.calculated_progress??x.progress??0),0)/leaves.length):0;
+  const activeThisWeek=leaves.filter(x=>Number(x.start_week||0)<=curW && Number(x.end_week||0)>=curW).length;
+  const delayedCount=leaves.filter(x=>(x.calculated_status||x.status)==='delayed'||researchItemIsOverdue(x,curW)).length;
+  const shiftedCount=items.filter(x=>researchItemVariance(x)!==0).length;
+  const riskCount=items.filter(x=>(x.calculated_status||x.status)==='on_hold'||x.priority==='critical'||(x.risk&&x.risk.trim())).length;
+  const scheduled=items.filter(x=>x.start_week&&x.end_week).length;
+
+  const set=(id,val)=>{const el=document.getElementById(id);if(el)el.textContent=val;};
+  set('researchMetricCompleted',avgProg+'%');
+  set('researchMetricDoneSub',doneCount+' / '+leaves.length+' tasks selesai');
+  set('researchMetricThisWeek',String(activeThisWeek));
+  set('researchMetricWeekLabel',researchWeekToMonthLabel(curW));
+  set('researchMetricDelayed',String(delayedCount));
+  const delEl=document.getElementById('researchMetricDelayed');
+  if(delEl)delEl.classList.toggle('has-delay',delayedCount>0);
+  set('researchMetricShifted',String(shiftedCount));
+  set('researchMetricScheduledSub',scheduled+' scheduled');
+  set('researchMetricRisk',String(riskCount));
+  set('researchMetricTotalSub',items.length+' total WBS');
+}
+
+function researchRenderRows(){
+  const body=document.getElementById('researchGanttBody'); if(!body)return;
+  const items=researchScheduleState.filtered;
+  const curW=researchCurrentPlanWeek();
+
+  body.innerHTML=items.map(x=>{
+    const lvl=Number(x.level||3);
+    const isGroup=lvl===1||x.item_type==='group';
+    const hasKids=researchHasChildren(x);
+    const effProg=Number(x.calculated_progress??x.progress??0);
+    const effStatus=x.calculated_status||x.status||'planned';
+    const isOverdue=researchItemIsOverdue(x,curW);
+    const barStatus=(effStatus==='delayed'||(isOverdue&&effStatus!=='completed'&&effStatus!=='on_hold'))?'delayed':effStatus;
+    const variance=researchItemVariance(x);
+    const noteCount=researchScheduleState.noteCountByItem.get(x.id)||0;
+    const isCollapsed=isGroup && researchScheduleState.collapsedGroups.has(String(x.code));
+    const baseS=Number(x.baseline_start_week||0),baseE=Number(x.baseline_end_week||0);
+    const selected=researchScheduleInteraction.moveId===x.id;
+
+    const bar=Array.from({length:76},(_,i)=>{
+      const w=i+1;
+      const active=Boolean(x.start_week&&x.end_week&&w>=Number(x.start_week)&&w<=Number(x.end_week));
+      const inBase=Boolean(baseS&&baseE&&w>=baseS&&w<=baseE);
+      const baseOnly=!active && inBase && variance!==0;
+      const isToday=w===curW;
+      let cls='research-week-cell';
+      if(isGroup)cls+=' research-parent-fill';
+      if(active)cls+=' active status-'+barStatus+(isGroup?' group-bar':x.item_type==='work_package'?' package-bar':' task-bar');
+      if(baseOnly)cls+=' baseline-only';
+      if(isToday)cls+=' is-today-week';
+      if(selected)cls+=' move-selected';
+      const title=isGroup
+        ? 'Group '+x.code+' (W'+(x.start_week||'?')+'–W'+(x.end_week||'?')+') · '+effProg+'%'
+        : active
+          ? x.code+' · W'+w+' ('+effProg+'% · '+researchStatusLabel(effStatus)+') — Klik untuk pilih & geser jadwal'
+          : baseOnly
+            ? 'Baseline awal: W'+baseS+'–W'+baseE
+            : 'Klik untuk memindahkan jadwal terpilih ke W'+w;
+      return '<td class="'+cls+'" data-research-week="'+w+'" data-research-id="'+x.id+'" title="'+researchEscape(title)+'"></td>';
+    }).join('');
+
+    const indent=Math.max(0,(lvl-1)*14);
+    const varBadge=variance!==0
+      ? '<span class="research-var-tag '+(variance>0?'late':'early')+'" title="Varians vs Baseline Awal (W'+baseS+'–W'+baseE+')">'+(variance>0?'+'+variance+'w':variance+'w')+'</span>'
+      : '';
+    const noteBadge=noteCount>0
+      ? '<button type="button" class="research-note-badge" data-research-edit="'+x.id+'" title="'+noteCount+' catatan lab/aktivitas">💬 '+noteCount+'</button>'
+      : '';
+    const quickShiftBtns=!isGroup && x.start_week && x.end_week
+      ? '<span class="research-inline-shift"><button type="button" class="research-shift-arrow" data-quick-shift="'+x.id+'" data-delta="-1" title="Majukan 1 minggu">←</button><button type="button" class="research-shift-arrow" data-quick-shift="'+x.id+'" data-delta="1" title="Mundurkan 1 minggu">→</button></span>'
+      : '';
+    const codeHtml=isGroup
+      ? '<div class="research-code-wrap"><button type="button" class="research-collapse-btn" data-toggle-group="'+researchEscape(x.code)+'" title="'+(isCollapsed?'Buka':'Ringkas')+' group">'+(isCollapsed?'▸':'▾')+'</button><span>'+researchEscape(x.code)+'</span></div>'
+      : researchEscape(x.code);
+    const doneChk=!hasKids
+      ? '<input type="checkbox" class="research-done-chk" data-quick-done="'+x.id+'" '+(effStatus==='completed'||effProg>=100?'checked':'')+' title="Tandai selesai (100%) / belum selesai">'
+      : '';
+
+    const statusHtml=hasKids
+      ? '<span class="research-status-pill '+researchEscape(barStatus)+'">'+researchStatusLabel(effStatus)+'</span>'
+      : '<select class="research-status-select '+researchEscape(effStatus)+'" data-quick-status="'+x.id+'" aria-label="Status '+researchEscape(x.code)+'">'+
+          ['planned','in_progress','completed','delayed','on_hold'].map(st=>'<option value="'+st+'"'+(effStatus===st?' selected':'')+'>'+researchStatusLabel(st)+'</option>').join('')+
+        '</select>';
+
+    const progHtml=hasKids
+      ? '<div class="research-progress-editor auto-progress" title="Rata-rata progres aktual dari sub-aktivitas"><span class="research-progress-value">'+effProg+'%</span></div>'
+      : '<div class="research-progress-editor"><input type="range" min="0" max="100" step="5" value="'+effProg+'" data-quick-prog="'+x.id+'" aria-label="Progress '+researchEscape(x.code)+'"><span class="research-progress-value">'+effProg+'%</span></div>';
+
+    return '<tr class="research-row research-'+researchEscape(x.item_type)+(effStatus==='completed'?' is-completed-row':'')+'" data-research-id="'+x.id+'">'+
+      '<td class="research-code">'+codeHtml+'</td>'+
+      '<td class="research-name"><div class="research-name-cell-inner" style="padding-left:'+indent+'px">'+doneChk+
+        '<button type="button" class="research-edit-link" data-research-edit="'+x.id+'" title="'+researchEscape(x.code+' — '+x.name)+'">'+researchEscape(x.name)+'</button>'+
+        '<span class="research-row-badges">'+varBadge+noteBadge+'</span>'+quickShiftBtns+
+      '</div></td>'+
+      '<td class="research-status">'+statusHtml+'</td>'+
+      '<td class="research-progress">'+progHtml+'</td>'+
+      '<td class="research-pic"><input class="research-pic-input" data-research-pic="'+x.id+'" value="'+researchEscape(x.assignee||'')+'" placeholder="PIC" aria-label="PIC for '+researchEscape(x.code)+'"></td>'+
+      bar+'</tr>';
+  }).join('')||'<tr><td colspan="81" class="research-empty">Tidak ada aktivitas riset yang cocok dengan filter saat ini.</td></tr>';
+
+  researchUpdateMetrics();
+}
+
+async function researchLogHistoryRow(item,nextVals,changeType,noteText){
+  try{
+    await window.PILARK_CMS.client.from('research_progress_history').insert({
+      research_item_id:item.id,
+      old_progress:Number(item.progress||0),
+      new_progress:nextVals.progress!==undefined?Number(nextVals.progress):Number(item.progress||0),
+      old_status:item.status||'planned',
+      new_status:nextVals.status!==undefined?nextVals.status:(item.status||'planned'),
+      old_start_week:item.start_week??null,
+      new_start_week:nextVals.start_week!==undefined?nextVals.start_week:(item.start_week??null),
+      old_end_week:item.end_week??null,
+      new_end_week:nextVals.end_week!==undefined?nextVals.end_week:(item.end_week??null),
+      change_type:changeType||'progress',
+      note:noteText||null,
+      changed_by_name:researchCurrentActorName(),
+      changed_by:window.PILARK_CMS?.user?.id||null,
+      source:'cms'
+    });
+  }catch(e){console.warn('Research history log skipped:',e);}
+}
+
+async function researchPersistRow(id,payload){
+  const actor=researchCurrentActorName();
+  const result=await window.PILARK_CMS.client.from('research_schedule_items')
+    .update({...payload,last_updated_by_name:actor,last_update_source:'cms',updated_at:new Date().toISOString()})
+    .eq('id',id)
+    .select(RESEARCH_SELECT_COLS)
+    .single();
+  if(result.error)throw result.error;
+  const idx=researchScheduleState.items.findIndex(x=>x.id===id);
+  if(idx>=0)researchScheduleState.items[idx]=result.data;
+  researchScheduleState.filtered=researchScheduleState.filtered.map(x=>x.id===id?result.data:x);
+  return result.data;
+}
+
+async function researchQuickUpdate(id,payload,historyMeta=null){
   const item=researchScheduleState.items.find(x=>x.id===id);
   if(!item)return false;
   const statusEl=document.getElementById('researchScheduleStatus');
-  if(statusEl)statusEl.textContent='Saving…';
+  if(statusEl)statusEl.textContent='Menyimpan perubahan…';
   try{
+    const prevCopy={...item};
     const next={...payload};
-    if(Object.prototype.hasOwnProperty.call(next,'progress') && Number(item.level||3)>=3){
-      next.progress=Math.max(0,Math.min(100,Number(next.progress)||0));
-      next.status=researchStatusFromProgress(next.progress);
+    const todayIso=new Date().toISOString().slice(0,10);
+    if(Object.prototype.hasOwnProperty.call(next,'progress')){
+      next.progress=Math.max(0,Math.min(100,Math.round(Number(next.progress)||0)));
+      if(!Object.prototype.hasOwnProperty.call(next,'status')){
+        next.status=researchStatusFromProgress(next.progress,item.status||'planned');
+      }
+    }
+    if(next.status==='completed' && !Object.prototype.hasOwnProperty.call(next,'progress')){
+      next.progress=100;
+    }
+    if(next.status==='in_progress' && !item.actual_start_date)next.actual_start_date=todayIso;
+    if(next.status==='completed'){
+      if(!item.actual_start_date)next.actual_start_date=todayIso;
+      next.actual_end_date=todayIso;
+    }
+    if((Object.prototype.hasOwnProperty.call(next,'start_week')||Object.prototype.hasOwnProperty.call(next,'end_week'))&&item.baseline_start_week==null){
+      next.baseline_start_week=item.start_week;
+      next.baseline_end_week=item.end_week;
     }
     await researchPersistRow(id,next);
-    if(Object.prototype.hasOwnProperty.call(next,'start_week') ||
-       Object.prototype.hasOwnProperty.call(next,'end_week') ||
-       Object.prototype.hasOwnProperty.call(next,'duration_weeks')){
-      await researchSyncScheduleBounds();
+    const scheduleChanged=Object.prototype.hasOwnProperty.call(next,'start_week')||Object.prototype.hasOwnProperty.call(next,'end_week');
+    const progOrStatusChanged=Object.prototype.hasOwnProperty.call(next,'progress')||Object.prototype.hasOwnProperty.call(next,'status');
+    if(scheduleChanged||progOrStatusChanged){
+      await researchLogHistoryRow(prevCopy,next,historyMeta?.type||(scheduleChanged?'schedule_shift':'progress'),historyMeta?.note||null);
     }
     researchApplyCalculatedProgress();
     researchRecalculateParents();
-    researchRenderRows();
+    if(scheduleChanged||progOrStatusChanged){
+      await researchSyncScheduleBounds(true);
+      researchApplyCalculatedProgress();
+      researchRecalculateParents();
+    }
+    researchApplyFilters();
     if(statusEl)statusEl.textContent='';
     return true;
   }catch(err){
-    if(statusEl)statusEl.textContent='Save failed: '+err.message;
+    if(statusEl)statusEl.textContent='Gagal menyimpan: '+err.message;
     return false;
   }
 }
+
+async function researchQuickShiftItem(id,deltaWeeks){
+  const item=researchScheduleState.items.find(x=>x.id===id);
+  if(!item||!item.start_week||!item.end_week||!deltaWeeks)return;
+  const dur=Math.max(1,Number(item.end_week)-Number(item.start_week)+1);
+  let start=Number(item.start_week)+deltaWeeks;
+  let end=start+dur-1;
+  if(start<1){start=1;end=Math.min(76,start+dur-1);}
+  if(end>76){end=76;start=Math.max(1,end-dur+1);}
+  const label=deltaWeeks>0?('Dimundurkan +'+deltaWeeks+'w via tombol cepat'):('Dimajukan '+deltaWeeks+'w via tombol cepat');
+  await researchQuickUpdate(id,{start_week:start,end_week:end,duration_weeks:end-start+1},{type:'schedule_shift',note:label});
+}
+
 function researchHandleWeekClick(cell){
   const id=cell.dataset.researchId, week=Number(cell.dataset.researchWeek);
   if(!week)return;
@@ -771,19 +988,20 @@ function researchHandleWeekClick(cell){
       const end=Math.min(76,week+duration-1);
       const start=Math.max(1,end-duration+1);
       researchScheduleInteraction.moveId=null;
-      researchQuickUpdate(selected.id,{start_week:start,end_week:end,duration_weeks:end-start+1});
+      researchQuickUpdate(selected.id,{start_week:start,end_week:end,duration_weeks:end-start+1},{type:'schedule_shift',note:'Dipindahkan ke W'+start+'–W'+end+' via Gantt'});
     }
     return;
   }
   const item=researchScheduleState.items.find(x=>x.id===id);
-  if(!item)return;
+  if(!item||Number(item.level||3)===1)return;
   if(item.start_week&&item.end_week&&week>=item.start_week&&week<=item.end_week){
     researchScheduleInteraction.moveId=id;
     researchRenderRows();
     const status=document.getElementById('researchScheduleStatus');
-    if(status)status.textContent='Move selected: click the new start week anywhere on this activity row.';
+    if(status)status.textContent='Aktivitas '+item.code+' dipilih: klik minggu tujuan baru di baris ini untuk memindahkan jadwal (atau klik di luar untuk batal).';
   }
 }
+
 async function researchSavePicInput(input){
   const id=input.dataset.researchPic;
   const item=researchScheduleState.items.find(x=>x.id===id);
@@ -792,33 +1010,270 @@ async function researchSavePicInput(input){
   if(value===(item.assignee||''))return;
   await researchQuickUpdate(id,{assignee:value||null});
 }
+
+function researchJumpToToday(){
+  const wrap=document.getElementById('researchGanttWrap');
+  const curW=researchCurrentPlanWeek();
+  const th=document.querySelector('#researchGanttHead th[data-header-week="'+curW+'"]');
+  if(wrap&&th){
+    const fixedW=window.innerWidth<=760?240:770;
+    wrap.scrollTo({left:Math.max(0,th.offsetLeft-fixedW-60),behavior:'smooth'});
+  }
+}
+
+function researchExportCsv(){
+  const headers=['Code','Name','Level','Start Week','End Week','Baseline Start','Baseline End','Variance (w)','Status','Progress %','PIC','Priority','Deliverable','Risk','Result Summary','Notes','Last Updated By'];
+  const esc=v=>'"'+String(v==null?'':v).replace(/"/g,'""')+'"';
+  const rows=researchScheduleState.filtered.map(x=>[
+    x.code,x.name,x.item_type,x.start_week||'',x.end_week||'',x.baseline_start_week||'',x.baseline_end_week||'',
+    researchItemVariance(x),x.calculated_status||x.status,x.calculated_progress??x.progress??0,
+    x.assignee||'',x.priority||'normal',x.deliverable||'',x.risk||'',x.result_summary||'',x.notes||'',x.last_updated_by_name||''
+  ].map(esc).join(','));
+  const blob=new Blob([[headers.join(','),...rows].join('\n')],{type:'text/csv;charset=utf-8;'});
+  const a=document.createElement('a');
+  a.href=URL.createObjectURL(blob);
+  a.download='PILARK-Research-Schedule-'+new Date().toISOString().slice(0,10)+'.csv';
+  a.click();
+  setTimeout(()=>URL.revokeObjectURL(a.href),1500);
+}
+
+async function loadResearchNoteCounts(){
+  try{
+    const {data}=await window.PILARK_CMS.client.from('research_activity_notes').select('research_item_id');
+    const map=new Map();
+    (data||[]).forEach(r=>map.set(r.research_item_id,(map.get(r.research_item_id)||0)+1));
+    researchScheduleState.noteCountByItem=map;
+  }catch(_){}
+}
+
 async function loadResearchSchedule(){
   if(!cloudReady()||!hasAdminPermission('research.manage'))return;
   const status=document.getElementById('researchScheduleStatus');
-  if(status)status.textContent='Loading research schedule…';
-  const {data,error}=await window.PILARK_CMS.client.from('research_schedule_items').select('id,code,name,item_type,level,start_week,end_week,duration_weeks,status,progress,assignee,notes,priority,deliverable,dependency,document_url,budget,result_summary,risk').order('sort_order',{ascending:true});
-  if(error){if(status)status.textContent='Unable to load research schedule: '+error.message;return;}
+  if(status)status.textContent='Memuat jadwal riset…';
+  const {data,error}=await window.PILARK_CMS.client.from('research_schedule_items').select(RESEARCH_SELECT_COLS).order('sort_order',{ascending:true});
+  if(error){if(status)status.textContent='Gagal memuat jadwal riset: '+error.message;return;}
   researchScheduleState.items=data||[]; researchScheduleState.loaded=true;
-  await researchSyncScheduleBounds();
+  await loadResearchNoteCounts();
+  researchRenderHeader();
   researchApplyCalculatedProgress();
   researchRecalculateParents();
+  researchPopulateGroupDropdown();
   researchApplyFilters();
   if(status)status.textContent='';
+  loadResearchTeamCountBadge();
+  if(researchScheduleState.activeTab==='logs')loadResearchGlobalLogs();
+  if(researchScheduleState.activeTab==='team')loadResearchTeamAndWaLogs();
 }
+
+/* ---------- SUB-TAB SWITCHING ---------- */
+function researchSwitchTab(tab){
+  researchScheduleState.activeTab=tab;
+  document.querySelectorAll('.research-subtab').forEach(b=>b.classList.toggle('active',b.dataset.researchTab===tab));
+  ['gantt','logs','team'].forEach(t=>{
+    const pane=document.getElementById('researchTab-'+t);
+    if(pane){pane.hidden=t!==tab;pane.classList.toggle('active',t===tab);}
+  });
+  if(tab==='logs')loadResearchGlobalLogs();
+  if(tab==='team')loadResearchTeamAndWaLogs();
+}
+
+/* ---------- SUB-TAB 2: GLOBAL LAB NOTES & AUDIT HISTORY ---------- */
+async function loadResearchGlobalLogs(){
+  if(!cloudReady())return;
+  const notesEl=document.getElementById('researchGlobalNotesList');
+  const histEl=document.getElementById('researchGlobalHistoryList');
+  const typeFilter=document.getElementById('researchLogTypeFilter')?.value||'';
+  const c=window.PILARK_CMS.client;
+  const [nRes,hRes]=await Promise.all([
+    c.from('research_activity_notes').select('id,research_item_id,author_name,author_role,source,note_type,content,created_at,research_schedule_items(code,name)').order('created_at',{ascending:false}).limit(80),
+    c.from('research_progress_history').select('id,research_item_id,old_progress,new_progress,old_status,new_status,old_start_week,new_start_week,old_end_week,new_end_week,change_type,note,changed_by_name,source,changed_at,research_schedule_items(code,name)').order('changed_at',{ascending:false}).limit(80)
+  ]);
+  const notes=(nRes.data||[]).filter(n=>!typeFilter||n.note_type===typeFilter);
+  if(notesEl){
+    notesEl.innerHTML=notes.length?notes.map(n=>{
+      const it=n.research_schedule_items||{};
+      return '<div class="research-feed-card">'+
+        '<div class="research-feed-meta"><div><span class="research-type-tag '+researchEscape(n.note_type)+'">'+researchEscape(researchNoteTypeLabel(n.note_type))+'</span> '+
+        '<strong>'+researchEscape(it.code||'?')+' — '+researchEscape(it.name||'')+'</strong></div>'+
+        '<div>'+(n.source==='whatsapp_kai'?'<span class="research-source-tag">WA Kai</span> ':'')+researchEscape(n.author_name)+' · '+researchEscape(researchFormatDateTime(n.created_at))+'</div></div>'+
+        '<div>'+researchEscape(n.content)+'</div></div>';
+    }).join(''):'<div class="research-empty">Belum ada catatan riset. Klik aktivitas mana saja di Gantt atau kirim update ke Kai via WhatsApp.</div>';
+  }
+  const hist=hRes.data||[];
+  if(histEl){
+    histEl.innerHTML=hist.length?hist.map(h=>{
+      const it=h.research_schedule_items||{};
+      const parts=[];
+      if(Number(h.old_progress)!==Number(h.new_progress))parts.push('Progres '+Math.round(h.old_progress)+'% → '+Math.round(h.new_progress)+'%');
+      if(h.old_status!==h.new_status)parts.push('Status '+researchStatusLabel(h.old_status)+' → '+researchStatusLabel(h.new_status));
+      if(h.old_start_week!==h.new_start_week||h.old_end_week!==h.new_end_week)parts.push('Jadwal W'+(h.old_start_week||'?')+'–W'+(h.old_end_week||'?')+' → W'+(h.new_start_week||'?')+'–W'+(h.new_end_week||'?'));
+      return '<div class="research-feed-card">'+
+        '<div class="research-feed-meta"><strong>'+researchEscape(it.code||'?')+' — '+researchEscape(it.name||'')+'</strong>'+
+        '<div>'+(h.source==='whatsapp_kai'?'<span class="research-source-tag">WA Kai</span> ':'')+researchEscape(h.changed_by_name||'Admin CMS')+' · '+researchEscape(researchFormatDateTime(h.changed_at))+'</div></div>'+
+        '<div>'+researchEscape(parts.join(' · ')||'Update aktivitas')+(h.note?' — <em>'+researchEscape(h.note)+'</em>':'')+'</div></div>';
+    }).join(''):'<div class="research-empty">Belum ada riwayat perubahan jadwal/progres.</div>';
+  }
+}
+
+/* ---------- SUB-TAB 3: R&D TEAM DIRECTORY & KAI WA COORDINATION ---------- */
+async function loadResearchTeamCountBadge(){
+  try{
+    const {count}=await window.PILARK_CMS.client.from('research_team_whatsapp_directory').select('id',{count:'exact',head:true}).eq('is_active',true);
+    const b=document.getElementById('researchTeamCountBadge');
+    if(b)b.textContent=String(count||0);
+  }catch(_){}
+}
+async function loadResearchTeamAndWaLogs(){
+  if(!cloudReady())return;
+  const tbody=document.getElementById('researchTeamBody');
+  const logEl=document.getElementById('researchWaCoordList');
+  const c=window.PILARK_CMS.client;
+  const [tRes,wRes]=await Promise.all([
+    c.from('research_team_whatsapp_directory').select('*').order('member_name',{ascending:true}),
+    c.from('research_wa_messages').select('*').order('created_at',{ascending:false}).limit(60)
+  ]);
+  const team=tRes.data||[];
+  researchScheduleState.teamMembers=team;
+  const badge=document.getElementById('researchTeamCountBadge');
+  if(badge)badge.textContent=String(team.filter(m=>m.is_active).length);
+
+  if(tbody){
+    tbody.innerHTML=team.length?team.map(m=>'<tr>'+
+      '<td><strong>'+researchEscape(m.member_name)+'</strong></td>'+
+      '<td>'+researchEscape(m.role_title)+'</td>'+
+      '<td>'+researchEscape(m.specialty||'—')+'</td>'+
+      '<td><code>+'+researchEscape(m.wa_phone)+'</code></td>'+
+      '<td>'+(m.can_edit_schedule?'<span class="research-status-pill completed">Boleh Edit</span>':'<span class="research-status-pill planned">Read-only</span>')+'</td>'+
+      '<td>'+(m.is_active?'<span class="research-status-pill in_progress">Aktif</span>':'<span class="research-status-pill on_hold">Nonaktif</span>')+'</td>'+
+      '<td><div style="display:flex;gap:6px"><button type="button" class="accounting-small-btn" data-rd-member-edit="'+m.id+'">Edit</button><button type="button" class="accounting-small-btn danger-btn" data-rd-member-del="'+m.id+'">Hapus</button></div></td>'+
+    '</tr>').join(''):'<tr><td colspan="7" class="research-empty">Belum ada engineer/researcher yang didaftarkan. Klik "+ Tambah Engineer / Researcher" kapan saja saat nomor sudah siap.</td></tr>';
+  }
+  const wa=wRes.data||[];
+  if(logEl){
+    logEl.innerHTML=wa.length?wa.map(w=>{
+      const isOut=w.direction==='outbound';
+      const codes=(w.related_codes||[]).length?' · WBS: '+(w.related_codes||[]).join(', '):'';
+      return '<div class="research-wa-bubble '+(isOut?'outbound':'inbound')+'">'+
+        '<div class="research-feed-meta"><strong>'+(isOut?'Kai (R&D AI) → '+researchEscape(w.member_name):researchEscape(w.member_name)+' ('+researchEscape(w.member_role||'R&D')+') → Kai')+'</strong>'+
+        '<span>'+researchEscape(researchFormatDateTime(w.created_at))+researchEscape(codes)+'</span></div>'+
+        '<div style="white-space:pre-wrap">'+researchEscape(w.message_text||'')+'</div></div>';
+    }).join(''):'<div class="research-empty">Belum ada percakapan koordinasi WA antara tim R&D dan Kai.</div>';
+  }
+}
+
+function researchOpenMemberModal(id){
+  const modal=document.getElementById('researchTeamMemberModal'); if(!modal)return;
+  const m=researchScheduleState.teamMembers.find(x=>x.id===id);
+  document.getElementById('researchTeamMemberTitle').textContent=m?'Edit Engineer / Researcher':'Tambah Engineer / Researcher';
+  document.getElementById('researchMemberId').value=m?.id||'';
+  document.getElementById('researchMemberName').value=m?.member_name||'';
+  document.getElementById('researchMemberRole').value=m?.role_title||'Researcher';
+  document.getElementById('researchMemberSpecialty').value=m?.specialty||'';
+  document.getElementById('researchMemberPhone').value=m?.wa_phone||'';
+  document.getElementById('researchMemberCanEdit').checked=m?Boolean(m.can_edit_schedule):true;
+  document.getElementById('researchMemberAlerts').checked=m?Boolean(m.receive_alerts):true;
+  document.getElementById('researchMemberActive').checked=m?Boolean(m.is_active):true;
+  modal.hidden=false;
+}
+function researchCloseMemberModal(){const m=document.getElementById('researchTeamMemberModal');if(m)m.hidden=true;}
+async function researchSaveMember(e){
+  e.preventDefault();
+  const id=document.getElementById('researchMemberId').value||null;
+  let digits=document.getElementById('researchMemberPhone').value.replace(/\D+/g,'');
+  if(digits.startsWith('0'))digits='62'+digits.slice(1);
+  if(digits.length<9||digits.length>15){alert('Masukkan nomor WhatsApp yang valid (mis. 0812... atau 62812...).');return;}
+  const payload={
+    member_name:document.getElementById('researchMemberName').value.trim(),
+    role_title:document.getElementById('researchMemberRole').value.trim()||'Researcher',
+    specialty:document.getElementById('researchMemberSpecialty').value.trim()||null,
+    wa_phone:digits,
+    can_edit_schedule:document.getElementById('researchMemberCanEdit').checked,
+    receive_alerts:document.getElementById('researchMemberAlerts').checked,
+    is_active:document.getElementById('researchMemberActive').checked,
+    updated_at:new Date().toISOString()
+  };
+  const st=document.getElementById('researchTeamStatus');
+  try{
+    if(st)st.textContent='Menyimpan anggota R&D…';
+    const c=window.PILARK_CMS.client;
+    const res=id
+      ? await c.from('research_team_whatsapp_directory').update(payload).eq('id',id)
+      : await c.from('research_team_whatsapp_directory').insert(payload);
+    if(res.error)throw res.error;
+    researchCloseMemberModal();
+    await loadResearchTeamAndWaLogs();
+    if(st)st.textContent='';
+  }catch(err){if(st)st.textContent='Gagal menyimpan: '+err.message;}
+}
+
+/* ---------- ACTIVITY INSPECTOR MODAL (UNLOCKED PROGRESS, STATUS, SHIFT, LAB NOTES & HISTORY) ---------- */
+function researchUpdateModalBaselineBadge(){
+  const id=document.getElementById('researchActivityId').value;
+  const item=researchScheduleState.items.find(x=>x.id===id);
+  const badge=document.getElementById('researchBaselineBadge');
+  if(!badge)return;
+  const s=Number(document.getElementById('researchActivityStart').value)||0;
+  const e=Number(document.getElementById('researchActivityEnd').value)||0;
+  const bs=item?.baseline_start_week??item?.start_week??s;
+  const be=item?.baseline_end_week??item?.end_week??e;
+  if(!bs||!be){badge.textContent='Baseline: Belum dijadwalkan';badge.className='research-variance-pill neutral';return;}
+  const diff=(e&&be)?(e-be):0;
+  badge.textContent='Baseline: W'+bs+'–W'+be+(diff===0?' · On Track':diff>0?' · Mundur +'+diff+'w':' · Maju '+diff+'w');
+  badge.className='research-variance-pill '+(diff===0?'neutral':diff>0?'late':'early');
+}
+
+async function researchLoadItemInspectorFeeds(itemId){
+  const notesEl=document.getElementById('researchItemNotesList');
+  const histEl=document.getElementById('researchItemHistoryList');
+  const histCount=document.getElementById('researchItemHistoryCount');
+  if(!itemId||!notesEl||!histEl)return;
+  notesEl.innerHTML='<div class="research-empty" style="padding:10px">Memuat catatan…</div>';
+  const c=window.PILARK_CMS.client;
+  const [nRes,hRes]=await Promise.all([
+    c.from('research_activity_notes').select('*').eq('research_item_id',itemId).order('created_at',{ascending:false}).limit(25),
+    c.from('research_progress_history').select('*').eq('research_item_id',itemId).order('changed_at',{ascending:false}).limit(25)
+  ]);
+  const notes=nRes.data||[];
+  notesEl.innerHTML=notes.length?notes.map(n=>'<div class="research-feed-card">'+
+    '<div class="research-feed-meta"><div><span class="research-type-tag '+researchEscape(n.note_type)+'">'+researchEscape(researchNoteTypeLabel(n.note_type))+'</span> '+(n.source==='whatsapp_kai'?'<span class="research-source-tag">WA Kai</span> ':'')+'<strong>'+researchEscape(n.author_name)+'</strong></div><span>'+researchEscape(researchFormatDateTime(n.created_at))+'</span></div>'+
+    '<div>'+researchEscape(n.content)+'</div></div>').join(''):'<div class="research-empty" style="padding:10px">Belum ada catatan kronologis pada aktivitas ini.</div>';
+
+  const hist=hRes.data||[];
+  if(histCount)histCount.textContent=String(hist.length);
+  histEl.innerHTML=hist.length?hist.map(h=>{
+    const parts=[];
+    if(Number(h.old_progress)!==Number(h.new_progress))parts.push('Progres '+Math.round(h.old_progress)+'% → '+Math.round(h.new_progress)+'%');
+    if(h.old_status!==h.new_status)parts.push('Status '+researchStatusLabel(h.old_status)+' → '+researchStatusLabel(h.new_status));
+    if(h.old_start_week!==h.new_start_week||h.old_end_week!==h.new_end_week)parts.push('Jadwal W'+(h.old_start_week||'?')+'–W'+(h.old_end_week||'?')+' → W'+(h.new_start_week||'?')+'–W'+(h.new_end_week||'?'));
+    return '<div class="research-feed-card"><div class="research-feed-meta"><strong>'+researchEscape(h.changed_by_name||'Admin CMS')+'</strong><span>'+researchEscape(researchFormatDateTime(h.changed_at))+'</span></div><div>'+researchEscape(parts.join(' · ')||'Update')+(h.note?' — <em>'+researchEscape(h.note)+'</em>':'')+'</div></div>';
+  }).join(''):'<div class="research-empty" style="padding:10px">Belum ada riwayat perubahan.</div>';
+}
+
 function researchOpenModal(id){
   const modal=document.getElementById('researchActivityModal'); if(!modal)return;
   const item=researchScheduleState.items.find(x=>x.id===id);
   const title=document.getElementById('researchActivityTitle');
+  const delBtn=document.getElementById('researchActivityDelete');
+  const notesBlock=document.getElementById('researchModalNotesBlock');
+  const cascadeWrap=document.getElementById('researchCascadeWrap');
+  const rollupHint=document.getElementById('researchProgressRollupHint');
+  const progInput=document.getElementById('researchActivityProgress');
+  const progRange=document.getElementById('researchActivityProgressRange');
+  const statusInput=document.getElementById('researchActivityStatus');
+
   if(item){
-    title.textContent='Edit Activity';
+    const hasKids=researchHasChildren(item);
+    title.textContent='Edit Activity · '+item.code;
     document.getElementById('researchActivityId').value=item.id;
     document.getElementById('researchActivityCode').value=item.code||'';
     document.getElementById('researchActivityName').value=item.name||'';
     document.getElementById('researchActivityLevel').value=String(item.level||3);
     document.getElementById('researchActivityStart').value=item.start_week||'';
     document.getElementById('researchActivityEnd').value=item.end_week||'';
-    document.getElementById('researchActivityStatus').value=item.calculated_status||researchStatusFromSchedule(item);
-    document.getElementById('researchActivityProgress').value=Number(item.calculated_progress??researchDateProgress(item));
+    statusInput.value=item.calculated_status||item.status||'planned';
+    const pVal=Math.round(Number(item.calculated_progress??item.progress??0));
+    progInput.value=pVal;
+    if(progRange)progRange.value=pVal;
     document.getElementById('researchActivityAssignee').value=item.assignee||'';
     document.getElementById('researchActivityPriority').value=item.priority||'normal';
     document.getElementById('researchActivityDeliverable').value=item.deliverable||'';
@@ -828,40 +1283,97 @@ function researchOpenModal(id){
     document.getElementById('researchActivityRisk').value=item.risk||'';
     document.getElementById('researchActivityResult').value=item.result_summary||'';
     document.getElementById('researchActivityNotes').value=item.notes||'';
+    progInput.disabled=hasKids;
+    if(progRange)progRange.disabled=hasKids;
+    statusInput.disabled=hasKids;
+    if(rollupHint)rollupHint.textContent=hasKids?'Otomatis dihitung dari rata-rata sub-aktivitas di bawahnya.':'Bisa diubah manual (0–100%) atau lewat chat Kai.';
+    if(cascadeWrap){cascadeWrap.hidden=!hasKids;document.getElementById('researchActivityCascade').checked=hasKids;}
+    if(delBtn)delBtn.hidden=false;
+    if(notesBlock){notesBlock.hidden=false;researchLoadItemInspectorFeeds(item.id);}
   }else{
     title.textContent='Add Activity';
     document.getElementById('researchActivityForm').reset();
     document.getElementById('researchActivityId').value='';
     document.getElementById('researchActivityLevel').value='3';
-    document.getElementById('researchActivityStatus').value='planned';
-    document.getElementById('researchActivityProgress').value='0';
+    statusInput.value='planned';
+    progInput.value='0';
+    if(progRange)progRange.value='0';
+    progInput.disabled=false;
+    if(progRange)progRange.disabled=false;
+    statusInput.disabled=false;
+    if(rollupHint)rollupHint.textContent='';
+    if(cascadeWrap)cascadeWrap.hidden=true;
+    if(delBtn)delBtn.hidden=true;
+    if(notesBlock)notesBlock.hidden=true;
   }
-  const progressInput=document.getElementById('researchActivityProgress');
-  if(progressInput){
-    progressInput.disabled=true;
-    progressInput.title='Calculated automatically from the planned schedule and current week.';
-  }
-  const statusInput=document.getElementById('researchActivityStatus');
-  if(statusInput){
-    statusInput.disabled=true;
-    statusInput.title='Calculated automatically from the planned schedule and current week.';
-  }
+  researchUpdateModalBaselineBadge();
   modal.hidden=false;
 }
-function researchCloseModal(){const m=document.getElementById('researchActivityModal');if(m)m.hidden=true}
+function researchCloseModal(){const m=document.getElementById('researchActivityModal');if(m)m.hidden=true;}
+
+async function researchAddInlineNote(){
+  const id=document.getElementById('researchActivityId').value;
+  const textEl=document.getElementById('researchNewNoteText');
+  const typeEl=document.getElementById('researchNewNoteType');
+  const content=(textEl?.value||'').trim();
+  if(!id||!content)return;
+  const btn=document.getElementById('researchAddNoteBtn');
+  if(btn)btn.disabled=true;
+  try{
+    const c=window.PILARK_CMS.client;
+    const actor=researchCurrentActorName();
+    const {error}=await c.from('research_activity_notes').insert({
+      research_item_id:id,
+      author_name:actor,
+      author_role:'CMS User',
+      source:'cms',
+      note_type:typeEl?.value||'update',
+      content
+    });
+    if(error)throw error;
+    await c.from('research_schedule_items').update({last_updated_by_name:actor,last_update_source:'cms',updated_at:new Date().toISOString()}).eq('id',id);
+    if(textEl)textEl.value='';
+    await loadResearchNoteCounts();
+    await researchLoadItemInspectorFeeds(id);
+    researchRenderRows();
+  }catch(err){alert('Gagal menyimpan catatan: '+err.message);}
+  finally{if(btn)btn.disabled=false;}
+}
+
+async function researchDeleteActivity(){
+  const id=document.getElementById('researchActivityId').value;
+  const item=researchScheduleState.items.find(x=>x.id===id);
+  if(!id||!item)return;
+  if(!confirm('Hapus aktivitas "'+item.code+' — '+item.name+'" secara permanen?'))return;
+  try{
+    const {error}=await window.PILARK_CMS.client.from('research_schedule_items').delete().eq('id',id);
+    if(error)throw error;
+    researchCloseModal();
+    await loadResearchSchedule();
+  }catch(err){alert('Gagal menghapus: '+err.message);}
+}
+
 async function researchSaveActivity(e){
   e.preventDefault();
   const id=document.getElementById('researchActivityId').value||null;
+  const existing=id?researchScheduleState.items.find(x=>x.id===id):null;
   const start=Number(document.getElementById('researchActivityStart').value)||null;
   const end=Number(document.getElementById('researchActivityEnd').value)||null;
-  if(start&&end&&end<start){alert('End week cannot be earlier than start week.');return;}
+  if(start&&end&&end<start){alert('End week tidak boleh lebih kecil dari Start week.');return;}
+  const lvl=Number(document.getElementById('researchActivityLevel').value)||3;
+  const prog=Math.max(0,Math.min(100,Math.round(Number(document.getElementById('researchActivityProgress').value)||0)));
+  const statusVal=document.getElementById('researchActivityStatus').value||'planned';
+  const todayIso=new Date().toISOString().slice(0,10);
+  const actor=researchCurrentActorName();
+
   const payload={
     code:document.getElementById('researchActivityCode').value.trim(),
     name:document.getElementById('researchActivityName').value.trim(),
-    level:Number(document.getElementById('researchActivityLevel').value)||3,
-    item_type:Number(document.getElementById('researchActivityLevel').value)===1?'group':Number(document.getElementById('researchActivityLevel').value)===2?'work_package':'task',
+    level:lvl,
+    item_type:lvl===1?'group':lvl===2?'work_package':'task',
     start_week:start,end_week:end,duration_weeks:start&&end?end-start+1:null,
-    status:'planned',
+    status:statusVal,
+    progress:prog,
     priority:document.getElementById('researchActivityPriority').value,
     deliverable:document.getElementById('researchActivityDeliverable').value.trim()||null,
     dependency:document.getElementById('researchActivityDependency').value.trim()||null,
@@ -871,56 +1383,305 @@ async function researchSaveActivity(e){
     risk:document.getElementById('researchActivityRisk').value.trim()||null,
     assignee:document.getElementById('researchActivityAssignee').value.trim()||null,
     notes:document.getElementById('researchActivityNotes').value.trim()||null,
+    last_updated_by_name:actor,
+    last_update_source:'cms',
     updated_at:new Date().toISOString()
   };
-  if(!payload.code||!payload.name){alert('Code and activity name are required.');return;}
-  const status=document.getElementById('researchScheduleStatus');
+  if(!existing){
+    payload.sort_order=999;
+    payload.baseline_start_week=start;
+    payload.baseline_end_week=end;
+  }else if(existing.baseline_start_week==null&&start){
+    payload.baseline_start_week=existing.start_week||start;
+    payload.baseline_end_week=existing.end_week||end;
+  }
+  if(statusVal==='in_progress'&&!existing?.actual_start_date)payload.actual_start_date=todayIso;
+  if(statusVal==='completed'){
+    if(!existing?.actual_start_date)payload.actual_start_date=todayIso;
+    payload.actual_end_date=todayIso;
+    payload.progress=100;
+  }
+  if(!payload.code||!payload.name){alert('Code dan nama aktivitas wajib diisi.');return;}
+  const statusEl=document.getElementById('researchScheduleStatus');
   try{
-    if(status)status.textContent='Saving…';
+    if(statusEl)statusEl.textContent='Menyimpan…';
     const c=window.PILARK_CMS.client;
-    const result=id?await c.from('research_schedule_items').update(payload).eq('id',id):await c.from('research_schedule_items').insert(payload);
+    const result=id
+      ? await c.from('research_schedule_items').update(payload).eq('id',id)
+      : await c.from('research_schedule_items').insert(payload);
     if(result.error)throw result.error;
+
+    if(existing){
+      const delta=(start&&existing.start_week)?(start-Number(existing.start_week)):0;
+      const doCascade=Boolean(document.getElementById('researchActivityCascade')?.checked) && !document.getElementById('researchCascadeWrap')?.hidden && delta!==0;
+      if(doCascade){
+        const prefix=String(existing.code)+'.';
+        const kids=researchScheduleState.items.filter(k=>String(k.code||'').startsWith(prefix)&&k.start_week&&k.end_week);
+        for(const k of kids){
+          const dur=Math.max(1,Number(k.end_week)-Number(k.start_week)+1);
+          let ns=Number(k.start_week)+delta,ne=ns+dur-1;
+          if(ns<1){ns=1;ne=Math.min(76,ns+dur-1);}
+          if(ne>76){ne=76;ns=Math.max(1,ne-dur+1);}
+          await c.from('research_schedule_items').update({start_week:ns,end_week:ne,duration_weeks:ne-ns+1,last_updated_by_name:actor,last_update_source:'cms',updated_at:new Date().toISOString()}).eq('id',k.id);
+          await researchLogHistoryRow(k,{start_week:ns,end_week:ne},'schedule_shift','Cascade dari '+existing.code+' ('+(delta>0?'+':'')+delta+'w)');
+        }
+      }
+      const changed=Number(existing.progress||0)!==payload.progress||existing.status!==payload.status||existing.start_week!==start||existing.end_week!==end;
+      if(changed){
+        await researchLogHistoryRow(existing,payload,(existing.start_week!==start||existing.end_week!==end)?'schedule_shift':'progress','Diubah via Inspector CMS');
+      }
+    }
+
     researchCloseModal();
     await loadResearchSchedule();
-    await researchRecalculateParents();
-    researchRenderRows();
-  }catch(err){if(status)status.textContent='Save failed: '+err.message;}
+    await researchSyncScheduleBounds(true);
+    researchApplyCalculatedProgress();
+    researchRecalculateParents();
+    researchApplyFilters();
+  }catch(err){if(statusEl)statusEl.textContent='Gagal menyimpan: '+err.message;}
 }
-function researchStartProgressClock(){
-  if(window.__researchProgressClock)clearInterval(window.__researchProgressClock);
-  window.__researchProgressClock=setInterval(()=>{
-    if(researchScheduleState.loaded){
-      researchApplyCalculatedProgress();
-      researchRecalculateParents();
-      researchRenderRows();
+
+/* ---------- BULK SCHEDULE SHIFT MODAL ---------- */
+function researchComputeBulkTargets(){
+  const scope=document.getElementById('researchBulkScope')?.value||'code';
+  if(scope==='code'){
+    const code=document.getElementById('researchBulkCodeSelect')?.value||'';
+    return researchScheduleState.items.filter(x=>(String(x.code)===code||String(x.code).startsWith(code+'.'))&&x.start_week&&x.end_week);
+  }
+  const afterW=Number(document.getElementById('researchBulkAfterWeek')?.value)||1;
+  return researchScheduleState.items.filter(x=>Number(x.start_week||0)>=afterW && x.end_week);
+}
+function researchUpdateBulkPreview(){
+  const prev=document.getElementById('researchBulkPreview'); if(!prev)return;
+  const targets=researchComputeBulkTargets();
+  const dir=Number(document.getElementById('researchBulkDirection')?.value||1);
+  const weeks=Math.max(1,Number(document.getElementById('researchBulkWeeks')?.value)||1);
+  const label=dir>0?('dimundurkan +'+weeks+' minggu'):('dimajukan −'+weeks+' minggu');
+  prev.textContent='Pratinjau: '+targets.length+' aktivitas akan '+label+' (baseline awal tetap tersimpan).';
+}
+function researchOpenBulkShiftModal(){
+  const m=document.getElementById('researchBulkShiftModal'); if(!m)return;
+  researchPopulateGroupDropdown();
+  researchUpdateBulkPreview();
+  m.hidden=false;
+}
+function researchCloseBulkShiftModal(){const m=document.getElementById('researchBulkShiftModal');if(m)m.hidden=true;}
+async function researchApplyBulkShift(e){
+  e.preventDefault();
+  const targets=researchComputeBulkTargets();
+  if(!targets.length){alert('Tidak ada aktivitas yang cocok dengan cakupan.');return;}
+  const dir=Number(document.getElementById('researchBulkDirection').value||1);
+  const weeks=Math.max(1,Number(document.getElementById('researchBulkWeeks').value)||1);
+  const delta=dir*weeks;
+  const markDelayed=Boolean(document.getElementById('researchBulkMarkDelayed').checked)&&delta>0;
+  const reason=document.getElementById('researchBulkReason').value.trim();
+  const statusEl=document.getElementById('researchScheduleStatus');
+  const actor=researchCurrentActorName();
+  const c=window.PILARK_CMS.client;
+  const nowIso=new Date().toISOString();
+  try{
+    if(statusEl)statusEl.textContent='Menggeser '+targets.length+' aktivitas…';
+    for(const item of targets){
+      const dur=Math.max(1,Number(item.end_week)-Number(item.start_week)+1);
+      let ns=Number(item.start_week)+delta,ne=ns+dur-1;
+      if(ns<1){ns=1;ne=Math.min(76,ns+dur-1);}
+      if(ne>76){ne=76;ns=Math.max(1,ne-dur+1);}
+      const nextStatus=(markDelayed&&item.status!=='completed')?'delayed':item.status;
+      await c.from('research_schedule_items').update({
+        start_week:ns,end_week:ne,duration_weeks:ne-ns+1,
+        baseline_start_week:item.baseline_start_week??item.start_week,
+        baseline_end_week:item.baseline_end_week??item.end_week,
+        status:nextStatus,
+        last_updated_by_name:actor,last_update_source:'cms',updated_at:nowIso
+      }).eq('id',item.id);
+      await researchLogHistoryRow(item,{start_week:ns,end_week:ne,status:nextStatus},'schedule_shift',reason);
     }
-  },60000);
+    const root=targets[0];
+    if(root){
+      await c.from('research_activity_notes').insert({
+        research_item_id:root.id,author_name:actor,author_role:'CMS User',source:'cms',
+        note_type:'schedule_change',
+        content:(delta>0?'Geser massal mundur +'+weeks+' minggu':'Geser massal maju −'+weeks+' minggu')+' ('+targets.length+' aktivitas): '+reason
+      });
+    }
+    researchCloseBulkShiftModal();
+    await loadResearchSchedule();
+    await researchSyncScheduleBounds(true);
+    researchApplyCalculatedProgress();
+    researchRecalculateParents();
+    researchApplyFilters();
+    if(statusEl)statusEl.textContent='Berhasil menggeser '+targets.length+' aktivitas.';
+    setTimeout(()=>{if(statusEl)statusEl.textContent='';},3500);
+  }catch(err){if(statusEl)statusEl.textContent='Gagal geser jadwal: '+err.message;}
 }
+
 function initResearchSchedule(){
   researchRenderHeader();
+  document.querySelectorAll('.research-subtab').forEach(btn=>btn.addEventListener('click',()=>researchSwitchTab(btn.dataset.researchTab)));
   document.getElementById('researchSearch')?.addEventListener('input',researchApplyFilters);
+  document.getElementById('researchGroupFilter')?.addEventListener('change',researchApplyFilters);
   document.getElementById('researchStatusFilter')?.addEventListener('change',researchApplyFilters);
   document.getElementById('researchLevelFilter')?.addEventListener('change',researchApplyFilters);
+  document.getElementById('researchLogTypeFilter')?.addEventListener('change',loadResearchGlobalLogs);
   document.getElementById('researchAddBtn')?.addEventListener('click',()=>researchOpenModal(null));
-  researchStartProgressClock();
-  document.getElementById('researchGanttBody')?.addEventListener('click',e=>{
-    const pic=e.target.closest('[data-research-pic]');
-    if(pic)return;
+  document.getElementById('researchRefreshBtn')?.addEventListener('click',loadResearchSchedule);
+  document.getElementById('researchJumpTodayBtn')?.addEventListener('click',researchJumpToToday);
+  document.getElementById('researchExportCsvBtn')?.addEventListener('click',researchExportCsv);
+  document.getElementById('researchBulkShiftBtn')?.addEventListener('click',researchOpenBulkShiftModal);
+  document.getElementById('researchAddMemberBtn')?.addEventListener('click',()=>researchOpenMemberModal(null));
+  document.getElementById('researchRefreshWaLogBtn')?.addEventListener('click',loadResearchTeamAndWaLogs);
+
+  document.getElementById('researchCollapseToggleBtn')?.addEventListener('click',e=>{
+    const allGroups=researchScheduleState.items.filter(x=>Number(x.level||3)===1).map(x=>String(x.code));
+    if(researchScheduleState.collapsedGroups.size<allGroups.length){
+      allGroups.forEach(c=>researchScheduleState.collapsedGroups.add(c));
+      e.target.textContent='▸ Buka Semua Group';
+    }else{
+      researchScheduleState.collapsedGroups.clear();
+      e.target.textContent='▾ Ringkas Group';
+    }
+    researchApplyFilters();
+  });
+
+  document.getElementById('researchQuickPills')?.addEventListener('click',e=>{
+    const pill=e.target.closest('[data-qfilter]'); if(!pill)return;
+    researchScheduleState.quickFilter=pill.dataset.qfilter||'all';
+    document.querySelectorAll('#researchQuickPills .research-qpill').forEach(p=>p.classList.toggle('active',p===pill));
+    researchApplyFilters();
+  });
+
+  // Delegated interactive handlers on Gantt body
+  const ganttBody=document.getElementById('researchGanttBody');
+  ganttBody?.addEventListener('click',e=>{
+    const toggleBtn=e.target.closest('[data-toggle-group]');
+    if(toggleBtn){
+      const code=toggleBtn.dataset.toggleGroup;
+      if(researchScheduleState.collapsedGroups.has(code))researchScheduleState.collapsedGroups.delete(code);
+      else researchScheduleState.collapsedGroups.add(code);
+      researchApplyFilters();
+      return;
+    }
+    const shiftBtn=e.target.closest('[data-quick-shift]');
+    if(shiftBtn){
+      researchQuickShiftItem(shiftBtn.dataset.quickShift,Number(shiftBtn.dataset.delta||0));
+      return;
+    }
+    const editBtn=e.target.closest('[data-research-edit]');
+    if(editBtn){researchOpenModal(editBtn.dataset.researchEdit);return;}
+    if(e.target.closest('[data-research-pic],[data-quick-status],[data-quick-prog],[data-quick-done]'))return;
     const cell=e.target.closest('[data-research-week]');
     if(cell)researchHandleWeekClick(cell);
   });
-  document.getElementById('researchGanttBody')?.addEventListener('keydown',e=>{
+  ganttBody?.addEventListener('change',e=>{
+    const doneChk=e.target.closest('[data-quick-done]');
+    if(doneChk){
+      const checked=doneChk.checked;
+      researchQuickUpdate(doneChk.dataset.quickDone,{progress:checked?100:0,status:checked?'completed':'planned'},{type:'progress',note:checked?'Ditandai selesai via centang cepat':'Status selesai dibatalkan'});
+      return;
+    }
+    const stSel=e.target.closest('[data-quick-status]');
+    if(stSel){
+      const val=stSel.value;
+      const patch={status:val};
+      if(val==='completed')patch.progress=100;
+      else if(val==='planned')patch.progress=0;
+      researchQuickUpdate(stSel.dataset.quickStatus,patch,{type:'status'});
+      return;
+    }
+    const progRange=e.target.closest('[data-quick-prog]');
+    if(progRange){
+      researchQuickUpdate(progRange.dataset.quickProg,{progress:Number(progRange.value)},{type:'progress'});
+    }
+  });
+  ganttBody?.addEventListener('input',e=>{
+    const progRange=e.target.closest('[data-quick-prog]');
+    if(progRange){
+      const lbl=progRange.parentElement?.querySelector('.research-progress-value');
+      if(lbl)lbl.textContent=progRange.value+'%';
+    }
+  });
+  ganttBody?.addEventListener('keydown',e=>{
     const pic=e.target.closest('[data-research-pic]');
     if(pic&&e.key==='Enter'){e.preventDefault();pic.blur();}
   });
-  document.getElementById('researchGanttBody')?.addEventListener('blur',e=>{
+  ganttBody?.addEventListener('blur',e=>{
     const pic=e.target.closest('[data-research-pic]');
     if(pic)researchSavePicInput(pic);
   },true);
+
+  // Inspector modal bindings
   document.getElementById('researchActivityForm')?.addEventListener('submit',researchSaveActivity);
   document.getElementById('researchActivityClose')?.addEventListener('click',researchCloseModal);
   document.getElementById('researchActivityCancel')?.addEventListener('click',researchCloseModal);
+  document.getElementById('researchActivityDelete')?.addEventListener('click',researchDeleteActivity);
+  document.getElementById('researchAddNoteBtn')?.addEventListener('click',researchAddInlineNote);
+  document.getElementById('researchNewNoteText')?.addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();researchAddInlineNote();}});
   document.querySelectorAll('[data-research-close]').forEach(x=>x.addEventListener('click',researchCloseModal));
+  document.getElementById('researchActivityStart')?.addEventListener('input',researchUpdateModalBaselineBadge);
+  document.getElementById('researchActivityEnd')?.addEventListener('input',researchUpdateModalBaselineBadge);
+  document.getElementById('researchActivityProgressRange')?.addEventListener('input',e=>{
+    const v=Number(e.target.value);
+    document.getElementById('researchActivityProgress').value=v;
+    document.getElementById('researchActivityStatus').value=researchStatusFromProgress(v,document.getElementById('researchActivityStatus').value);
+  });
+  document.getElementById('researchActivityProgress')?.addEventListener('input',e=>{
+    const v=Math.max(0,Math.min(100,Number(e.target.value)||0));
+    document.getElementById('researchActivityProgressRange').value=v;
+    document.getElementById('researchActivityStatus').value=researchStatusFromProgress(v,document.getElementById('researchActivityStatus').value);
+  });
+  document.querySelectorAll('[data-modal-shift]').forEach(btn=>btn.addEventListener('click',()=>{
+    const d=Number(btn.dataset.modalShift||0);
+    const sEl=document.getElementById('researchActivityStart'),eEl=document.getElementById('researchActivityEnd');
+    const s=Number(sEl.value)||1,en=Number(eEl.value)||s;
+    const dur=Math.max(1,en-s+1);
+    let ns=s+d,ne=ns+dur-1;
+    if(ns<1){ns=1;ne=Math.min(76,ns+dur-1);}
+    if(ne>76){ne=76;ns=Math.max(1,ne-dur+1);}
+    sEl.value=ns;eEl.value=ne;
+    researchUpdateModalBaselineBadge();
+  }));
+  document.querySelectorAll('[data-modal-prog]').forEach(btn=>btn.addEventListener('click',()=>{
+    const v=Number(btn.dataset.modalProg||0);
+    const pEl=document.getElementById('researchActivityProgress'),rEl=document.getElementById('researchActivityProgressRange'),stEl=document.getElementById('researchActivityStatus');
+    if(pEl&&!pEl.disabled){
+      pEl.value=v;if(rEl)rEl.value=v;
+      if(stEl&&!stEl.disabled)stEl.value=researchStatusFromProgress(v,stEl.value);
+    }
+  }));
+
+  // Bulk Shift modal bindings
+  document.getElementById('researchBulkShiftClose')?.addEventListener('click',researchCloseBulkShiftModal);
+  document.getElementById('researchBulkShiftCancel')?.addEventListener('click',researchCloseBulkShiftModal);
+  document.querySelectorAll('[data-bulk-shift-close]').forEach(x=>x.addEventListener('click',researchCloseBulkShiftModal));
+  document.getElementById('researchBulkScope')?.addEventListener('change',e=>{
+    const isCode=e.target.value==='code';
+    document.getElementById('researchBulkCodeWrap').hidden=!isCode;
+    document.getElementById('researchBulkAfterWrap').hidden=isCode;
+    researchUpdateBulkPreview();
+  });
+  ['researchBulkCodeSelect','researchBulkAfterWeek','researchBulkDirection','researchBulkWeeks'].forEach(id=>{
+    document.getElementById(id)?.addEventListener('input',researchUpdateBulkPreview);
+    document.getElementById(id)?.addEventListener('change',researchUpdateBulkPreview);
+  });
+  document.getElementById('researchBulkShiftForm')?.addEventListener('submit',researchApplyBulkShift);
+
+  // R&D Team member modal & table bindings
+  document.getElementById('researchTeamMemberClose')?.addEventListener('click',researchCloseMemberModal);
+  document.getElementById('researchTeamMemberCancel')?.addEventListener('click',researchCloseMemberModal);
+  document.querySelectorAll('[data-rd-member-close]').forEach(x=>x.addEventListener('click',researchCloseMemberModal));
+  document.getElementById('researchTeamMemberForm')?.addEventListener('submit',researchSaveMember);
+  document.getElementById('researchTeamBody')?.addEventListener('click',async e=>{
+    const editBtn=e.target.closest('[data-rd-member-edit]');
+    if(editBtn){researchOpenMemberModal(editBtn.dataset.rdMemberEdit);return;}
+    const delBtn=e.target.closest('[data-rd-member-del]');
+    if(delBtn){
+      const id=delBtn.dataset.rdMemberDel;
+      const m=researchScheduleState.teamMembers.find(x=>x.id===id);
+      if(!m||!confirm('Hapus "'+m.member_name+'" dari direktori WA Tim R&D?'))return;
+      await window.PILARK_CMS.client.from('research_team_whatsapp_directory').delete().eq('id',id);
+      await loadResearchTeamAndWaLogs();
+    }
+  });
 }
 
 function showView(name){
