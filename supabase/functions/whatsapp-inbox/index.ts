@@ -71,11 +71,11 @@ Deno.serve(async (req: Request) => {
             {
               type: "BODY",
               text:
-                "Halo {{1}}, perkenalkan saya Clara, Finance Controller AI dari Divisi Finance & Accounting PT Panca Integra Laguna Reksa (PILARK Composites).\n\n" +
-                "Tugas saya membantu pemantauan rutin posisi kas dan bank, piutang/utang (AR/AP), transaksi Expense Center, serta draft entri Odoo, sekaligus mengingatkan jika ada transaksi yang memerlukan review atau tindak lanjut.\n\n" +
-                "Mulai hari ini, saya akan mengirimkan ringkasan rutin setiap hari kerja pukul 08:30 WIB serta notifikasi apabila terdapat transaksi yang perlu perhatian. Silakan balas pesan ini kapan saja jika membutuhkan pengecekan data keuangan terbaru.",
+                "Halo {{1}}, salam kenal ya Bu. Saya Clara, Finance Controller dari Divisi Finance & Accounting PILARK Composites. " +
+                "Sehari-hari saya akan bantu pantau kas/bank, AR/AP, Expense Center, dan draft Odoo, serta izin kirim update singkat tiap hari kerja jam 08:30 WIB. " +
+                "Kapan pun Ibu perlu cek data atau tindak lanjut transaksi, langsung chat saya aja ya Bu.",
               example: {
-                body_text: [["Finance Manager"]],
+                body_text: [["Ibu Manager"]],
               },
             },
           ],
@@ -89,13 +89,13 @@ Deno.serve(async (req: Request) => {
             {
               type: "BODY",
               text:
-                "Halo {{1}}, berikut pembaruan dari Clara (Divisi Finance & Accounting PILARK Composites):\n\n" +
-                "{{2}}\n\n" +
-                "Silakan balas pesan ini apabila memerlukan rincian tambahan atau pengecekan transaksi tertentu.",
+                "Halo {{1}}, izin update singkat dari Clara (Finance PILARK) untuk {{2}}: {{3}}. " +
+                "Kalau Ibu mau dibantu cek detail atau proses di Odoo, langsung balas di sini aja ya Bu.",
               example: {
                 body_text: [[
-                  "Finance Manager",
-                  "Ringkasan pagi: Kas & Bank Rp33.817.210, terdapat 2 draft transaksi Expense Center dan 1 entri jurnal draft Odoo yang memerlukan review hari ini.",
+                  "Ibu Manager",
+                  "18 Des 2026",
+                  "Kas & Bank Rp33.817.210, ada 2 draft Expense Center yang siap dicek hari ini",
                 ]],
               },
             },
@@ -147,7 +147,7 @@ Deno.serve(async (req: Request) => {
       if (!apiToken || !wabaId) {
         return jsonResponse({ ok: false, error: "WHATSAPP_ACCESS_TOKEN atau WHATSAPP_WABA_ID belum diatur." }, 400);
       }
-      const tplName = String(body.name ?? Deno.env.get("WHATSAPP_WEB_REPLY_TEMPLATE") ?? "pilark_web_chat_reply").trim();
+      const tplName = String(body.name ?? Deno.env.get("WHATSAPP_WEB_REPLY_TEMPLATE") ?? "pilark_web_chat_reply_v2").trim();
       const tplLang = String(body.language ?? Deno.env.get("WHATSAPP_WEB_REPLY_TEMPLATE_LANG") ?? "id").trim();
 
       const listRes = await fetch(
@@ -186,14 +186,14 @@ Deno.serve(async (req: Request) => {
           {
             type: "BODY",
             text:
-              "Halo {{1}}, terima kasih telah menghubungi PILARK Composites melalui website kami.\n\n" +
-              "Berikut tanggapan dari tim kami terkait pertanyaan Anda:\n" +
-              "{{2}}\n\n" +
-              "Silakan balas pesan ini langsung di WhatsApp apabila Anda ingin melanjutkan diskusi atau memerlukan informasi teknis tambahan.",
+              "Halo {{1}}, terima kasih sudah menghubungi PILARK Composites di website kami ({{2}}). " +
+              "Ini Nadia dari tim PILARK, izin lanjutkan jawabannya lewat WhatsApp ya: {{3}}. " +
+              "Kalau masih ada yang ingin ditanyakan, langsung balas di sini saja.",
             example: {
               body_text: [[
                 "Budi Santoso",
-                "Tentu saja, kami menyediakan produk FRP Grating (Molded dan Pultruded) yang tahan korosi untuk kebutuhan proyek Anda. Mohon info spesifikasi ukuran dan estimasi volume agar tim kami dapat menyiapkan rincian teknisnya.",
+                "Chat #A1B2",
+                "Kami menyediakan FRP Grating Molded dan Pultruded. Boleh info ukuran dan kebutuhan proyeknya?",
               ]],
             },
           },

@@ -56,8 +56,8 @@ export function sanitizeWhatsAppText(raw: string): string {
 export function getFinanceManagerConfig() {
   const phone = normalizeWaPhone(Deno.env.get("FINANCE_MANAGER_WA_PHONE") ?? "");
   const name = (Deno.env.get("FINANCE_MANAGER_NAME") ?? "Finance Manager").trim() || "Finance Manager";
-  const introTemplate = (Deno.env.get("WHATSAPP_FINANCE_INTRO_TEMPLATE") ?? "pilark_finance_intro").trim();
-  const updateTemplate = (Deno.env.get("WHATSAPP_FINANCE_UPDATE_TEMPLATE") ?? "pilark_finance_update").trim();
+  const introTemplate = (Deno.env.get("WHATSAPP_FINANCE_INTRO_TEMPLATE") ?? "pilark_finance_intro_v2").trim();
+  const updateTemplate = (Deno.env.get("WHATSAPP_FINANCE_UPDATE_TEMPLATE") ?? "pilark_finance_update_v2").trim();
   const templateLang = (Deno.env.get("WHATSAPP_FINANCE_TEMPLATE_LANG") ?? "id").trim();
   return { phone, name, introTemplate, updateTemplate, templateLang };
 }
@@ -80,9 +80,9 @@ export function toWhatsAppTemplateParam(raw: string, maxLen: number): string {
 
 export function buildClaraIntroText(managerName: string): string {
   return (
-    `Halo ${managerName}, salam kenal ya Bu. Saya Clara, Finance Controller dari Divisi Finance & Accounting PILARK Composites.\n\n` +
-    `Sehari-hari saya bantu memantau posisi kas dan bank, AR/AP, transaksi Expense Center, serta draft entri di Odoo, sekaligus mengingatkan Ibu kalau ada transaksi yang perlu dicek atau ditindaklanjuti.\n\n` +
-    `Mulai hari ini saya izin kirim update singkat tiap hari kerja jam 08:30 WIB ya Bu. Kapan pun Ibu mau cek angka di Odoo, rapikan draft, atau ada transaksi yang mau diproses, langsung chat saya di sini aja ya.`
+    `Halo ${managerName}, salam kenal ya Bu. Saya Clara, Finance Controller dari Divisi Finance & Accounting PILARK Composites. ` +
+    `Sehari-hari saya akan bantu pantau kas/bank, AR/AP, Expense Center, dan draft Odoo, serta izin kirim update singkat tiap hari kerja jam 08:30 WIB. ` +
+    `Kapan pun Ibu perlu cek data atau tindak lanjut transaksi, langsung chat saya aja ya Bu.`
   );
 }
 
@@ -163,6 +163,22 @@ export async function sendPrivateFinanceWhatsApp(
   } else {
     usedTemplate = updateTemplate;
     storedType = "template";
+    const wibDateLabel = new Intl.DateTimeFormat("id-ID", {
+      timeZone: "Asia/Jakarta",
+      day: "numeric",
+      month: "short",
+      year: "numeric",
+    }).format(new Date());
+    const updateParams = updateTemplate.endsWith("_v2")
+      ? [
+          { type: "text", text: toWhatsAppTemplateParam(name, 60) },
+          { type: "text", text: toWhatsAppTemplateParam(wibDateLabel, 40) },
+          { type: "text", text: toWhatsAppTemplateParam(cleanMsg, 860) },
+        ]
+      : [
+          { type: "text", text: toWhatsAppTemplateParam(name, 60) },
+          { type: "text", text: toWhatsAppTemplateParam(cleanMsg, 900) },
+        ];
     payload = {
       messaging_product: "whatsapp",
       recipient_type: "individual",
@@ -174,10 +190,7 @@ export async function sendPrivateFinanceWhatsApp(
         components: [
           {
             type: "body",
-            parameters: [
-              { type: "text", text: toWhatsAppTemplateParam(name, 60) },
-              { type: "text", text: toWhatsAppTemplateParam(cleanMsg, 900) },
-            ],
+            parameters: updateParams,
           },
         ],
       },
