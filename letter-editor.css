@@ -343,7 +343,14 @@
   justify-content: space-between;
   align-items: center;
   gap: 16px;
-  padding-bottom: 6px;
+}
+
+.lw-head-rule {
+  margin-top: 11px;
+  height: 7px;
+  border-top: 2.5px solid #111820;
+  border-bottom: 1.5px solid #1668c4;
+  box-sizing: border-box;
 }
 
 .lw-head-logo {

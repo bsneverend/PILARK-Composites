@@ -819,7 +819,7 @@
       'Jl. Arteri Kedoya nomor 88C, Desa/Kel Sukabumi Utara<br>' +
       'Kec. Kebon Jeruk, Jakarta Barat 11550<br>' +
       'Email : sales@pilarkomposit.com' +
-      '</div></div>'
+      '</div></div><div class="lw-head-rule" aria-hidden="true"></div>'
     );
   }
 
@@ -1297,7 +1297,8 @@
     *{box-sizing:border-box}
     .lw-preview-sheet{width:794px;height:1123px;background:#ffffff;color:#171b20;font-family:Arial,Helvetica,sans-serif;display:flex;flex-direction:column;position:relative;overflow:hidden;box-sizing:border-box}
     .lw-sheet-header{flex:0 0 auto;padding:44px 68px 0}
-    .lw-head-bar{display:flex;justify-content:space-between;align-items:center;gap:16px;padding-bottom:6px}
+    .lw-head-bar{display:flex;justify-content:space-between;align-items:center;gap:16px}
+    .lw-head-rule{margin-top:11px;height:7px;border-top:2.5px solid #111820;border-bottom:1.5px solid #1668c4;box-sizing:border-box}
     .lw-head-logo{max-width:170px;max-height:46px;object-fit:contain;display:block;flex:none}
     .lw-head-fallback{font-size:23px;font-weight:800;letter-spacing:3px;color:#12416b;line-height:1.05}
     .lw-head-fallback small{display:block;font-size:8px;letter-spacing:4px;margin-top:2px}
