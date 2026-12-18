@@ -248,20 +248,22 @@ async function publishToYouTube(post: Record<string, unknown>): Promise<PublishR
 // META INSTAGRAM GRAPH API v21.0 (REELS, CAROUSEL, DAILY STORIES)
 // ---------------------------------------------------------------------------
 async function waitForIgContainer(containerId: string, token: string): Promise<{ ok: boolean; error?: string }> {
-  for (let i = 0; i < 12; i++) {
+  let lastCode = "";
+  for (let i = 0; i < 32; i++) {
     const r = await fetch(
       `https://graph.facebook.com/v21.0/${encodeURIComponent(containerId)}?fields=status_code,status&access_token=${encodeURIComponent(token)}`,
       { signal: AbortSignal.timeout(12000) },
     );
     const d = await r.json().catch(() => ({}));
     const code = String(d.status_code || "");
+    lastCode = code;
     if (code === "FINISHED" || code === "PUBLISHED") return { ok: true };
     if (code === "ERROR" || code === "EXPIRED") {
       return { ok: false, error: `IG container ${code}: ${d.status || "failed"}` };
     }
-    await new Promise((res) => setTimeout(res, 2500));
+    await new Promise((res) => setTimeout(res, 3000));
   }
-  return { ok: true };
+  return { ok: false, error: `IG container timeout (${lastCode || "IN_PROGRESS"}) setelah 96 detik.` };
 }
 
 async function publishToInstagram(post: Record<string, unknown>, isStory = false): Promise<PublishResult> {
@@ -364,15 +366,32 @@ async function publishToInstagram(post: Record<string, unknown>, isStory = false
       if (!w.ok) return { ok: false, status: "error", detail: w.error };
     }
 
-    const pub = await fetch(`https://graph.facebook.com/v21.0/${encodeURIComponent(igUserId)}/media_publish`, {
-      method: "POST",
-      headers: { "Content-Type": "application/x-www-form-urlencoded" },
-      body: new URLSearchParams({ creation_id: creationId, access_token: token }),
-      signal: AbortSignal.timeout(20000),
-    });
-    const pubData = await pub.json().catch(() => ({}));
-    if (!pub.ok || !pubData.id) {
-      return { ok: false, status: "error", detail: pubData?.error?.message || `IG media_publish HTTP ${pub.status}` };
+    let pubData: Record<string, unknown> = {};
+    let pubOk = false;
+    let lastPubStatus = 0;
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const pub = await fetch(`https://graph.facebook.com/v21.0/${encodeURIComponent(igUserId)}/media_publish`, {
+        method: "POST",
+        headers: { "Content-Type": "application/x-www-form-urlencoded" },
+        body: new URLSearchParams({ creation_id: creationId, access_token: token }),
+        signal: AbortSignal.timeout(20000),
+      });
+      lastPubStatus = pub.status;
+      pubData = await pub.json().catch(() => ({}));
+      if (pub.ok && pubData.id) {
+        pubOk = true;
+        break;
+      }
+      const errTxt = String((pubData as { error?: { message?: string } })?.error?.message || "");
+      if (attempt < 2 && /not available|not ready|processing/i.test(errTxt)) {
+        await new Promise((res) => setTimeout(res, 4000));
+        continue;
+      }
+      break;
+    }
+    if (!pubOk || !pubData.id) {
+      const errMsg = (pubData as { error?: { message?: string } })?.error?.message;
+      return { ok: false, status: "error", detail: errMsg || `IG media_publish HTTP ${lastPubStatus}` };
     }
     return {
       ok: true,
@@ -651,10 +670,22 @@ export async function publishToTikTok(
 
   try {
     if (post.content_type === "video_short") {
-      const endpoint =
-        postMode === "MEDIA_UPLOAD"
-          ? "https://open.tiktokapis.com/v2/post/publish/inbox/video/init/"
-          : "https://open.tiktokapis.com/v2/post/publish/video/init/";
+      // Download video bytes so TikTok FILE_UPLOAD works without PULL_FROM_URL domain-prefix restriction!
+      const mediaRes = await fetch(mediaUrls[0], { signal: AbortSignal.timeout(45000) });
+      if (!mediaRes.ok) {
+        return { ok: false, status: "error", detail: `Gagal unduh video sumber untuk TikTok (${mediaRes.status})` };
+      }
+      const videoBytes = new Uint8Array(await mediaRes.arrayBuffer());
+      const videoSize = videoBytes.byteLength;
+      if (videoSize < 1024) {
+        return { ok: false, status: "error", detail: "Ukuran file video TikTok terlalu kecil / kosong." };
+      }
+      const sourceInfo = {
+        source: "FILE_UPLOAD",
+        video_size: videoSize,
+        chunk_size: videoSize,
+        total_chunk_count: 1,
+      };
 
       const postInfo: Record<string, unknown> = {
         title,
@@ -666,12 +697,16 @@ export async function publishToTikTok(
       if (opts?.brand_content_toggle) postInfo.brand_content_toggle = true;
       if (opts?.brand_organic_toggle) postInfo.brand_organic_toggle = true;
 
-      const reqBody =
-        postMode === "MEDIA_UPLOAD"
-          ? { source_info: { source: "PULL_FROM_URL", video_url: mediaUrls[0] } }
-          : { post_info: postInfo, source_info: { source: "PULL_FROM_URL", video_url: mediaUrls[0] } };
+      let usedInbox = postMode === "MEDIA_UPLOAD";
+      const initEndpoint = usedInbox
+        ? "https://open.tiktokapis.com/v2/post/publish/inbox/video/init/"
+        : "https://open.tiktokapis.com/v2/post/publish/video/init/";
 
-      const r = await fetch(endpoint, {
+      const reqBody = usedInbox
+        ? { source_info: sourceInfo }
+        : { post_info: postInfo, source_info: sourceInfo };
+
+      let r = await fetch(initEndpoint, {
         method: "POST",
         headers: {
           Authorization: `Bearer ${token}`,
@@ -680,42 +715,54 @@ export async function publishToTikTok(
         body: JSON.stringify(reqBody),
         signal: AbortSignal.timeout(25000),
       });
-      const d = await r.json().catch(() => ({}));
-      if (!r.ok || (d?.error?.code && d.error.code !== "ok")) {
+      let d = await r.json().catch(() => ({}));
+
+      // If Direct Post fails because TikTok App Review is still pending, automatically fallback to Inbox Draft FILE_UPLOAD!
+      if ((!r.ok || (d?.error?.code && d.error.code !== "ok")) && !usedInbox) {
         const errMsg = String(d?.error?.message || `TikTok video init HTTP ${r.status}`);
-        // If Direct Post fails because TikTok App Review is still pending, automatically fallback to Inbox Draft!
-        if (postMode !== "MEDIA_UPLOAD" && /unaudited|guidelines|privacy/i.test(errMsg)) {
-          const fb = await fetch("https://open.tiktokapis.com/v2/post/publish/inbox/video/init/", {
+        if (/unaudited|guidelines|privacy|scope|permission/i.test(errMsg)) {
+          usedInbox = true;
+          r = await fetch("https://open.tiktokapis.com/v2/post/publish/inbox/video/init/", {
             method: "POST",
             headers: {
               Authorization: `Bearer ${token}`,
               "Content-Type": "application/json; charset=UTF-8",
             },
-            body: JSON.stringify({ source_info: { source: "PULL_FROM_URL", video_url: mediaUrls[0] } }),
+            body: JSON.stringify({ source_info: sourceInfo }),
             signal: AbortSignal.timeout(25000),
           });
-          const fbd = await fb.json().catch(() => ({}));
-          if (fb.ok && (!fbd?.error?.code || fbd.error.code === "ok")) {
-            return {
-              ok: true,
-              status: "published",
-              external_id: String(fbd?.data?.publish_id || "tiktok_inbox_fallback"),
-              url: "https://www.tiktok.com/@pilark.composites",
-              detail: "Video masuk ke TikTok Inbox Draft (@pilark.composites) — tinggal 1 tap Post di aplikasi TikTok (otomatis Direct Post setelah App Review TikTok selesai).",
-            };
-          }
+          d = await r.json().catch(() => ({}));
         }
-        return { ok: false, status: "error", detail: errMsg };
       }
+
+      if (!r.ok || (d?.error?.code && d.error.code !== "ok") || !d?.data?.upload_url) {
+        return { ok: false, status: "error", detail: d?.error?.message || `TikTok video init HTTP ${r.status}` };
+      }
+
+      const uploadUrl = String(d.data.upload_url);
+      const putRes = await fetch(uploadUrl, {
+        method: "PUT",
+        headers: {
+          "Content-Type": "video/mp4",
+          "Content-Length": String(videoSize),
+          "Content-Range": `bytes 0-${videoSize - 1}/${videoSize}`,
+        },
+        body: videoBytes,
+        signal: AbortSignal.timeout(90000),
+      });
+      if (!putRes.ok) {
+        const putTxt = await putRes.text().catch(() => "");
+        return { ok: false, status: "error", detail: `TikTok FILE_UPLOAD PUT HTTP ${putRes.status}: ${putTxt.slice(0, 160)}` };
+      }
+
       return {
         ok: true,
         status: "published",
-        external_id: String(d?.data?.publish_id || "tiktok_submitted"),
+        external_id: String(d?.data?.publish_id || "tiktok_uploaded"),
         url: "https://www.tiktok.com/@pilark.composites",
-        detail:
-          postMode === "MEDIA_UPLOAD"
-            ? "Video dikirim ke TikTok Inbox Draft (@pilark.composites)."
-            : `Video berhasil dikirim ke TikTok (${privacyLevel}).`,
+        detail: usedInbox
+          ? "Video berhasil di-upload ke TikTok Inbox Draft (@pilark.composites) — tinggal 1 tap Post di aplikasi TikTok."
+          : `Video berhasil di-upload langsung ke TikTok (${privacyLevel}).`,
       };
     }
 
@@ -770,9 +817,18 @@ export async function publishPostSimultaneous(
   tiktokOpts?: TikTokPublishOptions,
 ): Promise<{ overallStatus: string; results: Record<string, PublishResult> }> {
   const platforms: string[] = Array.isArray(post.platforms) ? post.platforms.map(String) : [];
+  const prevResults: Record<string, PublishResult> =
+    post.publish_results && typeof post.publish_results === "object"
+      ? (post.publish_results as Record<string, PublishResult>)
+      : {};
   const results: Record<string, PublishResult> = {};
 
   const jobs = platforms.map(async (plat) => {
+    // Idempotency: NEVER re-upload to a platform that already succeeded!
+    if (prevResults[plat]?.ok === true && prevResults[plat]?.status === "published") {
+      results[plat] = prevResults[plat];
+      return;
+    }
     if (plat === "youtube") {
       results.youtube = await publishToYouTube(post);
     } else if (plat === "instagram") {
