@@ -244,6 +244,19 @@ Deno.serve(async (req: Request) => {
       });
     }
 
+    if (channel === "test_odoo_attachments") {
+      const { odooSearchAttachments } = await import("../_shared/odoo-client.ts");
+      const found = await odooSearchAttachments({
+        search: body?.search ? String(body.search) : null,
+        res_model: body?.res_model ? String(body.res_model) : null,
+        res_id: body?.res_id ? Number(body.res_id) : null,
+      });
+      return new Response(JSON.stringify(found), {
+        status: 200,
+        headers: { ...corsHeaders, "Content-Type": "application/json" },
+      });
+    }
+
     const resolveRecordMedia = async (): Promise<{
       base64: string;
       mimeType: string;
@@ -314,6 +327,8 @@ Deno.serve(async (req: Request) => {
         triggerSource: "finance_private_wa",
         priority: "urgent",
         privateMode: true,
+        executiveWaPhone: getFinanceManagerConfig().phone || undefined,
+        executiveName: managerName,
         threadHistory: history,
         mediaAttachment,
         taskTitle: "Private Finance Manager WhatsApp Reply",
@@ -323,8 +338,9 @@ Deno.serve(async (req: Request) => {
           (isFirstChat
             ? `Karena ini chat pertama dengan ${managerName}, buka dengan perkenalan singkat yang ramah dan natural (sampaikan nama Clara, peran sebagai Finance Controller di Divisi Finance & Accounting PILARK Composites yang siap bantu pantau Odoo, kas/bank, AR/AP, expense, serta bantu update/draft di Odoo kapan saja).\n`
             : "") +
-          `Akses Odoo 3 Tingkat aktif: (1) odoo_read_records / finance_get_odoo_director_snapshot / finance_get_expense_inputs untuk cek live data Odoo, (2) odoo_manage_draft untuk buat/edit Draft, (3) odoo_execute_sensitive_action untuk aksi sensitif (Post/Approve/Pay/Cancel/Delete) yang wajib 2 langkah (buat ref FIN-XXXX dulu, jelaskan singkat dengan bahasa santai lalu cukup minta konfirmasi seperti "kalau oke balas setuju aja ya Bu").${pendingNote}\n` +
-          `Kirim balasan 1 kali saja via finance_send_private_wa (message_kind="reply").`,
+          `DOKUMEN & LAMPIRAN ODOO: Jika ${managerName} menanyakan file/scan/PDF/faktur/PO/bukti bayar di Odoo atau minta dikirimkan filenya, WAJIB panggil odoo_list_attachments lebih dulu (cari nama vendor / nomor BILL / nomor PO lintas semua modul Odoo), lalu kirim file ASLINYA langsung ke WA via odoo_send_attachment_wa. DILARANG KERAS mengaku mengirim file/salinan dokumen jika odoo_send_attachment_wa belum benar-benar dieksekusi dengan ok=true!\n` +
+          `Akses Odoo 3 Tingkat aktif: (1) odoo_read_records / odoo_list_attachments / finance_get_odoo_director_snapshot / finance_get_expense_inputs untuk cek live data Odoo, (2) odoo_manage_draft untuk buat/edit Draft, (3) odoo_execute_sensitive_action untuk aksi sensitif (Post/Approve/Pay/Cancel/Delete) yang wajib 2 langkah (buat ref FIN-XXXX dulu, jelaskan singkat dengan bahasa santai lalu cukup minta konfirmasi seperti "kalau oke balas setuju aja ya Bu").${pendingNote}\n` +
+          `Kirim balasan 1 kali saja via finance_send_private_wa (message_kind="reply") kecuali sudah mengirim file lengkap dengan caption jelas via odoo_send_attachment_wa.`,
       });
       return new Response(JSON.stringify({ ok: res.ok, private: true }), {
         headers: { ...corsHeaders, "Content-Type": "application/json" },
@@ -451,6 +467,9 @@ Deno.serve(async (req: Request) => {
       const rdVisualTip = targetAgent === "content_rd"
         ? `\nKEMAMPUAN KIRIM GAMBAR VISUAL R&D: Jika ${execMember.short_name} meminta screenshot jadwal, gambar timetable, Gantt chart, grafik progres, atau visual progress report riset, LANGSUNG panggil tool research_send_visual_report_wa (pilih report_type="progress_report" untuk grafik progres KPI & Group 1–11, atau report_type="gantt_timetable" dengan opsional group_code mis. "8" atau "8.1" untuk tampilan Gantt jadwal). Kamu boleh mengirim gambar via research_send_visual_report_wa dan menyertakan pengantar singkat di caption atau via executive_send_private_wa.`
         : "";
+      const odooAttachmentTip = ["finance", "ops", "sales", "admin_ga", "coo"].includes(targetAgent)
+        ? `\nDOKUMEN & LAMPIRAN ODOO (WAJIB PATUH): Jika ${execMember.short_name} bertanya apakah ada file/scan/PDF/faktur/PO/bukti bayar di Odoo atau meminta dikirimkan dokumennya, WAJIB panggil odoo_list_attachments (otomatis mencari lintas Bill/Invoice/Jurnal, PO, SO, Expense, dan Payment dalam 1 panggilan!) lalu kirim file PDF/gambar ASLINYA ke WhatsApp via odoo_send_attachment_wa. DILARANG KERAS mengaku "Ini salinan dokumennya" atau "Sudah saya kirim filenya" jika kamu belum benar-benar mengeksekusi odoo_send_attachment_wa dengan hasil ok=true!`
+        : "";
       const mediaNote = mediaAttachment
         ? `\nLAMPIRAN VISUAL: ${execMember.short_name} melampirkan gambar/screenshot/dokumen secara langsung pada pesan ini${mediaAttachment.filename ? ` (${mediaAttachment.filename})` : ""}. Amati seluruh isi teks, kolom, tanggal, angka, kode WBS, atau detail visual di gambar secara cermat dan bandingkan dengan data live sistem Anda sebelum menjawab!`
         : "";
@@ -472,14 +491,18 @@ Deno.serve(async (req: Request) => {
           (switchedAgent
             ? `Karena ini awal obrolan atau baru berpindah ke Anda, buka dengan menyapa natural sambil menyebut nama Anda secara ringan (mis. "Halo ${execMember.short_name}, ini ${agentInfo.name}..." atau "Siap ${execMember.short_name}, ini ${agentInfo.name}...") supaya ${execMember.short_name} langsung tahu sedang berbicara dengan ${agentInfo.name}.\n`
             : "") +
-          `Periksa data live CMS/ERP/Odoo menggunakan tools Anda sebelum menjawab pertanyaan angka/status agar 100% akurat (jangan mengarang data).${pendingOdooNote}${rdVisualTip}\n` +
+          `Periksa data live CMS/ERP/Odoo menggunakan tools Anda sebelum menjawab pertanyaan angka/status agar 100% akurat (jangan mengarang data).${pendingOdooNote}${rdVisualTip}${odooAttachmentTip}\n` +
           `${rosterTip}\n` +
-          `WAJIB kirim balasan 1 kali saja via tool executive_send_private_wa (kecuali kamu sudah mengirim gambar lengkap dengan caption jelas via research_send_visual_report_wa dan tidak perlu pesan teks tambahan).`,
+          `WAJIB kirim balasan 1 kali saja via tool executive_send_private_wa (kecuali kamu sudah mengirim file/gambar lengkap dengan caption jelas via odoo_send_attachment_wa atau research_send_visual_report_wa dan tidak perlu pesan teks tambahan).`,
       });
 
-      // Safety net: if model answered directly without calling executive_send_private_wa or research_send_visual_report_wa, deliver its reply cleanly
+      // Safety net: if model answered directly without calling a WA delivery tool, deliver its reply cleanly
       const calledPrivateSend = (res.toolTrace || []).some(
-        (t) => (t.tool === "executive_send_private_wa" || t.tool === "research_send_visual_report_wa") && t.status === "executed",
+        (t) =>
+          (t.tool === "executive_send_private_wa" ||
+            t.tool === "research_send_visual_report_wa" ||
+            t.tool === "odoo_send_attachment_wa") &&
+          t.status === "executed",
       );
       if (!calledPrivateSend && res.answer && res.answer.trim()) {
         await sendPrivateExecutiveWhatsApp(adminDb, {

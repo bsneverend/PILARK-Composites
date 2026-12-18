@@ -24,14 +24,17 @@ import {
   sendPrivateExecutiveWhatsApp,
   sendResearchTeamWhatsApp,
   sendWhatsAppImageMedia,
+  sendWhatsAppFileMedia,
   getFinanceManagerConfig,
 } from "./whatsapp.ts";
 import { generateResearchVisualReportPng } from "./research-visual-report.ts";
 import {
   executeOdooSensitiveActionNow,
   inspectOdooTargetSnapshot,
+  odooDownloadAttachmentBinary,
   odooManageDraft,
   odooReadRecords,
+  odooSearchAttachments,
 } from "./odoo-client.ts";
 
 export interface ToolContext {
@@ -1169,6 +1172,88 @@ export const PILARK_TOOLS: Record<string, ToolDeclaration> = {
         limit: Number(args.limit || 20),
         order: String(args.order || "id desc"),
       });
+    },
+  },
+
+  odoo_list_attachments: {
+    name: "odoo_list_attachments",
+    description:
+      "Search real uploaded files/PDFs/images/payment proofs (ir.attachment) across Odoo Bills/Invoices/Journals (account.move), Purchase Orders (purchase.order), Sales Orders, Expenses (hr.expense), and Payments (account.payment) in ONE fast call. Always use this BEFORE saying whether a document or scan exists in Odoo!",
+    cms_module: "finance",
+    parameters: {
+      type: "OBJECT",
+      properties: {
+        search: {
+          type: "STRING",
+          description: "Vendor name, bill number, PO number, or invoice ref, e.g. 'Havisena', 'Harsa', 'BILL/2026/11/0003', 'PO.007.1111.26', '105/INV'.",
+        },
+        res_model: { type: "STRING", description: "Optional exact Odoo model e.g. 'account.move', 'purchase.order', 'hr.expense'." },
+        res_id: { type: "INTEGER", description: "Optional exact Odoo record ID." },
+        limit: { type: "INTEGER", description: "Max attachments to return (default 20)." },
+      },
+    },
+    execute: async (args) => {
+      return await odooSearchAttachments({
+        search: args.search ? String(args.search) : null,
+        res_model: args.res_model ? String(args.res_model) : null,
+        res_id: args.res_id ? Number(args.res_id) : null,
+        limit: args.limit ? Number(args.limit) : 20,
+      });
+    },
+  },
+
+  odoo_send_attachment_wa: {
+    name: "odoo_send_attachment_wa",
+    description:
+      "Download a real PDF, image, or document attachment from Odoo (by attachment_id from odoo_list_attachments) and ACTUALLY send the file directly into the current private Management / Finance Manager WhatsApp chat.",
+    cms_module: "finance",
+    parameters: {
+      type: "OBJECT",
+      required: ["attachment_id"],
+      properties: {
+        attachment_id: { type: "INTEGER", description: "Exact attachment_id returned by odoo_list_attachments." },
+        caption: { type: "STRING", description: "Short, warm plain-text Indonesian caption describing the document (no Markdown)." },
+      },
+    },
+    execute: async (args, ctx) => {
+      const targetPhone = ctx.executiveWaPhone || "";
+      if (!ctx.privateMode || !targetPhone) {
+        return {
+          ok: false,
+          error: "Pengiriman lampiran dokumen Odoo hanya diizinkan pada chat WhatsApp private Manajemen / Finance Manager.",
+        };
+      }
+      const attId = Math.round(Number(args.attachment_id || 0));
+      const dl = await odooDownloadAttachmentBinary(attId);
+      if (!dl.ok || !dl.bytes) {
+        return { ok: false, error: dl.error || `Gagal mengunduh attachment #${attId} dari Odoo.` };
+      }
+
+      const channel = ctx.agentKey === "finance" && targetPhone === getFinanceManagerConfig().phone
+        ? "finance_private"
+        : "executive_private";
+      const sendRes = await sendWhatsAppFileMedia(ctx.adminDb, {
+        waPhone: targetPhone,
+        fileBytes: dl.bytes,
+        mimeType: dl.mimetype || "application/pdf",
+        filename: dl.name || `odoo-doc-${attId}.pdf`,
+        caption: args.caption
+          ? String(args.caption)
+          : `Lampiran asli dari Odoo: ${dl.name}${dl.res_name ? ` (${dl.res_name})` : ""}`,
+        channel,
+        agentKey: ctx.agentKey || "finance",
+      });
+
+      return {
+        ok: sendRes.ok,
+        attachment_id: attId,
+        filename: dl.name,
+        mimetype: dl.mimetype,
+        media_type: sendRes.media_type || null,
+        media_id: sendRes.media_id || null,
+        message_id: sendRes.message_id || null,
+        error: sendRes.error || null,
+      };
     },
   },
 

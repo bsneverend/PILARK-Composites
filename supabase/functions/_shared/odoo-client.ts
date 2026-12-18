@@ -418,3 +418,238 @@ export async function executeOdooSensitiveActionNow(args: {
     error: `action_type tidak dikenal: "${actionType}". Gunakan "call_method", "write_record", atau "unlink_record".`,
   };
 }
+
+// ============================================================================
+// ODOO ATTACHMENTS: SMART CROSS-MODEL SEARCH & BINARY DOWNLOAD (ir.attachment)
+// ============================================================================
+const ALLOWED_ATTACHMENT_MIMES = [
+  "application/pdf",
+  "image/png",
+  "image/jpeg",
+  "image/jpg",
+  "image/webp",
+  "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+  "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+  "application/msword",
+  "application/vnd.ms-excel",
+  "text/csv",
+];
+
+function isBusinessAttachment(att: Record<string, unknown>): boolean {
+  const mime = String(att.mimetype || "").toLowerCase();
+  const name = String(att.name || "").toLowerCase();
+  if (!name || name.endsWith(".css") || name.endsWith(".js") || name.endsWith(".scss") || name.endsWith(".map")) {
+    return false;
+  }
+  if (mime.startsWith("image/") || mime === "application/pdf") return true;
+  if (ALLOWED_ATTACHMENT_MIMES.includes(mime)) return true;
+  return /\.(pdf|png|jpe?g|webp|xlsx?|docx?|csv)$/i.test(name);
+}
+
+export async function odooSearchAttachments(opts: {
+  search?: string | null;
+  res_model?: string | null;
+  res_id?: number | null;
+  limit?: number;
+}): Promise<Record<string, unknown>> {
+  const search = String(opts.search || "").trim();
+  const resModel = String(opts.res_model || "").trim();
+  const resId = Number(opts.res_id || 0) || null;
+  const limit = Math.max(1, Math.min(30, Number(opts.limit || 20)));
+
+  const foundById = new Map<number, Record<string, unknown>>();
+  const matchedRecords: Array<Record<string, unknown>> = [];
+
+  const fetchAttsFor = async (model: string, ids: number[]) => {
+    if (!ids.length) return;
+    try {
+      const raw = await odooJson2("ir.attachment", "search_read", {
+        domain: [
+          ["res_model", "=", model],
+          ["res_id", "in", ids.slice(0, 20)],
+          ["type", "=", "binary"],
+        ],
+        fields: ["id", "name", "mimetype", "file_size", "res_model", "res_id", "res_name", "create_date"],
+        limit: 30,
+        order: "id desc",
+      });
+      for (const a of normalizeOdooRecords(raw)) {
+        if (isBusinessAttachment(a) && Number(a.id)) foundById.set(Number(a.id), a);
+      }
+    } catch {
+      // Non-fatal
+    }
+  };
+
+  if (resModel && resId) {
+    await fetchAttsFor(resModel, [resId]);
+  }
+
+  if (search) {
+    // Search simultaneously across ir.attachment name, account.move (bills/invoices/journals), purchase.order, sale.order, hr.expense, account.payment
+    const [directAtts, moves, pos, sos, exps, pays] = await Promise.all([
+      odooJson2("ir.attachment", "search_read", {
+        domain: [
+          ["type", "=", "binary"],
+          ["res_model", "in", ["account.move", "purchase.order", "sale.order", "hr.expense", "hr.expense.sheet", "account.payment", "mail.message"]],
+          "|",
+          ["name", "ilike", search],
+          ["res_name", "ilike", search],
+        ],
+        fields: ["id", "name", "mimetype", "file_size", "res_model", "res_id", "res_name", "create_date"],
+        limit: 20,
+        order: "id desc",
+      }).then(normalizeOdooRecords).catch(() => []),
+      odooJson2("account.move", "search_read", {
+        domain: [
+          "|", "|", "|",
+          ["name", "ilike", search],
+          ["ref", "ilike", search],
+          ["invoice_origin", "ilike", search],
+          ["partner_id.name", "ilike", search],
+        ],
+        fields: ["id", "name", "ref", "move_type", "partner_id", "amount_total", "state", "invoice_origin"],
+        limit: 12,
+        order: "id desc",
+      }).then(normalizeOdooRecords).catch(() => []),
+      odooJson2("purchase.order", "search_read", {
+        domain: [
+          "|", "|",
+          ["name", "ilike", search],
+          ["partner_ref", "ilike", search],
+          ["partner_id.name", "ilike", search],
+        ],
+        fields: ["id", "name", "partner_ref", "partner_id", "amount_total", "state", "invoice_ids"],
+        limit: 10,
+        order: "id desc",
+      }).then(normalizeOdooRecords).catch(() => []),
+      odooJson2("sale.order", "search_read", {
+        domain: [
+          "|",
+          ["name", "ilike", search],
+          ["partner_id.name", "ilike", search],
+        ],
+        fields: ["id", "name", "partner_id", "amount_total", "state"],
+        limit: 8,
+        order: "id desc",
+      }).then(normalizeOdooRecords).catch(() => []),
+      odooJson2("hr.expense", "search_read", {
+        domain: [
+          "|",
+          ["name", "ilike", search],
+          ["employee_id.name", "ilike", search],
+        ],
+        fields: ["id", "name", "total_amount", "state"],
+        limit: 10,
+        order: "id desc",
+      }).then(normalizeOdooRecords).catch(() => []),
+      odooJson2("account.payment", "search_read", {
+        domain: [
+          "|", "|",
+          ["name", "ilike", search],
+          ["memo", "ilike", search],
+          ["partner_id.name", "ilike", search],
+        ],
+        fields: ["id", "name", "partner_id", "amount", "state", "move_id"],
+        limit: 10,
+        order: "id desc",
+      }).then(normalizeOdooRecords).catch(() => []),
+    ]);
+
+    for (const a of directAtts) {
+      if (isBusinessAttachment(a) && Number(a.id)) foundById.set(Number(a.id), a);
+    }
+
+    const moveIds = new Set<number>(moves.map((m: any) => Number(m.id)).filter(Boolean));
+    for (const po of pos) {
+      matchedRecords.push({ model: "purchase.order", id: po.id, name: po.name, ref: po.partner_ref, partner: po.partner_id, amount: po.amount_total, state: po.state });
+      if (Array.isArray(po.invoice_ids)) {
+        for (const invId of po.invoice_ids) {
+          if (Number(invId)) moveIds.add(Number(invId));
+        }
+      }
+    }
+    for (const m of moves) {
+      matchedRecords.push({ model: "account.move", id: m.id, name: m.name, ref: m.ref, origin: m.invoice_origin, partner: m.partner_id, amount: m.amount_total, state: m.state });
+    }
+    for (const p of pays) {
+      const mId = Array.isArray(p.move_id) ? Number(p.move_id[0]) : Number(p.move_id || 0);
+      if (mId) moveIds.add(mId);
+    }
+
+    await Promise.all([
+      fetchAttsFor("account.move", Array.from(moveIds)),
+      fetchAttsFor("purchase.order", pos.map((x: any) => Number(x.id)).filter(Boolean)),
+      fetchAttsFor("sale.order", sos.map((x: any) => Number(x.id)).filter(Boolean)),
+      fetchAttsFor("hr.expense", exps.map((x: any) => Number(x.id)).filter(Boolean)),
+      fetchAttsFor("account.payment", pays.map((x: any) => Number(x.id)).filter(Boolean)),
+    ]);
+  }
+
+  const attachments = Array.from(foundById.values())
+    .sort((a: any, b: any) => Number(b.id) - Number(a.id))
+    .slice(0, limit)
+    .map((a: any) => ({
+      attachment_id: Number(a.id),
+      name: String(a.name || ""),
+      mimetype: String(a.mimetype || ""),
+      file_size_kb: Math.round((Number(a.file_size || 0) / 1024) * 10) / 10,
+      res_model: String(a.res_model || ""),
+      res_id: Number(a.res_id || 0),
+      res_name: String(a.res_name || ""),
+      create_date: String(a.create_date || ""),
+    }));
+
+  return {
+    ok: true,
+    query: search || `${resModel}#${resId}`,
+    attachments_count: attachments.length,
+    attachments,
+    matched_odoo_records: matchedRecords.slice(0, 15),
+  };
+}
+
+export async function odooDownloadAttachmentBinary(attachmentId: number): Promise<{
+  ok: boolean;
+  id?: number;
+  name?: string;
+  mimetype?: string;
+  bytes?: Uint8Array;
+  res_model?: string;
+  res_name?: string;
+  error?: string;
+}> {
+  if (!Number.isInteger(attachmentId) || attachmentId <= 0) {
+    return { ok: false, error: "attachment_id tidak valid." };
+  }
+  const raw = await odooJson2("ir.attachment", "read", {
+    ids: [attachmentId],
+    fields: ["id", "name", "mimetype", "datas", "file_size", "res_model", "res_id", "res_name"],
+  });
+  const rows = normalizeOdooRecords(raw);
+  const att = rows[0];
+  if (!att) return { ok: false, error: `Attachment #${attachmentId} tidak ditemukan di Odoo.` };
+  if (!isBusinessAttachment(att)) {
+    return { ok: false, error: `Attachment #${attachmentId} (${att.name}) bukan file dokumen/gambar bisnis yang valid.` };
+  }
+  const b64 = String(att.datas || "").replace(/\s+/g, "");
+  if (!b64) return { ok: false, error: `Attachment #${attachmentId} (${att.name}) tidak memiliki konten binary di Odoo.` };
+
+  const binStr = atob(b64);
+  if (binStr.length > 16 * 1024 * 1024) {
+    return { ok: false, error: `Ukuran file ${att.name} melebihi batas 16 MB untuk pengiriman cepat via WhatsApp.` };
+  }
+  const bytes = new Uint8Array(binStr.length);
+  for (let i = 0; i < binStr.length; i++) bytes[i] = binStr.charCodeAt(i);
+
+  return {
+    ok: true,
+    id: Number(att.id),
+    name: String(att.name || `odoo-attachment-${attachmentId}`),
+    mimetype: String(att.mimetype || "application/pdf"),
+    bytes,
+    res_model: String(att.res_model || ""),
+    res_name: String(att.res_name || ""),
+  };
+}
+

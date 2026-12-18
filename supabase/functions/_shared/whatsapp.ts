@@ -716,6 +716,139 @@ export async function sendWhatsAppImageMedia(
   return { ok: true, media_id: mediaId, message_id: wamid };
 }
 
+export async function sendWhatsAppFileMedia(
+  db: any,
+  opts: {
+    waPhone: string;
+    fileBytes: Uint8Array;
+    mimeType: string;
+    filename: string;
+    caption?: string;
+    channel: "executive_private" | "finance_private" | "research_team";
+    agentKey?: string;
+    teamMemberId?: string | null;
+    memberName?: string;
+    memberRole?: string | null;
+  },
+): Promise<{ ok: boolean; media_id?: string | null; message_id?: string | null; media_type?: "image" | "document"; error?: string }> {
+  const { apiToken, phoneId, graphVersion } = getWhatsAppConfig();
+  const targetPhone = normalizeWaPhone(opts.waPhone);
+  if (!apiToken || !phoneId || !targetPhone) {
+    return { ok: false, error: "WhatsApp API atau nomor tujuan tidak valid." };
+  }
+
+  const rawMime = String(opts.mimeType || "application/pdf").split(";")[0].trim().toLowerCase();
+  const isImage = rawMime === "image/png" || rawMime === "image/jpeg" || rawMime === "image/webp";
+  const uploadMime = isImage ? rawMime : (rawMime || "application/pdf");
+  const safeFilename = String(opts.filename || (isImage ? "pilark-document.png" : "pilark-document.pdf")).trim();
+
+  // 1. Upload file bytes to Meta WhatsApp Cloud API Media endpoint
+  const form = new FormData();
+  form.append("messaging_product", "whatsapp");
+  form.append("type", uploadMime);
+  form.append("file", new Blob([opts.fileBytes], { type: uploadMime }), safeFilename);
+
+  let uploadRes: Response;
+  let uploadJson: any = {};
+  try {
+    uploadRes = await fetch(`https://graph.facebook.com/${graphVersion}/${phoneId}/media`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${apiToken}` },
+      body: form,
+    });
+    uploadJson = await uploadRes.json().catch(() => ({}));
+  } catch (err) {
+    return { ok: false, error: `Meta media upload network error: ${err instanceof Error ? err.message : String(err)}` };
+  }
+
+  if (!uploadRes.ok || !uploadJson?.id) {
+    const diag = diagnoseMetaError(uploadJson, "Meta file upload failed");
+    return { ok: false, error: diag.user_message };
+  }
+
+  const mediaId = String(uploadJson.id);
+  const cleanCaption = sanitizeWhatsAppText(String(opts.caption || "")).slice(0, 1000);
+  const waMsgType: "image" | "document" = isImage ? "image" : "document";
+
+  const payload = isImage
+    ? {
+        messaging_product: "whatsapp",
+        recipient_type: "individual",
+        to: targetPhone,
+        type: "image",
+        image: { id: mediaId, ...(cleanCaption ? { caption: cleanCaption } : {}) },
+      }
+    : {
+        messaging_product: "whatsapp",
+        recipient_type: "individual",
+        to: targetPhone,
+        type: "document",
+        document: {
+          id: mediaId,
+          filename: safeFilename,
+          ...(cleanCaption ? { caption: cleanCaption } : {}),
+        },
+      };
+
+  let msgRes: Response;
+  let msgJson: any = {};
+  try {
+    msgRes = await fetch(`https://graph.facebook.com/${graphVersion}/${phoneId}/messages`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${apiToken}`, "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+    msgJson = await msgRes.json().catch(() => ({}));
+  } catch (err) {
+    return { ok: false, error: `Meta file send network error: ${err instanceof Error ? err.message : String(err)}` };
+  }
+
+  if (!msgRes.ok) {
+    const diag = diagnoseMetaError(msgJson, "Meta rejected WhatsApp file message");
+    return { ok: false, media_id: mediaId, error: diag.user_message };
+  }
+
+  const wamid = msgJson?.messages?.[0]?.id ?? null;
+
+  if (opts.channel === "executive_private") {
+    await db.from("executive_whatsapp_private_messages").insert({
+      wa_id: targetPhone,
+      wa_message_id: wamid,
+      direction: "outbound",
+      agent_key: opts.agentKey || "finance",
+      message_type: waMsgType,
+      message_text: cleanCaption || `[Dokumen: ${safeFilename}]`,
+      delivery_status: "sent",
+      raw_payload: { delivered_via: `executive_private_${waMsgType}`, media_id: mediaId, filename: safeFilename },
+    });
+  } else if (opts.channel === "finance_private") {
+    await db.from("finance_whatsapp_private_messages").insert({
+      wa_id: targetPhone,
+      wa_message_id: wamid,
+      direction: "outbound",
+      message_kind: "reply",
+      message_type: waMsgType,
+      message_text: cleanCaption || `[Dokumen: ${safeFilename}]`,
+      delivery_status: "sent",
+      raw_payload: { delivered_via: `finance_private_${waMsgType}`, media_id: mediaId, filename: safeFilename },
+    });
+  } else {
+    await db.from("research_wa_messages").insert({
+      team_member_id: opts.teamMemberId ?? null,
+      member_name: opts.memberName || "R&D Team",
+      member_role: opts.memberRole ?? null,
+      wa_phone: targetPhone,
+      wa_message_id: wamid,
+      direction: "outbound",
+      message_type: waMsgType,
+      message_text: cleanCaption || `[Dokumen: ${safeFilename}]`,
+      media_summary: safeFilename,
+    });
+  }
+
+  return { ok: true, media_id: mediaId, message_id: wamid, media_type: waMsgType };
+}
+
 export interface MetaErrorDiagnosis {
   code: number | null;
   subcode: number | null;

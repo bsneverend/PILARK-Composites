@@ -396,10 +396,18 @@ export async function runAgentTask(opts: RunAgentOptions): Promise<RunAgentResul
   for (const p of (policyRows || []) as PolicyRow[]) policyMap.set(p.tool_name, p);
 
   const baseAllowed = Array.isArray(agent.allowed_tools) ? [...agent.allowed_tools] : [];
-  const allowedToolNames =
-    isPrivate && opts.executiveWaPhone
-      ? Array.from(new Set([...baseAllowed.filter((n) => n !== "finance_send_private_wa"), "executive_send_private_wa"]))
-      : baseAllowed;
+  const isExecPrivateChannel = isPrivate && opts.triggerSource === "executive_private_wa" && Boolean(opts.executiveWaPhone);
+  const canUsePrivateOdooAttachments =
+    isPrivate &&
+    (Boolean(opts.executiveWaPhone) || opts.triggerSource === "finance_private_wa") &&
+    ["finance", "ops", "sales", "admin_ga", "coo"].includes(agent.agent_key);
+  const extraPrivateTools = [
+    ...(isExecPrivateChannel ? ["executive_send_private_wa"] : []),
+    ...(canUsePrivateOdooAttachments ? ["odoo_list_attachments", "odoo_send_attachment_wa"] : []),
+  ];
+  const allowedToolNames = isExecPrivateChannel
+    ? Array.from(new Set([...baseAllowed.filter((n) => n !== "finance_send_private_wa"), ...extraPrivateTools]))
+    : Array.from(new Set([...baseAllowed, ...extraPrivateTools]));
   const activeDeclarations = allowedToolNames
     .filter((name) => Boolean(PILARK_TOOLS[name]) && policyMap.get(name)?.execution_policy !== "disabled")
     .map((name) => {
@@ -520,7 +528,7 @@ OPERATIONAL & HUMAN-FIRST COMMUNICATION STANDARD (PILARK COMPOSITES):
 
   try {
     const exhaustedModels = new Set<string>();
-    const maxSteps = depth > 0 ? 4 : 5;
+    const maxSteps = depth > 0 ? 4 : 7;
 
     for (let step = 0; step < maxSteps; step++) {
       const payload: Record<string, unknown> = {
@@ -669,10 +677,38 @@ OPERATIONAL & HUMAN-FIRST COMMUNICATION STANDARD (PILARK COMPOSITES):
       contents.push({ role: "user", parts: responseParts });
     }
 
+    // If tool loop ended at maxSteps without a final text turn, force one tool-less synthesis reply so we NEVER return a robotic placeholder!
+    if (!finalAnswer) {
+      try {
+        contents.push({
+          role: "user",
+          parts: [
+            {
+              text: "Sekarang rangkum semua hasil pengecekan tool di atas menjadi jawaban langsung yang natural, hangat, jelas, dan jujur dalam Bahasa Indonesia (tanpa Markdown ** atau *). Jangan sebut istilah teknis/tool internal.",
+            },
+          ],
+        });
+        const { data: synthData } = await callGeminiWithFallback(
+          geminiApiKey,
+          geminiModels,
+          {
+            system_instruction: { parts: [{ text: systemPrompt }] },
+            contents,
+            generationConfig: { temperature: 0.25, maxOutputTokens: 1536 },
+          },
+          exhaustedModels,
+        );
+        const sParts = (Array.isArray(synthData?.candidates) ? (synthData.candidates[0] as any)?.content?.parts : []) || [];
+        finalAnswer = sParts.map((p: Record<string, unknown>) => String(p.text || "")).join("").trim();
+      } catch (synthErr) {
+        console.warn("Final synthesis fallback error:", synthErr);
+      }
+    }
+
     if (!finalAnswer) {
       finalAnswer = approvalsCreated.length
-        ? `Tugas selesai diproses. ${approvalsCreated.length} aksi penting telah dimasukkan ke Approval Queue untuk persetujuan Anda.`
-        : "Tugas selesai dijalankan.";
+        ? `Siap, ${approvalsCreated.length} aksi penting sudah saya siapkan di Approval Queue untuk ditinjau ya.`
+        : "Maaf, barusan pengecekan datanya memakan cukup banyak langkah sehingga terpotong. Boleh sebutkan lagi nomor dokumen atau hal spesifik yang ingin dicek biar saya langsung periksa lebih cepat?";
     }
 
     const finalTaskStatus = approvalsCreated.length > 0 ? "awaiting_approval" : "completed";
