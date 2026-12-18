@@ -154,6 +154,121 @@ Deno.serve(async (req: Request) => {
       });
     }
 
+    if (action === "update_business_profile") {
+      if (!isServiceCall) return jsonResponse({ error: "Forbidden" }, 403);
+      const { apiToken, phoneId, graphVersion } = getWhatsAppConfig();
+      if (!apiToken || !phoneId) {
+        return jsonResponse({ ok: false, error: "WHATSAPP_ACCESS_TOKEN atau WHATSAPP_PHONE_NUMBER_ID belum diatur." }, 400);
+      }
+
+      // 1. Read current WhatsApp Business Profile
+      const curRes = await fetch(
+        `https://graph.facebook.com/${graphVersion}/${phoneId}/whatsapp_business_profile?fields=about,address,description,email,profile_picture_url,websites,vertical`,
+        { headers: { Authorization: `Bearer ${apiToken}` } },
+      );
+      const curJson = await curRes.json().catch(() => ({}));
+      const currentProfile = Array.isArray(curJson?.data) ? curJson.data[0] || {} : {};
+
+      let profileHandle: string | null = null;
+      if (body.image_base64) {
+        const appId = String(body.app_id || Deno.env.get("META_APP_ID") || "1731415712330481").trim();
+        const mimeType = String(body.mime_type || "image/jpeg").trim();
+        const rawB64 = String(body.image_base64).replace(/^data:[^;]+;base64,/, "").replace(/\s/g, "");
+        const binStr = atob(rawB64);
+        const bytes = new Uint8Array(binStr.length);
+        for (let i = 0; i < binStr.length; i++) bytes[i] = binStr.charCodeAt(i);
+
+        // 2a. Start Meta Resumable Upload Session
+        const sessRes = await fetch(
+          `https://graph.facebook.com/${graphVersion}/${encodeURIComponent(appId)}/uploads?file_length=${bytes.byteLength}&file_type=${encodeURIComponent(mimeType)}`,
+          {
+            method: "POST",
+            headers: { Authorization: `Bearer ${apiToken}` },
+          },
+        );
+        const sessJson = await sessRes.json().catch(() => ({}));
+        if (!sessRes.ok || !sessJson?.id) {
+          return jsonResponse({
+            ok: false,
+            step: "create_upload_session",
+            error: sessJson?.error?.message || "Failed to start Meta upload session",
+            raw: sessJson,
+            current_profile: currentProfile,
+          });
+        }
+
+        // 2b. Upload raw bytes to session to receive profile_picture_handle ("h")
+        const upRes = await fetch(
+          `https://graph.facebook.com/${graphVersion}/${sessJson.id}`,
+          {
+            method: "POST",
+            headers: {
+              Authorization: `OAuth ${apiToken}`,
+              file_offset: "0",
+              "Content-Type": mimeType,
+            },
+            body: bytes,
+          },
+        );
+        const upJson = await upRes.json().catch(() => ({}));
+        if (!upRes.ok || !upJson?.h) {
+          return jsonResponse({
+            ok: false,
+            step: "upload_bytes",
+            error: upJson?.error?.message || "Failed to upload avatar bytes to Meta",
+            raw: upJson,
+            current_profile: currentProfile,
+          });
+        }
+        profileHandle = String(upJson.h);
+      }
+
+      // 3. Patch WhatsApp Business Profile (only fill optional text fields if currently empty unless explicitly passed)
+      const updatePayload: Record<string, unknown> = {
+        messaging_product: "whatsapp",
+      };
+      if (profileHandle) updatePayload.profile_picture_handle = profileHandle;
+      if (body.about || !currentProfile.about) {
+        updatePayload.about = String(body.about || "PILARK Composites — Industrial FRP, GRP & GFRP Solutions");
+      }
+      if (body.description || !currentProfile.description) {
+        updatePayload.description = String(
+          body.description ||
+            "PT Panca Integra Laguna Reksa (PILARK Composites) — Solusi manufaktur & rekayasa material komposit FRP, GRP, dan GFRP untuk proyek industri & infrastruktur Indonesia.",
+        );
+      }
+      if (body.websites || !Array.isArray(currentProfile.websites) || currentProfile.websites.length === 0) {
+        updatePayload.websites = Array.isArray(body.websites) ? body.websites : ["https://pilarkomposit.com"];
+      }
+      if (body.vertical || !currentProfile.vertical) {
+        updatePayload.vertical = String(body.vertical || "INDUS");
+      }
+
+      const patchRes = await fetch(
+        `https://graph.facebook.com/${graphVersion}/${phoneId}/whatsapp_business_profile`,
+        {
+          method: "POST",
+          headers: { Authorization: `Bearer ${apiToken}`, "Content-Type": "application/json" },
+          body: JSON.stringify(updatePayload),
+        },
+      );
+      const patchJson = await patchRes.json().catch(() => ({}));
+
+      // 4. Re-read live profile to confirm profile_picture_url is live
+      const verifyRes = await fetch(
+        `https://graph.facebook.com/${graphVersion}/${phoneId}/whatsapp_business_profile?fields=about,address,description,email,profile_picture_url,websites,vertical`,
+        { headers: { Authorization: `Bearer ${apiToken}` } },
+      );
+      const verifyJson = await verifyRes.json().catch(() => ({}));
+      const updatedProfile = Array.isArray(verifyJson?.data) ? verifyJson.data[0] || {} : {};
+
+      return jsonResponse({
+        ok: patchRes.ok,
+        patch_result: patchJson,
+        profile: updatedProfile,
+      });
+    }
+
     if (action === "send_finance_intro") {
       if (!isServiceCall) return jsonResponse({ error: "Forbidden" }, 403);
       const force = Boolean(body.force);
