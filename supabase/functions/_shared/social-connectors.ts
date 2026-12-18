@@ -306,7 +306,7 @@ async function publishToInstagram(post: Record<string, unknown>, isStory = false
         media_type: "REELS",
         video_url: mediaUrls[0],
         caption,
-        share_to_feed: "true",
+        share_to_feed: "false",
         access_token: token,
       };
       if (post.cover_url) payload.cover_url = String(post.cover_url);
@@ -360,6 +360,8 @@ async function publishToInstagram(post: Record<string, unknown>, isStory = false
       const cd = await cr.json().catch(() => ({}));
       if (!cr.ok || !cd.id) return { ok: false, status: "error", detail: cd?.error?.message || `IG Image init HTTP ${cr.status}` };
       creationId = String(cd.id);
+      const w = await waitForIgContainer(creationId, token);
+      if (!w.ok) return { ok: false, status: "error", detail: w.error };
     }
 
     const pub = await fetch(`https://graph.facebook.com/v21.0/${encodeURIComponent(igUserId)}/media_publish`, {
