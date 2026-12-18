@@ -1870,8 +1870,6 @@ document.addEventListener('DOMContentLoaded',async()=>{
     return;
   }
 
-  await loadCloudState().catch(err=>console.warn('CMS data will load after sign-in:',err));
-
   const LOGIN_TARGET_KEY = 'pilark_login_target_v1';
   const PORTAL_CMS_KEY = 'pilark_cms_entered_v1';
   const PORTAL_OFFICE_KEY = 'pilark_office_entered_v1';
@@ -1879,6 +1877,17 @@ document.addEventListener('DOMContentLoaded',async()=>{
   const fromOfficeSwitch = urlParams.get('from') === 'office';
   const requestedTarget = urlParams.get('target');
   let activeDeviceSession = null;
+
+  // Immediately hide email/password inputs if a Supabase auth token is cached on this device (avoids flicker while verifying session)
+  try{
+    const hasCachedAuthToken = Object.keys(localStorage).some(k => k.startsWith('sb-') && k.endsWith('-auth-token') && localStorage.getItem(k));
+    if(hasCachedAuthToken){
+      const credsEl = document.getElementById('loginCredsFields');
+      if(credsEl) credsEl.hidden = true;
+    }
+  }catch(_){}
+
+  await loadCloudState().catch(err=>console.warn('CMS data will load after sign-in:',err));
 
   function setLoginTarget(target){
     const chosen = target === 'cms' ? 'cms' : 'office';
@@ -2094,9 +2103,10 @@ document.addEventListener('DOMContentLoaded',async()=>{
   try{
     const {data:{session}}=await window.PILARK_CMS.client.auth.getSession();
     activeDeviceSession=session||null;
-    const alreadyInCms=sessionStorage.getItem(PORTAL_CMS_KEY)==='1';
-    if(session && (fromOfficeSwitch || alreadyInCms)){
-      if(fromOfficeSwitch && window.history?.replaceState){
+    // Clear any stale CMS session flag so refreshing always returns to the unified workspace selector
+    sessionStorage.removeItem(PORTAL_CMS_KEY);
+    if(session && fromOfficeSwitch){
+      if(window.history?.replaceState){
         window.history.replaceState({},'',window.location.pathname);
       }
       await enterCmsWorkspace();

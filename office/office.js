@@ -353,6 +353,8 @@
     const params = new URLSearchParams(window.location.search);
     const directFromCms = params.get("direct") === "1";
     const enteredViaPortal = sessionStorage.getItem(PORTAL_OFFICE_KEY) === "1";
+    // Consume one-time handoff flag immediately so refreshing /office/ returns to the unified portal selector
+    sessionStorage.removeItem(PORTAL_OFFICE_KEY);
 
     try {
       const { data: { session } } = await client.auth.getSession();
@@ -365,7 +367,6 @@
         redirectToUnifiedLogin();
         return;
       }
-      sessionStorage.setItem(PORTAL_OFFICE_KEY, "1");
       if (directFromCms && window.history?.replaceState) {
         window.history.replaceState({}, "", window.location.pathname);
       }
