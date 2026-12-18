@@ -1297,7 +1297,7 @@ export const PILARK_TOOLS: Record<string, ToolDeclaration> = {
   finance_send_executive_report_wa: {
     name: "finance_send_executive_report_wa",
     description:
-      "Generate and ACTUALLY send an ultra-premium Big-4 / CFO-grade PILARK Composites Executive Accounting Report directly into the current private Management / Finance Manager WhatsApp chat from LIVE Odoo 20 data. Supports: 'draft_reimbursements' (Odoo hr.expense draft list, optionally filtered by employee_name e.g. 'Dhiego'), 'all_reimbursements' (all hr.expense), or 'draft_bills' (Odoo account.move draft vendor bills). Can deliver as official multi-page A4 PDF ('pdf'), HD visual summary image ('image'), or 'both' (recommended!), and can embed real receipt photos + PDF invoices directly as appendix pages inside the PDF when include_receipts=true!",
+      "Generate and ACTUALLY send an ultra-premium Big-4 / CFO-grade PILARK Composites Executive Accounting Report directly into the current private Management / Finance Manager WhatsApp chat from LIVE Odoo 20 data. Supports: 'draft_reimbursements' (Odoo hr.expense draft list), 'misc_reimbursements' (reimbursements recorded ONLY in Odoo Accounting MISC journals / account.move and NOT in hr.expense, e.g. ERF 001 with all 13 MISC receipts + transfer proof PDF!), 'all_reimbursements' (COMPLETE combined register merging BOTH hr.expense AND non-duplicate MISC journals without double-counting!), or 'draft_bills' (Odoo account.move draft vendor bills). Can deliver as official multi-page A4 PDF ('pdf'), HD visual summary image ('image'), or 'both' (recommended!), and embeds real receipt photos + original PDF invoices directly as appendix pages inside the PDF when include_receipts=true!",
     cms_module: "finance",
     parameters: {
       type: "OBJECT",
@@ -1305,9 +1305,9 @@ export const PILARK_TOOLS: Record<string, ToolDeclaration> = {
       properties: {
         report_type: {
           type: "STRING",
-          enum: ["draft_reimbursements", "all_reimbursements", "draft_bills"],
+          enum: ["draft_reimbursements", "misc_reimbursements", "all_reimbursements", "draft_bills"],
           description:
-            "'draft_reimbursements' for employee reimbursement drafts in Odoo hr.expense; 'all_reimbursements' for full reimbursement register; 'draft_bills' for vendor bill drafts in Odoo account.move.",
+            "'draft_reimbursements' for hr.expense drafts; 'misc_reimbursements' for reimbursements recorded in Accounting MISC journals (NOT in hr.expense, e.g. ERF 001); 'all_reimbursements' for complete combined register (hr.expense + non-duplicate MISC journals); 'draft_bills' for vendor bill drafts in account.move.",
         },
         employee_name: {
           type: "STRING",
@@ -1321,6 +1321,10 @@ export const PILARK_TOOLS: Record<string, ToolDeclaration> = {
           type: "STRING",
           description: "Optional end date filter in YYYY-MM-DD format (e.g. '2026-12-18').",
         },
+        include_misc: {
+          type: "BOOLEAN",
+          description: "For 'all_reimbursements': true (default) merges non-duplicate MISC accounting reimbursements (e.g. ERF 001) together with hr.expense; set false to list hr.expense only.",
+        },
         format: {
           type: "STRING",
           enum: ["both", "pdf", "image"],
@@ -1328,7 +1332,7 @@ export const PILARK_TOOLS: Record<string, ToolDeclaration> = {
         },
         include_receipts: {
           type: "BOOLEAN",
-          description: "Set true when the user asks to include receipt proof / lampiran bukti inside the executive PDF appendix.",
+          description: "Set true when the user asks to include receipt proof / lampiran bukti inside the executive PDF appendix (recommended true for draft_reimbursements and misc_reimbursements!).",
         },
         caption: {
           type: "STRING",
@@ -1347,19 +1351,23 @@ export const PILARK_TOOLS: Record<string, ToolDeclaration> = {
 
       const reportTypeRaw = String(args.report_type || "draft_reimbursements");
       const reportType =
-        reportTypeRaw === "draft_bills" || reportTypeRaw === "all_reimbursements"
+        reportTypeRaw === "draft_bills" ||
+        reportTypeRaw === "all_reimbursements" ||
+        reportTypeRaw === "misc_reimbursements"
           ? reportTypeRaw
           : "draft_reimbursements";
       const deliveryFmt = ["pdf", "image", "both"].includes(String(args.format || "both"))
         ? String(args.format || "both")
         : "both";
       const includeReceipts = args.include_receipts === true;
+      const includeMisc = args.include_misc === false ? false : true;
 
       const rendered = await generateExecutiveFinanceReport(ctx.adminDb, {
         reportType,
         employeeName: args.employee_name ? String(args.employee_name) : null,
         dateFrom: args.date_from ? String(args.date_from) : null,
         dateTo: args.date_to ? String(args.date_to) : null,
+        includeMisc,
         includeReceipts,
       });
 

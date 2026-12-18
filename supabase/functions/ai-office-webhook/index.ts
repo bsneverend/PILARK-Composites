@@ -250,12 +250,15 @@ Deno.serve(async (req: Request) => {
       const { generateExecutiveFinanceReport } = await import("../_shared/finance-visual-report.ts");
       const rendered = await generateExecutiveFinanceReport(adminDb, {
         reportType:
-          body?.report_type === "draft_bills" || body?.report_type === "all_reimbursements"
+          body?.report_type === "draft_bills" ||
+          body?.report_type === "all_reimbursements" ||
+          body?.report_type === "misc_reimbursements"
             ? body.report_type
             : "draft_reimbursements",
         employeeName: body?.employee_name ? String(body.employee_name) : null,
         dateFrom: body?.date_from ? String(body.date_from) : null,
         dateTo: body?.date_to ? String(body.date_to) : null,
+        includeMisc: body?.include_misc === false ? false : true,
         includeReceipts: body?.include_receipts === true,
       });
       const wantPdf = String(body?.output || "png").toLowerCase() === "pdf";
@@ -489,7 +492,7 @@ Deno.serve(async (req: Request) => {
           `PENTING — AKURASI MUTLAK REIMBURSEMENT vs VENDOR BILL DI ODOO:\n` +
           `• Untuk SETIAP pertanyaan jumlah/total/status reimbursement atau perbandingan Excel vs Odoo, WAJIB panggil tool odoo_audit_reimbursements TERLEBIH DULU! Tool itu menghitung angka 100% akurat lintas hr.expense (per status: draft, in_payment, done) DAN account.move (batch ERF-PILAR 001/002/003/004). DILARANG KERAS menjumlahkan manual dari sebagian baris odoo_read_records yang terpotong (is_truncated=true)!\n` +
           `• Bedakan Reimbursement karyawan (hr.expense) vs Vendor Bill (account.move seperti tagihan PT Harsa Avirodha Nawasena / BILL/2026/11/0003). JANGAN pernah tertukar!\n` +
-          `• LAPORAN PDF & GAMBAR EKSEKUTIF PREMIUM: Jika ${managerName} meminta daftar/rekap/PDF/gambar untuk draft reimbursement (semua atau per karyawan mis. Dhiego) atau semua reimbursement (all_reimbursements + date_from/date_to) atau draft vendor bill, LANGSUNG eksekusi tool finance_send_executive_report_wa di giliran ini juga (format="both", include_receipts=true bila meminta lampiran bukti/struk!).\n` +
+          `• LAPORAN PDF & GAMBAR EKSEKUTIF PREMIUM: Jika ${managerName} meminta daftar/rekap/PDF/gambar untuk: (a) draft reimbursement → finance_send_executive_report_wa(report_type="draft_reimbursements", format="both", include_receipts=true); (b) reimbursement yang hanya tercatat di jurnal MISC / accounting (tidak ada di hr.expense, mis. ERF 001) → WAJIB panggil finance_send_executive_report_wa(report_type="misc_reimbursements", format="both", include_receipts=true); (c) SEMUA reimbursement gabungan (hr.expense + MISC tanpa double-count) → finance_send_executive_report_wa(report_type="all_reimbursements", include_misc=true, format="both" + opsional date_from/date_to); (d) draft vendor bill → report_type="draft_bills".\n` +
           `• DOKUMEN & LAMPIRAN SPESIFIK ODOO: Jika ${managerName} meminta 1 dokumen/scan/PDF/faktur/PO/bukti bayar tertentu di Odoo, WAJIB panggil odoo_list_attachments lalu kirim file ASLINYA via odoo_send_attachment_wa.\n` +
           `• DILARANG MENUNDA ("Sebentar ya Bu saya cek dulu") atau mengaku sudah mengirim file jika tool pengiriman belum benar-benar sukses (ok=true)!\n` +
           `Akses Odoo 3 Tingkat aktif: (1) odoo_audit_reimbursements / odoo_read_records / odoo_list_attachments / finance_send_executive_report_wa / pilark_send_executive_report_wa / finance_get_odoo_director_snapshot / finance_get_expense_inputs, (2) odoo_manage_draft untuk buat/edit Draft, (3) odoo_execute_sensitive_action untuk aksi sensitif (Post/Approve/Pay/Cancel/Delete) wajib 2 langkah (buat ref FIN-XXXX dulu — JANGAN pernah membuat permintaan posting/approval yang tidak diminta!).${pendingNote}\n` +
@@ -660,7 +663,7 @@ Deno.serve(async (req: Request) => {
       const financeReportTip = ["finance", "coo"].includes(targetAgent)
         ? `\nAUDIT & LAPORAN REIMBURSEMENT ODOO (WAJIB AKURAT 100% — DILARANG NGARANG / SALAH HITUNG):\n` +
           `1. Untuk SETIAP pertanyaan tentang jumlah item, total nominal, selisih dengan Excel, atau status reimbursement, WAJIB panggil tool odoo_audit_reimbursements TERLEBIH DULU! Tool itu menghitung secara pasti dari server lintas hr.expense (per status: draft, in_payment, done) DAN account.move (batch ERF-PILAR 001/002/003/004). DILARANG KERAS menjumlahkan manual dari sebagian array records odoo_read_records yang terpotong (is_truncated=true)!\n` +
-          `2. Jika ${execMember.short_name} meminta daftar/rekap/PDF/gambar draft reimbursement (report_type="draft_reimbursements"), SEMUA reimbursement dalam periode tertentu (report_type="all_reimbursements" + isi date_from/date_to mis. "2026-08-01"), atau draft vendor bill (report_type="draft_bills"), LANGSUNG eksekusi finance_send_executive_report_wa di giliran ini juga (format="both", include_receipts=true bila meminta bukti/struk!). DILARANG KERAS menulis "sudah saya siapkan dan kirimkan PDF/gambarnya" jika tool belum benar-benar dieksekusi dengan ok=true!`
+          `2. Jika ${execMember.short_name} meminta daftar/rekap/PDF/gambar untuk: (a) draft reimbursement → finance_send_executive_report_wa(report_type="draft_reimbursements", format="both", include_receipts=true); (b) reimbursement yang tidak ada di hr.expense melainkan di jurnal MISC / accounting (mis. ERF 001) → WAJIB panggil finance_send_executive_report_wa(report_type="misc_reimbursements", format="both", include_receipts=true) agar seluruh 13 transaksi MISC + lampiran struk & bukti transfer PDF terkirim; (c) SEMUA reimbursement lengkap (gabungan hr.expense + jurnal MISC tanpa double-count) → finance_send_executive_report_wa(report_type="all_reimbursements", include_misc=true, format="both" + date_from/date_to bila disebut); (d) draft vendor bill → report_type="draft_bills". DILARANG KERAS menulis "sudah saya siapkan/kirimkan" jika tool belum benar-benar dieksekusi dengan ok=true!`
         : "";
       const mediaNote = spreadsheetText
         ? `\n\n${spreadsheetText}\n(WAJIB baca setiap sheet & total angka Excel di atas secara cermat, lalu bandingkan dengan hasil live odoo_audit_reimbursements / tools Anda untuk menjelaskan letak kesamaan dan selisihnya secara persis!)`

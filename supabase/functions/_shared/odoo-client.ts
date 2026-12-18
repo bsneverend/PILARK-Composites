@@ -747,6 +747,191 @@ export async function odooDownloadAttachmentBinary(attachmentId: number): Promis
 // ============================================================================
 // DETERMINISTIC CROSS-MODULE REIMBURSEMENT RECONCILIATION (hr.expense + account.move)
 // ============================================================================
+export interface MiscReimbursementRecord {
+  id: number;
+  name: string;
+  ref: string;
+  clean_title: string;
+  erf_form: string | null;
+  date: string;
+  owner: string;
+  amount_idr: number;
+  state: string;
+  move_type: string;
+  is_payment_entry: boolean;
+}
+
+function extractErfFormNo(ref: string): string | null {
+  const m = String(ref || "").match(/\d{3}\/FNC\/ERF-PILAR\/[IVX]+\/\d{4}/i);
+  return m ? m[0].toUpperCase() : null;
+}
+
+function inferOwnerFromRef(ref: string): string | null {
+  const s = String(ref || "");
+  const m = s.match(/reimburse(?:ment)?\s+([A-Z][a-zA-Z]+(?:\s+[A-Z][a-zA-Z]+){0,2})/i);
+  if (m && m[1] && !/^(pilark|pilar|office|kantor|karyawan)$/i.test(m[1].trim())) {
+    return m[1].trim();
+  }
+  return null;
+}
+
+export async function fetchMiscReimbursementsFromOdoo(opts?: {
+  employee_name?: string | null;
+  date_from?: string | null;
+  date_to?: string | null;
+}): Promise<{
+  misc_expense_entries: MiscReimbursementRecord[];
+  misc_payment_entries: MiscReimbursementRecord[];
+  unique_erf_batches: Array<{ form_no: string; amount_idr: number; moves: string[]; date: string; state: string; owner: string | null; in_hr_expense_via_bill: boolean }>;
+  raw_moves: Array<Record<string, unknown>>;
+}> {
+  const empFilter = String(opts?.employee_name || "").trim().toLowerCase();
+  const dateFrom = opts?.date_from && /^\d{4}-\d{2}-\d{2}$/.test(String(opts.date_from).trim()) ? String(opts.date_from).trim() : null;
+  const dateTo = opts?.date_to && /^\d{4}-\d{2}-\d{2}$/.test(String(opts.date_to).trim()) ? String(opts.date_to).trim() : null;
+
+  const moveDomain: unknown[] = [
+    ["state", "!=", "cancel"],
+    "|", "|",
+    ["ref", "ilike", "reimburse"],
+    ["ref", "ilike", "ERF-PILAR"],
+    ["name", "ilike", "ERF"],
+  ];
+
+  const allMoves = normalizeOdooRecords(
+    await odooJson2("account.move", "search_read", {
+      domain: moveDomain,
+      fields: ["id", "name", "ref", "date", "move_type", "partner_id", "amount_total", "state", "payment_state"],
+      limit: 200,
+      order: "date asc, id asc",
+    }).catch(() => []),
+  ) as any[];
+
+  // Pass 1: Discover ERF form owners & which ERF forms already have a Vendor Bill (in_receipt/in_invoice -> linked to hr.expense)
+  const formOwnerMap = new Map<string, string>();
+  const formsWithBill = new Set<string>();
+  const formsWithItemizedMisc = new Set<string>();
+
+  for (const m of allMoves) {
+    const ref = String(m.ref || "");
+    const formNo = extractErfFormNo(ref);
+    const partnerName = Array.isArray(m.partner_id) ? String(m.partner_id[1] || "").trim() : "";
+    const inferredOwner = partnerName || inferOwnerFromRef(ref) || "";
+    if (formNo && inferredOwner && !formOwnerMap.has(formNo)) {
+      formOwnerMap.set(formNo, inferredOwner);
+    }
+    const mt = String(m.move_type || "");
+    if (formNo && (mt === "in_receipt" || mt === "in_invoice")) {
+      formsWithBill.add(formNo);
+    }
+    const isPayment = /pembayaran|payment|pelunasan/i.test(ref);
+    if (formNo && mt === "entry" && !isPayment) {
+      formsWithItemizedMisc.add(formNo);
+    }
+  }
+
+  // Pass 2: Normalize every move with inherited owner & deduplicated classification
+  const rawMoves: Array<Record<string, unknown>> = [];
+  const miscExpenseEntries: MiscReimbursementRecord[] = [];
+  const miscPaymentEntries: MiscReimbursementRecord[] = [];
+  const erfByForm = new Map<string, { form_no: string; amount_idr: number; moves: string[]; date: string; state: string; owner: string | null; in_hr_expense_via_bill: boolean }>();
+
+  for (const m of allMoves) {
+    const ref = String(m.ref || "").trim();
+    const name = String(m.name || "").trim();
+    const dt = String(m.date || "").slice(0, 10);
+    const mt = String(m.move_type || "");
+    const formNo = extractErfFormNo(ref);
+    const partnerName = Array.isArray(m.partner_id) ? String(m.partner_id[1] || "").trim() : "";
+    const resolvedOwner = partnerName || inferOwnerFromRef(ref) || (formNo ? formOwnerMap.get(formNo) || "" : "") || "Karyawan";
+    const amt = Math.round(Number(m.amount_total || 0) * 100) / 100;
+    const isPayment = /pembayaran|payment|pelunasan/i.test(ref);
+
+    // Filter by employee (using inherited owner!) and date range
+    if (empFilter) {
+      const hay = `${ref} ${resolvedOwner}`.toLowerCase();
+      if (!hay.includes(empFilter)) continue;
+    }
+    if (dateFrom && dt && dt < dateFrom) continue;
+    if (dateTo && dt && dt > dateTo) continue;
+
+    rawMoves.push({
+      id: Number(m.id),
+      name,
+      ref,
+      date: dt,
+      move_type: mt,
+      partner: resolvedOwner,
+      erf_form: formNo,
+      amount_idr: amt,
+      state: String(m.state || ""),
+      payment_state: String(m.payment_state || ""),
+      is_payment_entry: isPayment,
+    });
+
+    const key = formNo || name;
+    const existingBatch = erfByForm.get(key);
+    if (!existingBatch) {
+      erfByForm.set(key, {
+        form_no: key,
+        amount_idr: amt,
+        moves: [`${name} (${mt})`],
+        date: dt,
+        state: String(m.state || ""),
+        owner: resolvedOwner,
+        in_hr_expense_via_bill: formNo ? formsWithBill.has(formNo) : mt === "in_receipt" || mt === "in_invoice",
+      });
+    } else {
+      existingBatch.moves.push(`${name} (${mt})`);
+      // For batch totals: payment/bill total represents full ERF total (always >= single line item)
+      if (amt > existingBatch.amount_idr) existingBatch.amount_idr = amt;
+    }
+
+    if (mt === "entry") {
+      const shortErf = formNo ? `ERF-${formNo.slice(0, 3)}` : null;
+      const strippedRef = ref
+        .replace(/\d{3}\/FNC\/ERF-PILAR\/[IVX]+\/\d{4}/i, "")
+        .replace(/^[\s\-–—:]+/, "")
+        .trim();
+      const cleanTitle = shortErf
+        ? `[${shortErf}] ${strippedRef || name}`
+        : strippedRef || name;
+
+      const rec: MiscReimbursementRecord = {
+        id: Number(m.id),
+        name,
+        ref,
+        clean_title: cleanTitle,
+        erf_form: formNo,
+        date: dt,
+        owner: resolvedOwner,
+        amount_idr: amt,
+        state: String(m.state || "posted"),
+        move_type: mt,
+        is_payment_entry: isPayment,
+      };
+
+      const belongsToBillBatch = Boolean(formNo && formsWithBill.has(formNo));
+      if (isPayment) {
+        miscPaymentEntries.push(rec);
+        // Fallback: if an ERF has NO Bill and NO itemized MISC entries, include the single MISC entry so nothing is lost
+        if (!belongsToBillBatch && (!formNo || !formsWithItemizedMisc.has(formNo))) {
+          miscExpenseEntries.push(rec);
+        }
+      } else if (!belongsToBillBatch) {
+        miscExpenseEntries.push(rec);
+      }
+    }
+  }
+
+  const uniqueErfBatches = Array.from(erfByForm.values()).sort((a, b) => a.form_no.localeCompare(b.form_no));
+  return {
+    misc_expense_entries: miscExpenseEntries,
+    misc_payment_entries: miscPaymentEntries,
+    unique_erf_batches: uniqueErfBatches,
+    raw_moves: rawMoves,
+  };
+}
+
 export async function odooAuditReimbursements(opts?: {
   employee_name?: string | null;
   date_from?: string | null;
@@ -761,16 +946,7 @@ export async function odooAuditReimbursements(opts?: {
   if (dateFrom) expDomain.push(["date", ">=", dateFrom]);
   if (dateTo) expDomain.push(["date", "<=", dateTo]);
 
-  const moveDomain: unknown[] = [
-    "|", "|",
-    ["ref", "ilike", "reimburse"],
-    ["ref", "ilike", "ERF-PILAR"],
-    ["name", "ilike", "ERF"],
-  ];
-  if (dateFrom) moveDomain.push(["date", ">=", dateFrom]);
-  if (dateTo) moveDomain.push(["date", "<=", dateTo]);
-
-  const [expenses, erfMoves] = await Promise.all([
+  const [expenses, miscData] = await Promise.all([
     odooJson2("hr.expense", "search_read", {
       domain: expDomain,
       fields: ["id", "name", "date", "employee_id", "total_amount", "state"],
@@ -779,14 +955,11 @@ export async function odooAuditReimbursements(opts?: {
     })
       .then(normalizeOdooRecords)
       .catch(() => []),
-    odooJson2("account.move", "search_read", {
-      domain: moveDomain,
-      fields: ["id", "name", "ref", "date", "move_type", "partner_id", "amount_total", "state", "payment_state"],
-      limit: 100,
-      order: "date asc, id asc",
-    })
-      .then(normalizeOdooRecords)
-      .catch(() => []),
+    fetchMiscReimbursementsFromOdoo({
+      employee_name: empFilter || null,
+      date_from: dateFrom,
+      date_to: dateTo,
+    }),
   ]);
 
   const byState: Record<string, { count: number; total_idr: number; earliest_date: string | null; latest_date: string | null }> = {};
@@ -809,48 +982,9 @@ export async function odooAuditReimbursements(opts?: {
     if (dt && (!byState[st].latest_date || dt > byState[st].latest_date!)) byState[st].latest_date = dt;
   }
 
-  // Group ERF batches in account.move (separate Pengakuan Bill vs Pembayaran Misc so we NEVER double-count!)
-  const erfEntries = (erfMoves as any[])
-    .filter((m) => {
-      if (!empFilter) return true;
-      const partnerName = Array.isArray(m.partner_id) ? String(m.partner_id[1] || "") : "";
-      const hay = `${m.ref || ""} ${partnerName}`.toLowerCase();
-      return hay.includes(empFilter.toLowerCase());
-    })
-    .map((m) => ({
-      id: Number(m.id),
-      name: String(m.name || ""),
-      ref: String(m.ref || ""),
-      date: String(m.date || ""),
-      move_type: String(m.move_type || ""),
-      partner: Array.isArray(m.partner_id) ? String(m.partner_id[1]) : null,
-      amount_idr: Math.round(Number(m.amount_total || 0) * 100) / 100,
-      state: String(m.state || ""),
-      payment_state: String(m.payment_state || ""),
-    }));
-
-  // Deduplicate ERF batch numbers (e.g. 001/FNC/ERF-PILAR/X/2026 appears in both BILL & MISC payment)
-  const erfByForm = new Map<string, { form_no: string; amount_idr: number; moves: string[]; date: string; state: string }>();
-  for (const m of erfEntries) {
-    if (m.state === "cancel") continue;
-    const match = m.ref.match(/\d{3}\/FNC\/ERF-PILAR\/[IVX]+\/\d{4}/i);
-    const key = match ? match[0].toUpperCase() : m.name;
-    const existing = erfByForm.get(key);
-    if (!existing) {
-      erfByForm.set(key, {
-        form_no: key,
-        amount_idr: m.amount_idr,
-        moves: [`${m.name} (${m.move_type})`],
-        date: m.date,
-        state: m.state,
-      });
-    } else {
-      existing.moves.push(`${m.name} (${m.move_type})`);
-      if (m.amount_idr > existing.amount_idr) existing.amount_idr = m.amount_idr;
-    }
-  }
-  const uniqueErfBatches = Array.from(erfByForm.values()).sort((a, b) => a.form_no.localeCompare(b.form_no));
-  const uniqueErfTotalIdr = Math.round(uniqueErfBatches.reduce((s, b) => s + b.amount_idr, 0) * 100) / 100;
+  const miscOnlyCount = miscData.misc_expense_entries.length;
+  const miscOnlyTotalIdr = Math.round(miscData.misc_expense_entries.reduce((s, x) => s + x.amount_idr, 0) * 100) / 100;
+  const uniqueErfTotalIdr = Math.round(miscData.unique_erf_batches.reduce((s, b) => s + b.amount_idr, 0) * 100) / 100;
 
   return {
     ok: true,
@@ -862,15 +996,43 @@ export async function odooAuditReimbursements(opts?: {
       active_non_refused_idr: Math.round(hrNonRefusedTotal * 100) / 100,
       by_state: byState,
     },
+    misc_only_reimbursements_not_in_hr_expense: {
+      count: miscOnlyCount,
+      total_idr: miscOnlyTotalIdr,
+      entries: miscData.misc_expense_entries.map((x) => ({
+        move_id: x.id,
+        name: x.name,
+        date: x.date,
+        erf_form: x.erf_form,
+        owner: x.owner,
+        title: x.clean_title,
+        amount_idr: x.amount_idr,
+        state: x.state,
+      })),
+      settlement_payment_moves: miscData.misc_payment_entries.map((x) => ({
+        move_id: x.id,
+        name: x.name,
+        date: x.date,
+        erf_form: x.erf_form,
+        owner: x.owner,
+        amount_idr: x.amount_idr,
+      })),
+    },
+    combined_all_reimbursements_no_double_count: {
+      total_items: hrNonRefusedCount + miscOnlyCount,
+      total_idr: Math.round((hrNonRefusedTotal + miscOnlyTotalIdr) * 100) / 100,
+      breakdown: `hr.expense (${hrNonRefusedCount} item = Rp ${Math.round(hrNonRefusedTotal).toLocaleString("id-ID")}) + jurnal MISC non-hr.expense (${miscOnlyCount} item = Rp ${Math.round(miscOnlyTotalIdr).toLocaleString("id-ID")})`,
+    },
     account_move_erf_batches: {
-      unique_erf_forms_count: uniqueErfBatches.length,
+      unique_erf_forms_count: miscData.unique_erf_batches.length,
       unique_erf_forms_total_idr: uniqueErfTotalIdr,
-      forms: uniqueErfBatches,
-      raw_moves: erfEntries,
+      forms: miscData.unique_erf_batches,
+      raw_moves: miscData.raw_moves,
     },
     reconciliation_guidance:
-      "PENTING: Jangan menjumlahkan mentah-mentah hr_expense (in_payment) dengan account_move_erf_batches karena sebagian form ERF (mis. ERF 002/003/004) sudah tercatat di KEDUA modul (baik di hr.expense in_payment maupun sebagai Vendor Bill/Jurnal di account.move), sedangkan form ERF awal (mis. ERF 001) bisa saja hanya dicatat di account.move (Jurnal/Bill) tanpa diinput ke hr.expense. Bandingkan nomor form & nominal tiap batch ERF dengan tepat sebelum menyimpulkan selisih!",
+      "PENTING: Jangan menjumlahkan mentah-mentah hr_expense (in_payment) dengan semua account_move_erf_batches karena ERF 002/003/004 ada di KEDUA modul, sedangkan ERF 001 dicatat sebagai 13 jurnal MISC terpisah di account.move (lihat misc_only_reimbursements_not_in_hr_expense). Gunakan combined_all_reimbursements_no_double_count untuk total gabungan tanpa double-count, dan gunakan finance_send_executive_report_wa(report_type='misc_reimbursements') jika diminta menarik/mengirim rekap & bukti khusus reimbursement yang hanya ada di MISC!",
   };
 }
+
 
 

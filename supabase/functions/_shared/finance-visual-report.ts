@@ -13,7 +13,7 @@
 import type { SupabaseClient } from "npm:@supabase/supabase-js@2";
 import { initWasm, Resvg } from "https://esm.sh/@resvg/resvg-wasm@2.6.2";
 import { PDFDocument, StandardFonts, rgb } from "https://esm.sh/pdf-lib@1.17.1";
-import { normalizeOdooRecords, odooDownloadAttachmentBinary, odooJson2 } from "./odoo-client.ts";
+import { fetchMiscReimbursementsFromOdoo, normalizeOdooRecords, odooDownloadAttachmentBinary, odooJson2 } from "./odoo-client.ts";
 
 let wasmInitialized = false;
 let cachedFontBuffers: Uint8Array[] | null = null;
@@ -784,14 +784,56 @@ function drawVectorFinanceContinuationPage(opts: {
   });
 }
 
+function inferMiscCategory(title: string): string {
+  const t = String(title || "").toLowerCase();
+  if (/tablet|peralatan|laptop|monitor|device|hardware/.test(t)) return "Jurnal MISC · Peralatan";
+  if (/brochure|hampers|cetak|printing|marketing/.test(t)) return "Jurnal MISC · Marketing & Cetak";
+  if (/transport|grab|gojek|kereta|tiket|tol|parkir|bensin/.test(t) && /restoran|makan|meal/.test(t)) {
+    return "Jurnal MISC · Transport & Meals";
+  }
+  if (/transport|grab|gojek|kereta|tiket|tol|parkir|bensin/.test(t)) return "Jurnal MISC · Transportasi";
+  if (/restoran|makan|meal|kopi|cafe/.test(t)) return "Jurnal MISC · Meals & Restoran";
+  if (/habis pakai|atk|office/.test(t)) return "Jurnal MISC · Office Supplies";
+  return "Jurnal MISC · Accounting";
+}
+
+async function fetchAccountMoveAttachmentsMap(
+  moveIds: number[],
+): Promise<Map<number, Array<{ id: number; name: string; mimetype: string }>>> {
+  const attMap = new Map<number, Array<{ id: number; name: string; mimetype: string }>>();
+  if (!moveIds.length) return attMap;
+  const rawAtts = normalizeOdooRecords(
+    await odooJson2("ir.attachment", "search_read", {
+      domain: [
+        ["res_model", "=", "account.move"],
+        ["res_id", "in", moveIds],
+        ["type", "=", "binary"],
+      ],
+      fields: ["id", "name", "mimetype", "res_id"],
+      limit: 500,
+      order: "id asc",
+    }).catch(() => []),
+  );
+  for (const a of rawAtts) {
+    const rid = Number(a.res_id || 0);
+    const mime = String(a.mimetype || "").toLowerCase();
+    const nm = String(a.name || "");
+    if (!rid || /\.(css|js|scss|map)$/i.test(nm)) continue;
+    if (!attMap.has(rid)) attMap.set(rid, []);
+    attMap.get(rid)!.push({ id: Number(a.id), name: nm, mimetype: mime });
+  }
+  return attMap;
+}
+
 export async function generateExecutiveFinanceReport(
   adminDb: SupabaseClient,
   opts: {
-    reportType: "draft_reimbursements" | "all_reimbursements" | "draft_bills";
+    reportType: "draft_reimbursements" | "all_reimbursements" | "misc_reimbursements" | "draft_bills";
     employeeName?: string | null;
     stateFilter?: string | null;
     dateFrom?: string | null;
     dateTo?: string | null;
+    includeMisc?: boolean;
     includeReceipts?: boolean;
     maxReceipts?: number;
   },
@@ -804,6 +846,7 @@ export async function generateExecutiveFinanceReport(
   const requestedMaxReceipts = Math.max(1, Math.min(30, Number(opts.maxReceipts || 26)));
 
   let ledgerItems: FinanceLedgerItem[] = [];
+  let bonusSettlementAtts: Array<{ code: string; date: string; title: string; amount: number; id: number; name: string; mimetype: string }> = [];
   let reportTitle = "";
   let kicker = "";
   let docRefPrefix = "REIMB";
@@ -827,29 +870,7 @@ export async function generateExecutiveFinanceReport(
       }),
     );
     const ids = rawMoves.map((m: any) => Number(m.id)).filter(Boolean);
-    const attMap = new Map<number, Array<{ id: number; name: string; mimetype: string }>>();
-    if (ids.length) {
-      const rawAtts = normalizeOdooRecords(
-        await odooJson2("ir.attachment", "search_read", {
-          domain: [
-            ["res_model", "=", "account.move"],
-            ["res_id", "in", ids],
-            ["type", "=", "binary"],
-          ],
-          fields: ["id", "name", "mimetype", "res_id"],
-          limit: 300,
-          order: "id desc",
-        }).catch(() => []),
-      );
-      for (const a of rawAtts) {
-        const rid = Number(a.res_id || 0);
-        const mime = String(a.mimetype || "").toLowerCase();
-        const nm = String(a.name || "");
-        if (!rid || /\.(css|js|scss|map)$/i.test(nm)) continue;
-        if (!attMap.has(rid)) attMap.set(rid, []);
-        attMap.get(rid)!.push({ id: Number(a.id), name: nm, mimetype: mime });
-      }
-    }
+    const attMap = await fetchAccountMoveAttachmentsMap(ids);
     ledgerItems = rawMoves.map((m: any) => ({
       id: Number(m.id),
       code: String(m.name || `BILL#${m.id}`),
@@ -861,9 +882,58 @@ export async function generateExecutiveFinanceReport(
       amount: Number(m.amount_total || 0),
       attachments: attMap.get(Number(m.id)) || [],
     }));
+  } else if (opts.reportType === "misc_reimbursements") {
+    docRefPrefix = "MISC-REIMB";
+    kicker = "EXECUTIVE ACCOUNTING REGISTER · ODOO MISC JOURNAL REIMBURSEMENTS";
+    reportTitle = employeeFilter
+      ? `Rekapitulasi Reimbursement Jurnal MISC (Non-Expense) — ${employeeFilter}`
+      : "Rekapitulasi Reimbursement Jurnal MISC (Accounting Odoo)";
+
+    const miscData = await fetchMiscReimbursementsFromOdoo({
+      employee_name: employeeFilter || null,
+      date_from: dateFrom,
+      date_to: dateTo,
+    });
+    const expenseMoves = miscData.misc_expense_entries;
+    const erfFormsInMisc = new Set(expenseMoves.map((m) => m.erf_form).filter(Boolean));
+    const relevantPayments = miscData.misc_payment_entries.filter(
+      (p) => p.erf_form && erfFormsInMisc.has(p.erf_form),
+    );
+    const allMoveIds = Array.from(
+      new Set([...expenseMoves.map((m) => m.id), ...relevantPayments.map((p) => p.id)]),
+    );
+    const attMap = await fetchAccountMoveAttachmentsMap(allMoveIds);
+
+    ledgerItems = expenseMoves.map((m) => ({
+      id: m.id,
+      code: m.name,
+      date: m.date,
+      title: m.clean_title,
+      category: inferMiscCategory(m.clean_title),
+      party: m.owner || employeeFilter || "Karyawan",
+      state: m.state || "posted",
+      amount: m.amount_idr,
+      attachments: attMap.get(m.id) || [],
+    }));
+
+    for (const pm of relevantPayments) {
+      const pAtts = attMap.get(pm.id) || [];
+      for (const a of pAtts) {
+        bonusSettlementAtts.push({
+          code: pm.name,
+          date: pm.date,
+          title: `Bukti Pembayaran ${pm.erf_form || pm.name}`,
+          amount: pm.amount_idr,
+          id: a.id,
+          name: a.name,
+          mimetype: a.mimetype,
+        });
+      }
+    }
   } else {
     docRefPrefix = "REIMB";
     const isDraftOnly = opts.reportType === "draft_reimbursements" && (!opts.stateFilter || opts.stateFilter === "draft");
+    const shouldMergeMisc = opts.reportType === "all_reimbursements" && opts.includeMisc !== false;
     const domain: unknown[] = [];
     if (isDraftOnly) {
       domain.push(["state", "=", "draft"]);
@@ -878,52 +948,68 @@ export async function generateExecutiveFinanceReport(
     if (dateFrom) domain.push(["date", ">=", dateFrom]);
     if (dateTo) domain.push(["date", "<=", dateTo]);
 
-    const rawExpenses = normalizeOdooRecords(
-      await odooJson2("hr.expense", "search_read", {
+    const [rawExpenses, miscData] = await Promise.all([
+      odooJson2("hr.expense", "search_read", {
         domain,
         fields: ["id", "name", "date", "employee_id", "product_id", "account_id", "total_amount", "state", "payment_mode"],
         limit: 200,
         order: "date asc, id asc",
-      }),
-    );
+      }).then(normalizeOdooRecords),
+      shouldMergeMisc
+        ? fetchMiscReimbursementsFromOdoo({
+            employee_name: employeeFilter || null,
+            date_from: dateFrom,
+            date_to: dateTo,
+          })
+        : Promise.resolve(null),
+    ]);
 
     const ids = rawExpenses.map((e: any) => Number(e.id)).filter(Boolean);
+    const miscMoves = miscData?.misc_expense_entries || [];
+    const miscIds = miscMoves.map((m) => m.id);
+
+    const [expRawAtts, miscAttMap] = await Promise.all([
+      ids.length
+        ? odooJson2("ir.attachment", "search_read", {
+            domain: [
+              ["res_model", "=", "hr.expense"],
+              ["res_id", "in", ids],
+              ["type", "=", "binary"],
+            ],
+            fields: ["id", "name", "mimetype", "res_id"],
+            limit: 500,
+            order: "id desc",
+          })
+            .then(normalizeOdooRecords)
+            .catch(() => [])
+        : Promise.resolve([]),
+      miscIds.length ? fetchAccountMoveAttachmentsMap(miscIds) : Promise.resolve(new Map()),
+    ]);
+
     const attMap = new Map<number, Array<{ id: number; name: string; mimetype: string }>>();
-    if (ids.length) {
-      const rawAtts = normalizeOdooRecords(
-        await odooJson2("ir.attachment", "search_read", {
-          domain: [
-            ["res_model", "=", "hr.expense"],
-            ["res_id", "in", ids],
-            ["type", "=", "binary"],
-          ],
-          fields: ["id", "name", "mimetype", "res_id"],
-          limit: 500,
-          order: "id desc",
-        }).catch(() => []),
-      );
-      for (const a of rawAtts) {
-        const rid = Number(a.res_id || 0);
-        const mime = String(a.mimetype || "").toLowerCase();
-        const nm = String(a.name || "");
-        if (!rid || /\.(css|js|scss|map)$/i.test(nm)) continue;
-        if (!attMap.has(rid)) attMap.set(rid, []);
-        attMap.get(rid)!.push({ id: Number(a.id), name: nm, mimetype: mime });
-      }
+    for (const a of expRawAtts) {
+      const rid = Number(a.res_id || 0);
+      const mime = String(a.mimetype || "").toLowerCase();
+      const nm = String(a.name || "");
+      if (!rid || /\.(css|js|scss|map)$/i.test(nm)) continue;
+      if (!attMap.has(rid)) attMap.set(rid, []);
+      attMap.get(rid)!.push({ id: Number(a.id), name: nm, mimetype: mime });
     }
 
     kicker = isDraftOnly
       ? "EXECUTIVE REIMBURSEMENT REGISTER · ODOO DRAFT VERIFICATION"
+      : miscMoves.length > 0
+      ? "EXECUTIVE REIMBURSEMENT REGISTER · ODOO FULL LEDGER (EXPENSE + MISC)"
       : "EXECUTIVE REIMBURSEMENT REGISTER · ODOO FULL EXPENSE LEDGER";
     reportTitle = isDraftOnly
       ? employeeFilter
         ? `Daftar Pengajuan Reimbursement (Draft) — ${employeeFilter}`
         : "Daftar Pengajuan Reimbursement — Status Draft Odoo"
       : employeeFilter
-      ? `Rekapitulasi Reimbursement Lengkap — ${employeeFilter}`
-      : "Rekapitulasi Pengajuan Reimbursement Karyawan (Odoo)";
+      ? `Rekapitulasi Reimbursement Lengkap (Expense + MISC) — ${employeeFilter}`
+      : "Rekapitulasi Pengajuan Reimbursement Lengkap (Expense + MISC)";
 
-    ledgerItems = rawExpenses.map((e: any) => ({
+    const hrLedger: FinanceLedgerItem[] = rawExpenses.map((e: any) => ({
       id: Number(e.id),
       code: `EXP-${e.id}`,
       date: String(e.date || ""),
@@ -934,6 +1020,23 @@ export async function generateExecutiveFinanceReport(
       amount: Number(e.total_amount || 0),
       attachments: attMap.get(Number(e.id)) || [],
     }));
+
+    const miscLedger: FinanceLedgerItem[] = miscMoves.map((m) => ({
+      id: m.id,
+      code: m.name,
+      date: m.date,
+      title: m.clean_title,
+      category: inferMiscCategory(m.clean_title),
+      party: m.owner || employeeFilter || "Karyawan",
+      state: m.state || "posted",
+      amount: m.amount_idr,
+      attachments: miscAttMap.get(m.id) || [],
+    }));
+
+    ledgerItems = [...hrLedger, ...miscLedger].sort((a, b) => {
+      const cmp = String(a.date || "").localeCompare(String(b.date || ""));
+      return cmp !== 0 ? cmp : a.id - b.id;
+    });
   }
 
   const grandTotal = ledgerItems.reduce((s, x) => s + Number(x.amount || 0), 0);
@@ -1051,11 +1154,16 @@ export async function generateExecutiveFinanceReport(
   }
 
   // Optional Real Receipt Proof Appendix (smartly capped so large historical reports stay fast & within memory!)
-  const maxReceipts = ledgerItems.length > 35 ? Math.min(requestedMaxReceipts, 16) : requestedMaxReceipts;
+  const maxReceipts =
+    opts.reportType === "misc_reimbursements"
+      ? 28
+      : ledgerItems.length > 35
+      ? Math.min(requestedMaxReceipts, 16)
+      : requestedMaxReceipts;
   let receiptPagesAdded = 0;
   let mergedPdfPagesAdded = 0;
 
-  if (includeReceipts && withReceiptCount > 0) {
+  if (includeReceipts && (withReceiptCount > 0 || bonusSettlementAtts.length > 0)) {
     interface EvidenceItem {
       itemNo: number;
       code: string;
@@ -1074,19 +1182,44 @@ export async function generateExecutiveFinanceReport(
       ledgerItems.length > maxReceipts
         ? [...indexed.filter((x) => x.it.state === "draft"), ...indexed.filter((x) => x.it.state !== "draft")]
         : indexed;
+    const includeAllAttsPerItem = opts.reportType === "misc_reimbursements" && ledgerItems.length <= 20;
     for (const { it, idx } of ordered) {
       if (targets.length >= maxReceipts) break;
-      const primaryAtt = it.attachments[0];
-      if (!primaryAtt) continue;
+      if (!it.attachments.length) continue;
+      const seenNames = new Set<string>();
+      const itemAtts = includeAllAttsPerItem
+        ? it.attachments.filter((a) => {
+            const key = a.name.toLowerCase();
+            if (seenNames.has(key)) return false;
+            seenNames.add(key);
+            return true;
+          })
+        : [it.attachments[0]];
+      for (const att of itemAtts) {
+        if (targets.length >= maxReceipts) break;
+        targets.push({
+          itemNo: idx + 1,
+          code: it.code,
+          date: it.date,
+          title: it.title,
+          amount: it.amount,
+          attId: att.id,
+          attName: att.name,
+          mimetype: att.mimetype,
+        });
+      }
+    }
+    for (const b of bonusSettlementAtts) {
+      if (targets.length >= maxReceipts + 4) break;
       targets.push({
-        itemNo: idx + 1,
-        code: it.code,
-        date: it.date,
-        title: it.title,
-        amount: it.amount,
-        attId: primaryAtt.id,
-        attName: primaryAtt.name,
-        mimetype: primaryAtt.mimetype,
+        itemNo: ledgerItems.length + 1,
+        code: b.code,
+        date: b.date,
+        title: b.title,
+        amount: b.amount,
+        attId: b.id,
+        attName: b.name,
+        mimetype: b.mimetype,
       });
     }
 
