@@ -863,9 +863,10 @@ function researchRenderRows(){
           ['planned','in_progress','completed','delayed','on_hold'].map(st=>'<option value="'+st+'"'+(effStatus===st?' selected':'')+'>'+researchStatusLabel(st)+'</option>').join('')+
         '</select>';
 
+    const progTone=effProg>=100?'completed':barStatus==='delayed'?'delayed':effStatus==='on_hold'?'on_hold':effProg>0?'in_progress':'planned';
     const progHtml=hasKids
-      ? '<div class="research-progress-editor auto-progress" title="Rata-rata progres aktual dari sub-aktivitas"><span class="research-progress-value">'+effProg+'%</span></div>'
-      : '<div class="research-progress-editor"><input type="range" min="0" max="100" step="5" value="'+effProg+'" data-quick-prog="'+x.id+'" aria-label="Progress '+researchEscape(x.code)+'"><span class="research-progress-value">'+effProg+'%</span></div>';
+      ? '<div class="research-prog-display is-rollup" title="Rata-rata progres aktual dari sub-aktivitas"><span class="research-prog-track"><i class="research-prog-fill '+progTone+'" style="width:'+effProg+'%"></i></span><span class="research-prog-num">'+effProg+'%</span></div>'
+      : '<button type="button" class="research-prog-pill" data-prog-popover="'+x.id+'" title="Klik untuk ubah progres '+researchEscape(x.code)+'"><span class="research-prog-track"><i class="research-prog-fill '+progTone+'" style="width:'+effProg+'%"></i></span><span class="research-prog-num">'+effProg+'%</span></button>';
 
     return '<tr class="research-row research-'+researchEscape(x.item_type)+(effStatus==='completed'?' is-completed-row':'')+'" data-research-id="'+x.id+'">'+
       '<td class="research-code">'+codeHtml+'</td>'+
@@ -1550,11 +1551,100 @@ function initResearchSchedule(){
     researchApplyFilters();
   });
 
+  // Floating Quick-Progress Popover (single clean instance for all leaf rows)
+  let activeProgPopoverId=null;
+  function researchGetProgPopover(){
+    let pop=document.getElementById('researchProgPopover');
+    if(!pop){
+      pop=document.createElement('div');
+      pop.id='researchProgPopover';
+      pop.className='research-prog-popover';
+      pop.setAttribute('role','dialog');
+      pop.setAttribute('aria-label','Update Progres Aktivitas');
+      pop.hidden=true;
+      document.body.appendChild(pop);
+    }
+    return pop;
+  }
+  function researchCloseProgPopover(){
+    const pop=document.getElementById('researchProgPopover');
+    if(pop)pop.hidden=true;
+    activeProgPopoverId=null;
+  }
+  function researchOpenProgPopover(id,anchorEl){
+    const item=researchScheduleState.items.find(x=>x.id===id);
+    if(!item||!anchorEl)return;
+    const pop=researchGetProgPopover();
+    if(!pop.hidden && activeProgPopoverId===id){researchCloseProgPopover();return;}
+    activeProgPopoverId=id;
+    const cur=Math.max(0,Math.min(100,Math.round(Number(item.progress||0))));
+    const presets=[0,25,50,75,100];
+    pop.innerHTML=
+      '<div class="research-prog-pop-head">'+
+        '<strong title="'+researchEscape((item.code?item.code+' — ':'')+item.name)+'">'+researchEscape((item.code?item.code+' · ':'')+item.name)+'</strong>'+
+        '<button type="button" class="research-prog-pop-close" data-prog-pop-close aria-label="Tutup">×</button>'+
+      '</div>'+
+      '<div class="research-prog-pop-presets">'+
+        presets.map(v=>'<button type="button" class="research-prog-pop-preset'+(v===100?' is-done':'')+(cur===v?' active':'')+'" data-prog-preset="'+v+'">'+(v===100?'✓ 100%':v+'%')+'</button>').join('')+
+      '</div>'+
+      '<div class="research-prog-pop-custom">'+
+        '<input type="range" min="0" max="100" step="5" value="'+cur+'" data-prog-pop-range aria-label="Progres presisi">'+
+        '<input type="number" min="0" max="100" value="'+cur+'" data-prog-pop-num aria-label="Angka progres %">'+
+        '<button type="button" class="research-prog-pop-save" data-prog-pop-save>Simpan</button>'+
+      '</div>';
+    pop.hidden=false;
+    const rect=anchorEl.getBoundingClientRect();
+    const popW=pop.offsetWidth||258;
+    const popH=pop.offsetHeight||126;
+    let left=rect.left+(rect.width/2)-(popW/2);
+    left=Math.max(10,Math.min(window.innerWidth-popW-10,left));
+    let top=rect.bottom+6;
+    if(top+popH>window.innerHeight-10){top=Math.max(10,rect.top-popH-6);}
+    pop.style.left=Math.round(left)+'px';
+    pop.style.top=Math.round(top)+'px';
+
+    const rangeEl=pop.querySelector('[data-prog-pop-range]');
+    const numEl=pop.querySelector('[data-prog-pop-num]');
+    const commitVal=(val)=>{
+      const clamped=Math.max(0,Math.min(100,Math.round(Number(val)||0)));
+      researchCloseProgPopover();
+      researchQuickUpdate(id,{progress:clamped},{type:'progress'});
+    };
+    pop.querySelector('[data-prog-pop-close]')?.addEventListener('click',researchCloseProgPopover);
+    pop.querySelectorAll('[data-prog-preset]').forEach(btn=>btn.addEventListener('click',()=>commitVal(btn.dataset.progPreset)));
+    rangeEl?.addEventListener('input',()=>{if(numEl)numEl.value=rangeEl.value;});
+    numEl?.addEventListener('input',()=>{
+      const v=Math.max(0,Math.min(100,Number(numEl.value)||0));
+      if(rangeEl)rangeEl.value=v;
+    });
+    numEl?.addEventListener('keydown',ev=>{
+      if(ev.key==='Enter'){ev.preventDefault();commitVal(numEl.value);}
+    });
+    pop.querySelector('[data-prog-pop-save]')?.addEventListener('click',()=>commitVal(numEl?.value??rangeEl?.value??cur));
+  }
+  document.addEventListener('mousedown',e=>{
+    if(!activeProgPopoverId)return;
+    const pop=document.getElementById('researchProgPopover');
+    if(pop && pop.contains(e.target))return;
+    if(e.target.closest('[data-prog-popover]'))return;
+    researchCloseProgPopover();
+  });
+  document.addEventListener('keydown',e=>{
+    if(e.key==='Escape' && activeProgPopoverId)researchCloseProgPopover();
+  });
+  document.getElementById('researchGanttWrap')?.addEventListener('scroll',()=>{
+    if(activeProgPopoverId)researchCloseProgPopover();
+  },{passive:true});
+  window.addEventListener('resize',()=>{
+    if(activeProgPopoverId)researchCloseProgPopover();
+  },{passive:true});
+
   // Delegated interactive handlers on Gantt body
   const ganttBody=document.getElementById('researchGanttBody');
   ganttBody?.addEventListener('click',e=>{
     const toggleBtn=e.target.closest('[data-toggle-group]');
     if(toggleBtn){
+      researchCloseProgPopover();
       const code=toggleBtn.dataset.toggleGroup;
       if(researchScheduleState.collapsedGroups.has(code))researchScheduleState.collapsedGroups.delete(code);
       else researchScheduleState.collapsedGroups.add(code);
@@ -1563,12 +1653,19 @@ function initResearchSchedule(){
     }
     const shiftBtn=e.target.closest('[data-quick-shift]');
     if(shiftBtn){
+      researchCloseProgPopover();
       researchQuickShiftItem(shiftBtn.dataset.quickShift,Number(shiftBtn.dataset.delta||0));
       return;
     }
+    const progBtn=e.target.closest('[data-prog-popover]');
+    if(progBtn){
+      e.stopPropagation();
+      researchOpenProgPopover(progBtn.dataset.progPopover,progBtn);
+      return;
+    }
     const editBtn=e.target.closest('[data-research-edit]');
-    if(editBtn){researchOpenModal(editBtn.dataset.researchEdit);return;}
-    if(e.target.closest('[data-research-pic],[data-quick-status],[data-quick-prog],[data-quick-done]'))return;
+    if(editBtn){researchCloseProgPopover();researchOpenModal(editBtn.dataset.researchEdit);return;}
+    if(e.target.closest('[data-research-pic],[data-quick-status],[data-prog-popover],[data-quick-done]'))return;
     const cell=e.target.closest('[data-research-week]');
     if(cell)researchHandleWeekClick(cell);
   });
@@ -1587,17 +1684,6 @@ function initResearchSchedule(){
       else if(val==='planned')patch.progress=0;
       researchQuickUpdate(stSel.dataset.quickStatus,patch,{type:'status'});
       return;
-    }
-    const progRange=e.target.closest('[data-quick-prog]');
-    if(progRange){
-      researchQuickUpdate(progRange.dataset.quickProg,{progress:Number(progRange.value)},{type:'progress'});
-    }
-  });
-  ganttBody?.addEventListener('input',e=>{
-    const progRange=e.target.closest('[data-quick-prog]');
-    if(progRange){
-      const lbl=progRange.parentElement?.querySelector('.research-progress-value');
-      if(lbl)lbl.textContent=progRange.value+'%';
     }
   });
   ganttBody?.addEventListener('keydown',e=>{
