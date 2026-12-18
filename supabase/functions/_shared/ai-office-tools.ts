@@ -28,6 +28,7 @@ import {
   getFinanceManagerConfig,
 } from "./whatsapp.ts";
 import { generateResearchVisualReportPng } from "./research-visual-report.ts";
+import { generateExecutiveFinanceReport } from "./finance-visual-report.ts";
 import {
   executeOdooSensitiveActionNow,
   inspectOdooTargetSnapshot,
@@ -1253,6 +1254,130 @@ export const PILARK_TOOLS: Record<string, ToolDeclaration> = {
         media_id: sendRes.media_id || null,
         message_id: sendRes.message_id || null,
         error: sendRes.error || null,
+      };
+    },
+  },
+
+  finance_send_executive_report_wa: {
+    name: "finance_send_executive_report_wa",
+    description:
+      "Generate and ACTUALLY send an ultra-premium Big-4 / CFO-grade PILARK Composites Executive Accounting Report directly into the current private Management / Finance Manager WhatsApp chat from LIVE Odoo 20 data. Supports: 'draft_reimbursements' (Odoo hr.expense draft list, optionally filtered by employee_name e.g. 'Dhiego'), 'all_reimbursements' (all hr.expense), or 'draft_bills' (Odoo account.move draft vendor bills). Can deliver as official multi-page A4 PDF ('pdf'), HD visual summary image ('image'), or 'both' (recommended!), and can embed real receipt photos + PDF invoices directly as appendix pages inside the PDF when include_receipts=true!",
+    cms_module: "finance",
+    parameters: {
+      type: "OBJECT",
+      required: ["report_type"],
+      properties: {
+        report_type: {
+          type: "STRING",
+          enum: ["draft_reimbursements", "all_reimbursements", "draft_bills"],
+          description:
+            "'draft_reimbursements' for employee reimbursement drafts in Odoo hr.expense; 'all_reimbursements' for full reimbursement register; 'draft_bills' for vendor bill drafts in Odoo account.move.",
+        },
+        employee_name: {
+          type: "STRING",
+          description: "Optional employee name filter for reimbursements (e.g. 'Dhiego'). Leave empty for all employees.",
+        },
+        format: {
+          type: "STRING",
+          enum: ["both", "pdf", "image"],
+          description: "Delivery format: 'both' sends HD visual preview PNG + full official multi-page A4 PDF (default 'both').",
+        },
+        include_receipts: {
+          type: "BOOLEAN",
+          description: "Set true when the user asks to include receipt proof / lampiran bukti inside the executive PDF appendix.",
+        },
+        caption: {
+          type: "STRING",
+          description: "Optional warm, concise plain-text Indonesian caption (no Markdown).",
+        },
+      },
+    },
+    execute: async (args, ctx) => {
+      const targetPhone = ctx.executiveWaPhone || "";
+      if (!ctx.privateMode || !targetPhone) {
+        return {
+          ok: false,
+          error: "Laporan keuangan eksekutif hanya dapat dikirim pada chat WhatsApp private Manajemen / Finance Manager.",
+        };
+      }
+
+      const reportTypeRaw = String(args.report_type || "draft_reimbursements");
+      const reportType =
+        reportTypeRaw === "draft_bills" || reportTypeRaw === "all_reimbursements"
+          ? reportTypeRaw
+          : "draft_reimbursements";
+      const deliveryFmt = ["pdf", "image", "both"].includes(String(args.format || "both"))
+        ? String(args.format || "both")
+        : "both";
+      const includeReceipts = args.include_receipts === true;
+
+      const rendered = await generateExecutiveFinanceReport(ctx.adminDb, {
+        reportType,
+        employeeName: args.employee_name ? String(args.employee_name) : null,
+        includeReceipts,
+      });
+
+      const channel =
+        ctx.agentKey === "finance" && targetPhone === getFinanceManagerConfig().phone
+          ? "finance_private"
+          : "executive_private";
+
+      const baseCaption = args.caption
+        ? String(args.caption)
+        : rendered.summaryText;
+
+      let imgResult: Record<string, unknown> | null = null;
+      let pdfResult: Record<string, unknown> | null = null;
+
+      if (deliveryFmt === "image" || deliveryFmt === "both") {
+        imgResult = await sendWhatsAppFileMedia(ctx.adminDb, {
+          waPhone: targetPhone,
+          fileBytes: rendered.previewPngBytes,
+          mimeType: "image/png",
+          filename: rendered.pngFilename,
+          caption:
+            deliveryFmt === "both"
+              ? `Ringkasan visual: ${baseCaption}`
+              : baseCaption,
+          channel,
+          agentKey: ctx.agentKey || "finance",
+        });
+      }
+
+      if (deliveryFmt === "pdf" || deliveryFmt === "both") {
+        const appendixSuffix =
+          includeReceipts && (rendered.receiptPagesAdded > 0 || rendered.mergedPdfPagesAdded > 0)
+            ? ` (lengkap dengan ${rendered.receiptPagesAdded} halaman lampiran struk foto${rendered.mergedPdfPagesAdded > 0 ? ` + ${rendered.mergedPdfPagesAdded} halaman lampiran PDF asli` : ""})`
+            : "";
+        pdfResult = await sendWhatsAppFileMedia(ctx.adminDb, {
+          waPhone: targetPhone,
+          fileBytes: rendered.pdfBytes,
+          mimeType: "application/pdf",
+          filename: rendered.pdfFilename,
+          caption: `${baseCaption}${appendixSuffix}`,
+          channel,
+          agentKey: ctx.agentKey || "finance",
+        });
+      }
+
+      const overallOk =
+        (deliveryFmt === "both" && Boolean((imgResult as any)?.ok || (pdfResult as any)?.ok)) ||
+        (deliveryFmt === "pdf" && Boolean((pdfResult as any)?.ok)) ||
+        (deliveryFmt === "image" && Boolean((imgResult as any)?.ok));
+
+      return {
+        ok: overallOk,
+        report_title: rendered.reportTitle,
+        item_count: rendered.itemCount,
+        total_amount_idr: rendered.totalAmountIdr,
+        with_receipt_count: rendered.withReceiptCount,
+        ledger_pages: rendered.ledgerPageCount,
+        receipt_appendix_pages: rendered.receiptPagesAdded,
+        merged_pdf_pages: rendered.mergedPdfPagesAdded,
+        pdf_filename: rendered.pdfFilename,
+        pdf_sent: Boolean((pdfResult as any)?.ok),
+        image_sent: Boolean((imgResult as any)?.ok),
+        error: !overallOk ? ((pdfResult as any)?.error || (imgResult as any)?.error || "Gagal mengirim laporan.") : null,
       };
     },
   },

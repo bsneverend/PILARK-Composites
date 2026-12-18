@@ -332,15 +332,26 @@ Deno.serve(async (req: Request) => {
               if (qReimb?.id) isQuotedReimb = true;
             }
 
-            if (isQuotedReimb || isLikelyReimbursementMessage(text)) {
+            // CRITICAL PRIVACY & ANTI-SPLIT-BRAIN RULE:
+            // Management (Directors) & Finance Manager (Ibu Ayu) discuss, review, audit, and request PDF reports
+            // about employee reimbursements inside their STRICTLY PRIVATE Clara channel — NEVER hijack their
+            // text messages into employee_reimbursement_wa_logs (Expense Center)!
+            // Only route to Expense Center if they explicitly quote an existing personal reimbursement log,
+            // or upload an actual receipt image/PDF (non-Finance-Manager, or Finance Manager explicitly claiming own receipt).
+            if (isQuotedReimb) {
               await dispatchManagementExpense();
               continue;
             }
 
             if (isReceiptAttachment && mediaObj?.id) {
               const explicitAgent = detectExplicitAgentMention(text);
-              if (explicitAgent && explicitAgent !== "finance") {
-                // Management explicitly addressed a non-finance agent with an image/PDF (e.g. "Kai, lihat ini")
+              const financeMgrSelfClaim =
+                !isFinanceMgr ||
+                /\b(reimburse\s+saya|klaim\s+(?:reimburse\s+)?saya|pengajuan\s+saya|masuk(?:in|kan)\s+(?:ke\s+)?reimburse)\b/i.test(
+                  String(text || ""),
+                );
+              if ((explicitAgent && explicitAgent !== "finance") || !financeMgrSelfClaim) {
+                // Management explicitly addressed a non-finance agent OR Finance Manager sent a document/screenshot for review
                 const bgTask = dispatchManagementPrivate({
                   mediaId: String(mediaObj.id),
                   mimeType: mediaObj?.mime_type ?? null,

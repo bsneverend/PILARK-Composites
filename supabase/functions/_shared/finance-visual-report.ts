@@ -1,0 +1,1011 @@
+// ============================================================================
+// PILARK Finance — Ultra-Premium Executive Accounting PDF & HD PNG Generator
+// ============================================================================
+// Generates Big-4 / Private Banking grade financial registers directly from
+// live Odoo 20 ERP (hr.expense & account.move + real ir.attachment proofs):
+//   • Page 1..N: Razor-sharp A4 Portrait (1654x2339) vector SVG -> PNG via
+//     @resvg/resvg-wasm + PILARK's own Supabase Storage LiberationSans fonts
+//   • Master PDF: Multi-page A4 PDF compiled via pdf-lib with optional real
+//     Odoo receipt photo appendix (2x2 large readable cards/page) + merged
+//     original PDF invoices!
+// ============================================================================
+
+import type { SupabaseClient } from "npm:@supabase/supabase-js@2";
+import { initWasm, Resvg } from "https://esm.sh/@resvg/resvg-wasm@2.6.2";
+import { PDFDocument, StandardFonts, rgb } from "https://esm.sh/pdf-lib@1.17.1";
+import { normalizeOdooRecords, odooDownloadAttachmentBinary, odooJson2 } from "./odoo-client.ts";
+
+let wasmInitialized = false;
+let cachedFontBuffers: Uint8Array[] | null = null;
+
+async function ensureResvgAndFonts(adminDb: SupabaseClient): Promise<Uint8Array[]> {
+  if (!wasmInitialized) {
+    const wasmRes = await fetch("https://esm.sh/@resvg/resvg-wasm@2.6.2/index_bg.wasm");
+    if (!wasmRes.ok) throw new Error(`Failed to fetch resvg WASM (${wasmRes.status})`);
+    const wasmBuf = await wasmRes.arrayBuffer();
+    await initWasm(new Uint8Array(wasmBuf));
+    wasmInitialized = true;
+  }
+
+  if (!cachedFontBuffers) {
+    const [regRes, boldRes] = await Promise.all([
+      adminDb.storage.from("accounting-ai").download("fonts/LiberationSans-Regular.ttf"),
+      adminDb.storage.from("accounting-ai").download("fonts/LiberationSans-Bold.ttf"),
+    ]);
+    const fonts: Uint8Array[] = [];
+    if (regRes.data) fonts.push(new Uint8Array(await regRes.data.arrayBuffer()));
+    if (boldRes.data) fonts.push(new Uint8Array(await boldRes.data.arrayBuffer()));
+    if (!fonts.length) {
+      throw new Error("PILARK Storage fonts/LiberationSans-*.ttf not found.");
+    }
+    cachedFontBuffers = fonts;
+  }
+  return cachedFontBuffers;
+}
+
+function escXml(s: unknown): string {
+  return String(s ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&apos;");
+}
+
+function asciiSafe(s: unknown): string {
+  return String(s ?? "")
+    .replace(/[—–]/g, "-")
+    .replace(/[“”]/g, '"')
+    .replace(/[‘’]/g, "'")
+    .replace(/…/g, "...")
+    .replace(/[^\x20-\x7e]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function trunc(s: unknown, max: number): string {
+  const str = String(s ?? "").replace(/\s+/g, " ").trim();
+  return str.length <= max ? str : str.slice(0, Math.max(1, max - 1)).trimEnd() + "…";
+}
+
+function formatIdr(amount: number): string {
+  const n = Number(amount || 0);
+  const abs = Math.abs(n);
+  const hasDec = Math.abs(abs - Math.round(abs)) >= 0.01;
+  const formatted = new Intl.NumberFormat("id-ID", {
+    minimumFractionDigits: hasDec ? 2 : 0,
+    maximumFractionDigits: hasDec ? 2 : 0,
+  }).format(abs);
+  return `${n < 0 ? "-" : ""}Rp ${formatted}`;
+}
+
+function formatDateId(iso: string | null | undefined): string {
+  const s = String(iso || "").slice(0, 10);
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(s)) return s || "—";
+  const [y, m, d] = s.split("-").map(Number);
+  const months = ["Jan", "Feb", "Mar", "Apr", "Mei", "Jun", "Jul", "Agt", "Sep", "Okt", "Nov", "Des"];
+  return `${String(d).padStart(2, "0")} ${months[(m - 1) % 12] || "Jan"} ${y}`;
+}
+
+function getJakartaMeta(): { dateLabel: string; refDate: string } {
+  const now = new Date();
+  const dateLabel =
+    new Intl.DateTimeFormat("id-ID", {
+      timeZone: "Asia/Jakarta",
+      day: "2-digit",
+      month: "short",
+      year: "numeric",
+      hour: "2-digit",
+      minute: "2-digit",
+    }).format(now) + " WIB";
+  const refDate = new Intl.DateTimeFormat("en-CA", {
+    timeZone: "Asia/Jakarta",
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  })
+    .format(now)
+    .replace(/-/g, "");
+  return { dateLabel, refDate };
+}
+
+function many2oneName(v: unknown): string {
+  if (Array.isArray(v) && v.length >= 2) return String(v[1] || "").trim();
+  if (typeof v === "string") return v.trim();
+  return "";
+}
+
+function cleanCategoryLabel(raw: string): string {
+  return raw
+    .replace(/^\[[^\]]+\]\s*/, "")
+    .replace(/\s*\([^)]*\)\s*$/, "")
+    .trim() || "Operasional Umum";
+}
+
+function statusBadgeMeta(state: string): { label: string; bg: string; fg: string; border: string } {
+  const st = String(state || "").toLowerCase();
+  if (st === "draft") return { label: "DRAFT", bg: "#FEF3C7", fg: "#92400E", border: "#F5D08A" };
+  if (st === "reported" || st === "submitted") return { label: "DIAJUKAN", bg: "#E0F2FE", fg: "#075985", border: "#7DD3FC" };
+  if (st === "approved") return { label: "DISETUJUI", bg: "#ECFDF5", fg: "#065F46", border: "#A7F3D0" };
+  if (st === "posted" || st === "done") return { label: "POSTED", bg: "#D1FAE5", fg: "#064E3B", border: "#6EE7B7" };
+  if (st === "refused" || st === "cancel") return { label: "DITOLAK", bg: "#FEE2E2", fg: "#991B1B", border: "#FCA5A5" };
+  return { label: st.toUpperCase() || "OPEN", bg: "#F1F5F9", fg: "#334155", border: "#CBD5E1" };
+}
+
+export interface FinanceLedgerItem {
+  id: number;
+  code: string;
+  date: string;
+  title: string;
+  category: string;
+  party: string;
+  state: string;
+  amount: number;
+  attachments: Array<{ id: number; name: string; mimetype: string }>;
+}
+
+export interface FinanceReportResult {
+  pdfBytes: Uint8Array;
+  previewPngBytes: Uint8Array;
+  pdfFilename: string;
+  pngFilename: string;
+  reportTitle: string;
+  itemCount: number;
+  totalAmountIdr: number;
+  withReceiptCount: number;
+  receiptPagesAdded: number;
+  mergedPdfPagesAdded: number;
+  ledgerPageCount: number;
+  summaryText: string;
+}
+
+const PAGE_W = 1654;
+const PAGE_H = 2339;
+const A4_PT_W = 595.28;
+const A4_PT_H = 841.89;
+
+const CATEGORY_COLORS = ["#0B2540", "#08A6E8", "#C5A25D", "#10B981", "#64748B"];
+
+function renderPilarkEmblemSvg(x: number, y: number, size: number): string {
+  const scale = size / 512;
+  return `<g transform="translate(${x},${y}) scale(${scale.toFixed(5)})">
+    <rect x="12" y="12" width="488" height="488" rx="105" fill="#0B2239" stroke="#1E4B72" stroke-width="10"/>
+    <path fill="#FFFFFF" d="M91 336V180l62-53h215l53 42v70l-56 41H169l48-46h125l19-16v-31l-19-15H173l-21 20v144H91z"/>
+    <rect x="126" y="417" width="260" height="28" rx="14" fill="#08A6E8"/>
+  </g>`;
+}
+
+function renderLedgerPageSvg(opts: {
+  pageNum: number;
+  totalLedgerPages: number;
+  isFirstPage: boolean;
+  isLastPage: boolean;
+  title: string;
+  kicker: string;
+  subtitle: string;
+  docRef: string;
+  dateLabel: string;
+  items: FinanceLedgerItem[];
+  startIndex: number;
+  allItemsCount: number;
+  grandTotal: number;
+  withReceiptCount: number;
+  partySummary: string;
+  periodSummary: string;
+  categories: Array<{ name: string; total: number; count: number; pct: number }>;
+  includeSignOffOnThisPage: boolean;
+  showReceiptAppendixNote: boolean;
+}): string {
+  const {
+    pageNum,
+    totalLedgerPages,
+    isFirstPage,
+    isLastPage,
+    title,
+    kicker,
+    subtitle,
+    docRef,
+    dateLabel,
+    items,
+    startIndex,
+    allItemsCount,
+    grandTotal,
+    withReceiptCount,
+    partySummary,
+    periodSummary,
+    categories,
+    includeSignOffOnThisPage,
+    showReceiptAppendixNote,
+  } = opts;
+
+  const parts: string[] = [];
+  parts.push(
+    `<svg xmlns="http://www.w3.org/2000/svg" width="${PAGE_W}" height="${PAGE_H}" viewBox="0 0 ${PAGE_W} ${PAGE_H}">`,
+    `<defs>
+      <linearGradient id="navyGrad" x1="0" y1="0" x2="1" y2="1">
+        <stop offset="0%" stop-color="#071625"/>
+        <stop offset="55%" stop-color="#0D253E"/>
+        <stop offset="100%" stop-color="#113152"/>
+      </linearGradient>
+      <linearGradient id="goldRule" x1="0" y1="0" x2="1" y2="0">
+        <stop offset="0%" stop-color="#B08B42"/>
+        <stop offset="50%" stop-color="#DEC07C"/>
+        <stop offset="100%" stop-color="#08A6E8"/>
+      </linearGradient>
+      <filter id="cardShadow" x="-2%" y="-4%" width="104%" height="112%">
+        <feDropShadow dx="0" dy="4" stdDeviation="6" flood-color="#0B1F33" flood-opacity="0.06"/>
+      </filter>
+    </defs>`,
+    `<rect width="${PAGE_W}" height="${PAGE_H}" fill="#FFFFFF"/>`,
+  );
+
+  // Subtle decorative top corner accent
+  if (isFirstPage) {
+    // Full Executive Masthead (0..210)
+    parts.push(
+      `<rect x="0" y="0" width="${PAGE_W}" height="206" fill="url(#navyGrad)"/>`,
+      `<rect x="0" y="206" width="${PAGE_W}" height="5" fill="url(#goldRule)"/>`,
+      renderPilarkEmblemSvg(70, 56, 94),
+      `<text x="188" y="84" font-family="Liberation Sans" font-size="16" font-weight="700" letter-spacing="3.2" fill="#D4B36A">PT PANCA INTEGRA LAGUNA REKSA</text>`,
+      `<text x="188" y="124" font-family="Liberation Sans" font-size="36" font-weight="700" fill="#FFFFFF">PILARK COMPOSITES</text>`,
+      `<text x="188" y="152" font-family="Liberation Sans" font-size="16" font-weight="400" fill="#9BC0DC">Finance &amp; Accounting Control Division  ·  Executive Financial Statement</text>`,
+
+      // Right-hand classification & metadata block
+      `<rect x="1238" y="48" width="346" height="32" rx="16" fill="#133554" stroke="#C5A25D" stroke-width="1.4"/>`,
+      `<text x="1411" y="69" text-anchor="middle" font-family="Liberation Sans" font-size="13" font-weight="700" letter-spacing="1.6" fill="#E6C983">CONFIDENTIAL · INTERNAL AUDIT</text>`,
+      `<text x="1584" y="110" text-anchor="end" font-family="Liberation Sans" font-size="15" font-weight="700" fill="#FFFFFF">Ref: ${escXml(docRef)}</text>`,
+      `<text x="1584" y="135" text-anchor="end" font-family="Liberation Sans" font-size="14" font-weight="400" fill="#B5D0E6">Dicetak: ${escXml(dateLabel)}</text>`,
+      `<text x="1584" y="159" text-anchor="end" font-family="Liberation Sans" font-size="13" font-weight="700" fill="#38BDF8">● LIVE SYNC ODOO 20 ERP</text>`,
+    );
+
+    // Title Block (238..346)
+    parts.push(
+      `<text x="70" y="256" font-family="Liberation Sans" font-size="14" font-weight="700" letter-spacing="2.4" fill="#A68238">${escXml(kicker)}</text>`,
+      `<text x="70" y="302" font-family="Liberation Sans" font-size="34" font-weight="700" fill="#0A1E33">${escXml(trunc(title, 66))}</text>`,
+      `<text x="70" y="332" font-family="Liberation Sans" font-size="15.5" font-weight="400" fill="#52667A">${escXml(trunc(subtitle, 150))}</text>`,
+      `<line x1="70" y1="352" x2="${PAGE_W - 70}" y2="352" stroke="#E2E8F0" stroke-width="1.5"/>`,
+    );
+
+    // 4 Executive KPI Cards (372..500)
+    const avgAmount = allItemsCount > 0 ? Math.round(grandTotal / allItemsCount) : 0;
+    const proofPct = allItemsCount > 0 ? Math.round((withReceiptCount / allItemsCount) * 100) : 0;
+    const kpiCards = [
+      {
+        label: "TOTAL PENGAJUAN",
+        value: `${allItemsCount} Item`,
+        sub: "Status: Draft Odoo 20",
+        accent: "#0B2540",
+      },
+      {
+        label: "TOTAL NOMINAL (IDR)",
+        value: formatIdr(grandTotal),
+        sub: `Rata-rata ${formatIdr(avgAmount)} / item`,
+        accent: "#08A6E8",
+      },
+      {
+        label: "KELENGKAPAN BUKTI",
+        value: `${withReceiptCount} / ${allItemsCount} Struk`,
+        sub: `${proofPct}% Terlampir di Odoo`,
+        accent: proofPct >= 100 ? "#10B981" : "#D97706",
+      },
+      {
+        label: "PENGAJU & PERIODE",
+        value: trunc(partySummary, 22),
+        sub: trunc(periodSummary, 30),
+        accent: "#C5A25D",
+      },
+    ];
+    const cardW = 362;
+    const cardGap = 22;
+    kpiCards.forEach((c, idx) => {
+      const cx = 70 + idx * (cardW + cardGap);
+      const cy = 372;
+      parts.push(
+        `<g filter="url(#cardShadow)">`,
+        `<rect x="${cx}" y="${cy}" width="${cardW}" height="126" rx="12" fill="#FFFFFF" stroke="#DCE5EF" stroke-width="1.4"/>`,
+        `<rect x="${cx}" y="${cy}" width="${cardW}" height="6" rx="3" fill="${c.accent}"/>`,
+        `</g>`,
+        `<text x="${cx + 22}" y="${cy + 34}" font-family="Liberation Sans" font-size="12.5" font-weight="700" letter-spacing="1.4" fill="#64748B">${escXml(c.label)}</text>`,
+        `<text x="${cx + 22}" y="${cy + 78}" font-family="Liberation Sans" font-size="${c.value.length > 16 ? 24 : 28}" font-weight="700" fill="#0B1F33">${escXml(c.value)}</text>`,
+        `<text x="${cx + 22}" y="${cy + 106}" font-family="Liberation Sans" font-size="13.5" font-weight="400" fill="#5A6E82">${escXml(c.sub)}</text>`,
+      );
+    });
+
+    // Category Allocation Bar (518..614)
+    parts.push(
+      `<rect x="70" y="518" width="${PAGE_W - 140}" height="96" rx="12" fill="#F8FAFC" stroke="#E2E8F0" stroke-width="1.2"/>`,
+      `<text x="94" y="544" font-family="Liberation Sans" font-size="12.5" font-weight="700" letter-spacing="1.3" fill="#475569">KOMPOSISI BIAYA BERDASARKAN KATEGORI AKUN</text>`,
+    );
+    const barX = 94;
+    const barY = 556;
+    const barW = PAGE_W - 188;
+    const barH = 14;
+    parts.push(`<rect x="${barX}" y="${barY}" width="${barW}" height="${barH}" rx="7" fill="#E2E8F0"/>`);
+    let accX = barX;
+    categories.slice(0, 5).forEach((cat, i) => {
+      const segW = Math.max(8, Math.round((cat.pct / 100) * barW));
+      const clampedW = Math.min(segW, barX + barW - accX);
+      if (clampedW > 0) {
+        parts.push(
+          `<rect x="${accX}" y="${barY}" width="${clampedW}" height="${barH}" rx="${i === 0 ? 7 : 0}" fill="${CATEGORY_COLORS[i % CATEGORY_COLORS.length]}"/>`,
+        );
+        accX += clampedW;
+      }
+    });
+    // Legend items on 1 clean horizontal row
+    const topCats = categories.slice(0, 4);
+    const legStep = Math.floor(barW / Math.max(1, topCats.length));
+    topCats.forEach((cat, i) => {
+      const lx = barX + i * legStep;
+      const ly = 596;
+      const col = CATEGORY_COLORS[i % CATEGORY_COLORS.length];
+      parts.push(
+        `<circle cx="${lx + 6}" cy="${ly - 5}" r="5" fill="${col}"/>`,
+        `<text x="${lx + 18}" y="${ly}" font-family="Liberation Sans" font-size="13" font-weight="700" fill="#1E293B">${escXml(trunc(cat.name, 20))} <tspan font-weight="400" fill="#64748B">(${cat.pct}% · ${escXml(formatIdr(cat.total))})</tspan></text>`,
+      );
+    });
+  } else {
+    // Sleek Continuation Masthead (0..136)
+    parts.push(
+      `<rect x="0" y="0" width="${PAGE_W}" height="132" fill="url(#navyGrad)"/>`,
+      `<rect x="0" y="132" width="${PAGE_W}" height="4" fill="url(#goldRule)"/>`,
+      renderPilarkEmblemSvg(70, 32, 68),
+      `<text x="156" y="60" font-family="Liberation Sans" font-size="13" font-weight="700" letter-spacing="2.4" fill="#D4B36A">PILARK COMPOSITES · LANJUTAN REGISTER KEUANGAN</text>`,
+      `<text x="156" y="96" font-family="Liberation Sans" font-size="25" font-weight="700" fill="#FFFFFF">${escXml(trunc(title, 62))}</text>`,
+      `<text x="1584" y="64" text-anchor="end" font-family="Liberation Sans" font-size="14" font-weight="700" fill="#FFFFFF">Ref: ${escXml(docRef)}</text>`,
+      `<text x="1584" y="92" text-anchor="end" font-family="Liberation Sans" font-size="13.5" font-weight="400" fill="#9BC0DC">Halaman ${pageNum} dari ${totalLedgerPages} · ${escXml(dateLabel)}</text>`,
+    );
+  }
+
+  // Ledger Table Geometry
+  const tableX = 70;
+  const tableW = PAGE_W - 140; // 1514
+  const tableTop = isFirstPage ? 636 : 164;
+  const headH = 50;
+  const rowH = 74;
+
+  // Column x coordinates
+  const cNo = tableX; // w: 58
+  const cDate = tableX + 58; // w: 146
+  const cId = tableX + 204; // w: 108
+  const cDesc = tableX + 312; // w: 590
+  const cParty = tableX + 902; // w: 200
+  const cProof = tableX + 1102; // w: 152
+  const cAmtRight = tableX + tableW - 22; // right aligned inside last 260px
+
+  // Table Header
+  parts.push(
+    `<rect x="${tableX}" y="${tableTop}" width="${tableW}" height="${headH}" rx="10" fill="#0B2239"/>`,
+    `<rect x="${tableX}" y="${tableTop + headH - 10}" width="${tableW}" height="10" fill="#0B2239"/>`,
+    `<text x="${cNo + 29}" y="${tableTop + 31}" text-anchor="middle" font-family="Liberation Sans" font-size="13" font-weight="700" letter-spacing="1" fill="#E2E8F0">NO</text>`,
+    `<text x="${cDate + 12}" y="${tableTop + 31}" font-family="Liberation Sans" font-size="13" font-weight="700" letter-spacing="1" fill="#E2E8F0">TANGGAL</text>`,
+    `<text x="${cId + 54}" y="${tableTop + 31}" text-anchor="middle" font-family="Liberation Sans" font-size="13" font-weight="700" letter-spacing="1" fill="#E2E8F0">ID ODOO</text>`,
+    `<text x="${cDesc + 12}" y="${tableTop + 31}" font-family="Liberation Sans" font-size="13" font-weight="700" letter-spacing="1" fill="#E2E8F0">URAIAN TRANSAKSI &amp; KATEGORI BIAYA</text>`,
+    `<text x="${cParty + 12}" y="${tableTop + 31}" font-family="Liberation Sans" font-size="13" font-weight="700" letter-spacing="1" fill="#E2E8F0">PENGAJU</text>`,
+    `<text x="${cProof + 76}" y="${tableTop + 31}" text-anchor="middle" font-family="Liberation Sans" font-size="13" font-weight="700" letter-spacing="1" fill="#E2E8F0">LAMPIRAN</text>`,
+    `<text x="${cAmtRight}" y="${tableTop + 31}" text-anchor="end" font-family="Liberation Sans" font-size="13" font-weight="700" letter-spacing="1" fill="#E6C983">NOMINAL (IDR)</text>`,
+  );
+
+  // Table Rows
+  let curY = tableTop + headH;
+  items.forEach((it, idx) => {
+    const rowNum = startIndex + idx + 1;
+    const bg = idx % 2 === 0 ? "#FFFFFF" : "#F8FAFC";
+    const hasProof = it.attachments.length > 0;
+    const hasPdf = it.attachments.some((a) => a.mimetype.toLowerCase().includes("pdf") || a.name.toLowerCase().endsWith(".pdf"));
+    const proofLabel = hasProof
+      ? it.attachments.length > 1
+        ? `${it.attachments.length} FILE`
+        : hasPdf
+        ? "PDF"
+        : "STRUK"
+      : "BELUM ADA";
+    const proofBg = hasProof ? "#ECFDF5" : "#FEF2F2";
+    const proofFg = hasProof ? "#065F46" : "#991B1B";
+    const proofBr = hasProof ? "#A7F3D0" : "#FECACA";
+    const stMeta = statusBadgeMeta(it.state);
+    const proofIconSvg = hasProof
+      ? `<path d="M${cProof + 36} ${curY + 37} l4 4 l8 -8" fill="none" stroke="${proofFg}" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>`
+      : "";
+
+    parts.push(
+      `<rect x="${tableX}" y="${curY}" width="${tableW}" height="${rowH}" fill="${bg}"/>`,
+      `<line x1="${tableX}" y1="${curY + rowH}" x2="${tableX + tableW}" y2="${curY + rowH}" stroke="#E5ECF3" stroke-width="1"/>`,
+      // No
+      `<text x="${cNo + 29}" y="${curY + 42}" text-anchor="middle" font-family="Liberation Sans" font-size="15" font-weight="700" fill="#64748B">${rowNum}</text>`,
+      // Date
+      `<text x="${cDate + 12}" y="${curY + 34}" font-family="Liberation Sans" font-size="14.5" font-weight="700" fill="#0F1F30">${escXml(formatDateId(it.date))}</text>`,
+      `<rect x="${cDate + 12}" y="${curY + 44}" width="76" height="20" rx="10" fill="${stMeta.bg}" stroke="${stMeta.border}" stroke-width="1"/>`,
+      `<text x="${cDate + 50}" y="${curY + 58}" text-anchor="middle" font-family="Liberation Sans" font-size="10.5" font-weight="700" fill="${stMeta.fg}">${escXml(stMeta.label)}</text>`,
+      // ID Odoo
+      `<rect x="${cId + 16}" y="${curY + 23}" width="76" height="28" rx="6" fill="#EEF4FA" stroke="#D3E0EC" stroke-width="1"/>`,
+      `<text x="${cId + 54}" y="${curY + 42}" text-anchor="middle" font-family="Liberation Sans" font-size="13.5" font-weight="700" fill="#0D2C4A">${escXml(it.code)}</text>`,
+      // Description + Category
+      `<text x="${cDesc + 12}" y="${curY + 33}" font-family="Liberation Sans" font-size="15.5" font-weight="700" fill="#0A1E33">${escXml(trunc(it.title, 54))}</text>`,
+      `<text x="${cDesc + 12}" y="${curY + 56}" font-family="Liberation Sans" font-size="13" font-weight="400" fill="#5A6F84">Kategori: ${escXml(trunc(it.category, 56))}</text>`,
+      // Party
+      `<text x="${cParty + 12}" y="${curY + 42}" font-family="Liberation Sans" font-size="14.5" font-weight="400" fill="#1E3347">${escXml(trunc(it.party, 22))}</text>`,
+      // Proof pill with crisp vector SVG checkmark
+      `<rect x="${cProof + 20}" y="${curY + 23}" width="112" height="28" rx="14" fill="${proofBg}" stroke="${proofBr}" stroke-width="1.2"/>`,
+      proofIconSvg,
+      `<text x="${hasProof ? cProof + 84 : cProof + 76}" y="${curY + 41.5}" text-anchor="middle" font-family="Liberation Sans" font-size="12" font-weight="700" fill="${proofFg}">${escXml(proofLabel)}</text>`,
+      // Amount
+      `<text x="${cAmtRight}" y="${curY + 43}" text-anchor="end" font-family="Liberation Sans" font-size="16.5" font-weight="700" fill="#091D31">${escXml(formatIdr(it.amount))}</text>`,
+    );
+    curY += rowH;
+  });
+
+  // Outer table side border
+  parts.push(
+    `<rect x="${tableX}" y="${tableTop}" width="${tableW}" height="${curY - tableTop}" rx="10" fill="none" stroke="#CBD8E6" stroke-width="1.3"/>`,
+  );
+
+  // Page Subtotal or Grand Total Band
+  const pageSum = items.reduce((acc, x) => acc + Number(x.amount || 0), 0);
+  if (isLastPage) {
+    const gtY = curY + 14;
+    parts.push(
+      `<rect x="${tableX}" y="${gtY}" width="${tableW}" height="74" rx="10" fill="url(#navyGrad)"/>`,
+      `<rect x="${tableX}" y="${gtY}" width="8" height="74" rx="4" fill="#C5A25D"/>`,
+      `<text x="${tableX + 28}" y="${gtY + 32}" font-family="Liberation Sans" font-size="12.5" font-weight="700" letter-spacing="1.6" fill="#E6C983">GRAND TOTAL PENGAJUAN (${allItemsCount} ITEM TERCATAT DI ODOO 20)</text>`,
+      `<text x="${tableX + 28}" y="${gtY + 56}" font-family="Liberation Sans" font-size="14" font-weight="400" fill="#A9C6DE">${withReceiptCount} dari ${allItemsCount} transaksi memiliki lampiran bukti digital${showReceiptAppendixNote ? "  ·  Lampiran struk asli terlampir pada halaman berikutnya" : ""}</text>`,
+      `<text x="${cAmtRight}" y="${gtY + 48}" text-anchor="end" font-family="Liberation Sans" font-size="28" font-weight="700" fill="#FFFFFF">${escXml(formatIdr(grandTotal))}</text>`,
+    );
+    curY = gtY + 74;
+
+    // Formal Sign-Off Block (if fits comfortably above footer)
+    if (includeSignOffOnThisPage) {
+      const sigY = Math.max(curY + 28, PAGE_H - 320);
+      const boxW = Math.floor((tableW - 40) / 3);
+      const signers = [
+        { role: "DISIAPKAN OLEH", name: "Clara", title: "Finance Controller · PILARK Composites" },
+        { role: "DIPERIKSA & DIVERIFIKASI OLEH", name: "Ibu Ayu", title: "Finance Manager · PILARK Composites" },
+        { role: "DISETUJUI OLEH", name: "Direktur", title: "PT Panca Integra Laguna Reksa" },
+      ];
+      signers.forEach((s, i) => {
+        const sx = tableX + i * (boxW + 20);
+        parts.push(
+          `<rect x="${sx}" y="${sigY}" width="${boxW}" height="196" rx="10" fill="#FAFCFE" stroke="#DCE5EF" stroke-width="1.2"/>`,
+          `<text x="${sx + 22}" y="${sigY + 30}" font-family="Liberation Sans" font-size="11.5" font-weight="700" letter-spacing="1.3" fill="#64748B">${escXml(s.role)}</text>`,
+          `<line x1="${sx + 22}" y1="${sigY + 132}" x2="${sx + boxW - 22}" y2="${sigY + 132}" stroke="#94A3B8" stroke-width="1.2" stroke-dasharray="4 4"/>`,
+          `<text x="${sx + 22}" y="${sigY + 158}" font-family="Liberation Sans" font-size="16" font-weight="700" fill="#0B1F33">${escXml(s.name)}</text>`,
+          `<text x="${sx + 22}" y="${sigY + 180}" font-family="Liberation Sans" font-size="13" font-weight="400" fill="#64748B">${escXml(s.title)}</text>`,
+        );
+      });
+    }
+  } else {
+    const subY = curY + 12;
+    parts.push(
+      `<rect x="${tableX}" y="${subY}" width="${tableW}" height="52" rx="8" fill="#F1F5F9" stroke="#CBD8E6" stroke-width="1.2"/>`,
+      `<text x="${tableX + 24}" y="${subY + 31}" font-family="Liberation Sans" font-size="14" font-weight="700" fill="#334155">SUBTOTAL HALAMAN ${pageNum} (${items.length} ITEM)  ·  Berlanjut ke halaman berikutnya »</text>`,
+      `<text x="${cAmtRight}" y="${subY + 32}" text-anchor="end" font-family="Liberation Sans" font-size="18" font-weight="700" fill="#0B2239">${escXml(formatIdr(pageSum))}</text>`,
+    );
+  }
+
+  // Executive Footer
+  parts.push(
+    `<line x1="70" y1="${PAGE_H - 86}" x2="${PAGE_W - 70}" y2="${PAGE_H - 86}" stroke="#DCE5EF" stroke-width="1.4"/>`,
+    `<text x="70" y="${PAGE_H - 54}" font-family="Liberation Sans" font-size="13" font-weight="700" fill="#334155">PT Panca Integra Laguna Reksa (PILARK Composites)</text>`,
+    `<text x="70" y="${PAGE_H - 34}" font-family="Liberation Sans" font-size="12" font-weight="400" fill="#7B8EA3">Dokumen Keuangan Rahasia Internal · Sumber Data Langsung Odoo 20 ERP</text>`,
+    `<text x="${PAGE_W - 70}" y="${PAGE_H - 46}" text-anchor="end" font-family="Liberation Sans" font-size="13.5" font-weight="700" fill="#0B2239">Halaman ${pageNum} dari ${totalLedgerPages}${showReceiptAppendixNote ? " (+ Lampiran Bukti)" : ""}</text>`,
+    `</svg>`,
+  );
+
+  return parts.join("\n");
+}
+
+function renderSvgToPng(svg: string, fontBuffers: Uint8Array[]): Uint8Array {
+  const resvg = new Resvg(svg, {
+    fitTo: { mode: "width", value: PAGE_W },
+    font: {
+      fontBuffers,
+      loadSystemFonts: false,
+      defaultFontFamily: "Liberation Sans",
+    },
+  });
+  return resvg.render().asPng();
+}
+
+export async function generateExecutiveFinanceReport(
+  adminDb: SupabaseClient,
+  opts: {
+    reportType: "draft_reimbursements" | "all_reimbursements" | "draft_bills";
+    employeeName?: string | null;
+    stateFilter?: string | null;
+    includeReceipts?: boolean;
+    maxReceipts?: number;
+  },
+): Promise<FinanceReportResult> {
+  const { dateLabel, refDate } = getJakartaMeta();
+  const employeeFilter = String(opts.employeeName || "").trim();
+  const includeReceipts = opts.includeReceipts === true;
+  const maxReceipts = Math.max(1, Math.min(36, Number(opts.maxReceipts || 28)));
+
+  let ledgerItems: FinanceLedgerItem[] = [];
+  let reportTitle = "";
+  let kicker = "";
+  let docRefPrefix = "REIMB";
+
+  if (opts.reportType === "draft_bills") {
+    docRefPrefix = "BILL";
+    kicker = "EXECUTIVE ACCOUNTS PAYABLE REGISTER · ODOO DRAFT VERIFICATION";
+    reportTitle = "Daftar Rancangan Tagihan Vendor (Draft Bills Odoo)";
+    const rawMoves = normalizeOdooRecords(
+      await odooJson2("account.move", "search_read", {
+        domain: [
+          ["move_type", "in", ["in_invoice", "in_refund"]],
+          ["state", "=", "draft"],
+        ],
+        fields: ["id", "name", "ref", "invoice_date", "date", "partner_id", "amount_total", "state", "invoice_origin"],
+        limit: 120,
+        order: "date asc, id asc",
+      }),
+    );
+    const ids = rawMoves.map((m: any) => Number(m.id)).filter(Boolean);
+    const attMap = new Map<number, Array<{ id: number; name: string; mimetype: string }>>();
+    if (ids.length) {
+      const rawAtts = normalizeOdooRecords(
+        await odooJson2("ir.attachment", "search_read", {
+          domain: [
+            ["res_model", "=", "account.move"],
+            ["res_id", "in", ids],
+            ["type", "=", "binary"],
+          ],
+          fields: ["id", "name", "mimetype", "res_id"],
+          limit: 300,
+          order: "id desc",
+        }).catch(() => []),
+      );
+      for (const a of rawAtts) {
+        const rid = Number(a.res_id || 0);
+        const mime = String(a.mimetype || "").toLowerCase();
+        const nm = String(a.name || "");
+        if (!rid || /\.(css|js|scss|map)$/i.test(nm)) continue;
+        if (!attMap.has(rid)) attMap.set(rid, []);
+        attMap.get(rid)!.push({ id: Number(a.id), name: nm, mimetype: mime });
+      }
+    }
+    ledgerItems = rawMoves.map((m: any) => ({
+      id: Number(m.id),
+      code: String(m.name || `BILL#${m.id}`),
+      date: String(m.invoice_date || m.date || ""),
+      title: String(m.ref || m.name || "Vendor Bill"),
+      category: m.invoice_origin ? `Sumber PO: ${m.invoice_origin}` : "Vendor Bill / Tagihan Pembelian",
+      party: many2oneName(m.partner_id) || "Vendor",
+      state: String(m.state || "draft"),
+      amount: Number(m.amount_total || 0),
+      attachments: attMap.get(Number(m.id)) || [],
+    }));
+  } else {
+    docRefPrefix = "REIMB";
+    const isDraftOnly = opts.reportType === "draft_reimbursements" && (!opts.stateFilter || opts.stateFilter === "draft");
+    const domain: unknown[] = [];
+    if (isDraftOnly) {
+      domain.push(["state", "=", "draft"]);
+    } else if (opts.stateFilter && opts.stateFilter !== "all") {
+      domain.push(["state", "=", opts.stateFilter]);
+    } else {
+      domain.push(["state", "!=", "refused"]);
+    }
+    if (employeeFilter) {
+      domain.push(["employee_id.name", "ilike", employeeFilter]);
+    }
+
+    const rawExpenses = normalizeOdooRecords(
+      await odooJson2("hr.expense", "search_read", {
+        domain,
+        fields: ["id", "name", "date", "employee_id", "product_id", "account_id", "total_amount", "state", "payment_mode"],
+        limit: 200,
+        order: "date asc, id asc",
+      }),
+    );
+
+    const ids = rawExpenses.map((e: any) => Number(e.id)).filter(Boolean);
+    const attMap = new Map<number, Array<{ id: number; name: string; mimetype: string }>>();
+    if (ids.length) {
+      const rawAtts = normalizeOdooRecords(
+        await odooJson2("ir.attachment", "search_read", {
+          domain: [
+            ["res_model", "=", "hr.expense"],
+            ["res_id", "in", ids],
+            ["type", "=", "binary"],
+          ],
+          fields: ["id", "name", "mimetype", "res_id"],
+          limit: 400,
+          order: "id desc",
+        }).catch(() => []),
+      );
+      for (const a of rawAtts) {
+        const rid = Number(a.res_id || 0);
+        const mime = String(a.mimetype || "").toLowerCase();
+        const nm = String(a.name || "");
+        if (!rid || /\.(css|js|scss|map)$/i.test(nm)) continue;
+        if (!attMap.has(rid)) attMap.set(rid, []);
+        attMap.get(rid)!.push({ id: Number(a.id), name: nm, mimetype: mime });
+      }
+    }
+
+    kicker = isDraftOnly
+      ? "EXECUTIVE REIMBURSEMENT REGISTER · ODOO DRAFT VERIFICATION"
+      : "EXECUTIVE REIMBURSEMENT REGISTER · ODOO EXPENSE LEDGER";
+    reportTitle = isDraftOnly
+      ? employeeFilter
+        ? `Daftar Pengajuan Reimbursement (Draft) — ${employeeFilter}`
+        : "Daftar Pengajuan Reimbursement — Status Draft Odoo"
+      : employeeFilter
+      ? `Rekapitulasi Reimbursement Karyawan — ${employeeFilter}`
+      : "Rekapitulasi Pengajuan Reimbursement Karyawan";
+
+    ledgerItems = rawExpenses.map((e: any) => ({
+      id: Number(e.id),
+      code: `EXP-${e.id}`,
+      date: String(e.date || ""),
+      title: String(e.name || `Pengeluaran #${e.id}`),
+      category: cleanCategoryLabel(many2oneName(e.product_id) || many2oneName(e.account_id)),
+      party: many2oneName(e.employee_id) || "Karyawan",
+      state: String(e.state || "draft"),
+      amount: Number(e.total_amount || 0),
+      attachments: attMap.get(Number(e.id)) || [],
+    }));
+  }
+
+  const grandTotal = ledgerItems.reduce((s, x) => s + Number(x.amount || 0), 0);
+  const withReceiptCount = ledgerItems.filter((x) => x.attachments.length > 0).length;
+  const uniqueParties = Array.from(new Set(ledgerItems.map((x) => x.party).filter(Boolean)));
+  const partySummary =
+    uniqueParties.length === 1
+      ? uniqueParties[0]
+      : uniqueParties.length > 1
+      ? `${uniqueParties.length} Karyawan`
+      : employeeFilter || "Semua Karyawan";
+
+  const dates = ledgerItems.map((x) => x.date).filter((d) => /^\d{4}-\d{2}-\d{2}$/.test(d)).sort();
+  const periodSummary =
+    dates.length >= 2
+      ? `${formatDateId(dates[0])} – ${formatDateId(dates[dates.length - 1])}`
+      : dates.length === 1
+      ? formatDateId(dates[0])
+      : "Periode Berjalan";
+
+  const catTotals = new Map<string, { total: number; count: number }>();
+  for (const it of ledgerItems) {
+    const cur = catTotals.get(it.category) || { total: 0, count: 0 };
+    cur.total += it.amount;
+    cur.count += 1;
+    catTotals.set(it.category, cur);
+  }
+  const categories = Array.from(catTotals.entries())
+    .map(([name, v]) => ({
+      name,
+      total: v.total,
+      count: v.count,
+      pct: grandTotal > 0 ? Math.max(1, Math.round((v.total / grandTotal) * 100)) : 0,
+    }))
+    .sort((a, b) => b.total - a.total);
+
+  const docRef = `PILARK/FIN/${docRefPrefix}/${refDate}`;
+  const subtitle = `Rincian resmi pengajuan pengeluaran langsung dari Odoo 20 ERP · Pengaju: ${partySummary} · Periode: ${periodSummary} · Mata Uang: IDR`;
+
+  // Paginate ledger items cleanly so every page has executive breathing room
+  const FIRST_PAGE_CAP = 18;
+  const NEXT_PAGE_CAP = 23;
+  const pagesData: Array<{ items: FinanceLedgerItem[]; startIndex: number }> = [];
+  if (ledgerItems.length === 0) {
+    pagesData.push({ items: [], startIndex: 0 });
+  } else {
+    let idx = 0;
+    while (idx < ledgerItems.length) {
+      const cap = pagesData.length === 0 ? FIRST_PAGE_CAP : NEXT_PAGE_CAP;
+      pagesData.push({ items: ledgerItems.slice(idx, idx + cap), startIndex: idx });
+      idx += cap;
+    }
+  }
+
+  const fontBuffers = await ensureResvgAndFonts(adminDb);
+  const ledgerPngs: Uint8Array[] = [];
+  const totalLedgerPages = pagesData.length;
+
+  for (let p = 0; p < pagesData.length; p++) {
+    const isFirst = p === 0;
+    const isLast = p === pagesData.length - 1;
+    const rowCount = pagesData[p].items.length;
+    const maxRowsWithSignOff = isFirst ? 14 : 19;
+    const svg = renderLedgerPageSvg({
+      pageNum: p + 1,
+      totalLedgerPages,
+      isFirstPage: isFirst,
+      isLastPage: isLast,
+      title: reportTitle,
+      kicker,
+      subtitle,
+      docRef,
+      dateLabel,
+      items: pagesData[p].items,
+      startIndex: pagesData[p].startIndex,
+      allItemsCount: ledgerItems.length,
+      grandTotal,
+      withReceiptCount,
+      partySummary,
+      periodSummary,
+      categories,
+      includeSignOffOnThisPage: isLast && rowCount <= maxRowsWithSignOff,
+      showReceiptAppendixNote: includeReceipts && withReceiptCount > 0,
+    });
+    ledgerPngs.push(renderSvgToPng(svg, fontBuffers));
+  }
+
+  // Compile Master Multi-Page A4 PDF via pdf-lib
+  const pdfDoc = await PDFDocument.create();
+  pdfDoc.setTitle(reportTitle);
+  pdfDoc.setAuthor("Clara — Finance Controller, PT Panca Integra Laguna Reksa (PILARK Composites)");
+  pdfDoc.setSubject(`Executive Accounting Register (${docRef})`);
+  pdfDoc.setCreator("PILARK Composites Finance Control Engine");
+
+  for (const pngBytes of ledgerPngs) {
+    const img = await pdfDoc.embedPng(pngBytes);
+    const page = pdfDoc.addPage([A4_PT_W, A4_PT_H]);
+    page.drawImage(img, { x: 0, y: 0, width: A4_PT_W, height: A4_PT_H });
+  }
+
+  // Optional Real Receipt Proof Appendix (2x2 large readable evidence grid + merged PDF invoices!)
+  let receiptPagesAdded = 0;
+  let mergedPdfPagesAdded = 0;
+
+  if (includeReceipts && withReceiptCount > 0) {
+    const helvBold = await pdfDoc.embedFont(StandardFonts.HelveticaBold);
+    const helvReg = await pdfDoc.embedFont(StandardFonts.Helvetica);
+
+    interface EvidenceItem {
+      itemNo: number;
+      code: string;
+      date: string;
+      title: string;
+      amount: number;
+      attId: number;
+      attName: string;
+      mimetype: string;
+    }
+
+    const targets: EvidenceItem[] = [];
+    ledgerItems.forEach((it, idx) => {
+      if (targets.length >= maxReceipts) return;
+      const primaryAtt = it.attachments[0];
+      if (!primaryAtt) return;
+      targets.push({
+        itemNo: idx + 1,
+        code: it.code,
+        date: it.date,
+        title: it.title,
+        amount: it.amount,
+        attId: primaryAtt.id,
+        attName: primaryAtt.name,
+        mimetype: primaryAtt.mimetype,
+      });
+    });
+
+    // Batch-read attachments from Odoo 20 (6 IDs per HTTP call -> 6x faster & avoids Odoo rate-limit drops)
+    const imageEvidence: Array<{ ev: EvidenceItem; bytes: Uint8Array; mime: string }> = [];
+    const pdfEvidence: Array<{ ev: EvidenceItem; bytes: Uint8Array }> = [];
+    const targetByAttId = new Map<number, EvidenceItem>(targets.map((t) => [t.attId, t]));
+
+    for (let i = 0; i < targets.length; i += 6) {
+      const batchIds = targets.slice(i, i + 6).map((t) => t.attId);
+      let rows: any[] = [];
+      try {
+        rows = normalizeOdooRecords(
+          await odooJson2("ir.attachment", "read", {
+            ids: batchIds,
+            fields: ["id", "name", "mimetype", "raw"],
+            context: { bin_size: false },
+          }),
+        );
+      } catch {
+        // Fallback to single downloads if batch fails
+        for (const id of batchIds) {
+          try {
+            const dl = await odooDownloadAttachmentBinary(id);
+            if (dl.ok && dl.bytes) {
+              rows.push({ id, name: dl.name, mimetype: dl.mimetype, _bytes: dl.bytes });
+            }
+          } catch {
+            // skip
+          }
+        }
+      }
+      // Preserve exact ledger order within each batch
+      const rowById = new Map<number, any>(rows.map((r: any) => [Number(r.id), r]));
+      for (const attId of batchIds) {
+        const row = rowById.get(attId);
+        const ev = targetByAttId.get(attId);
+        if (!row || !ev) continue;
+        let bytes: Uint8Array | null = row._bytes || null;
+        if (!bytes) {
+          const rp = row.raw ?? row.datas ?? "";
+          const rawStr = rp && typeof rp === "object" ? String(rp.content ?? rp.data ?? "") : String(rp || "");
+          const b64 = rawStr.replace(/^data:[^;]+;base64,/i, "").replace(/\s+/g, "");
+          if (!b64) continue;
+          try {
+            const bin = atob(b64);
+            if (bin.length > 10 * 1024 * 1024) continue;
+            bytes = new Uint8Array(bin.length);
+            for (let k = 0; k < bin.length; k++) bytes[k] = bin.charCodeAt(k);
+          } catch {
+            continue;
+          }
+        }
+        if (!bytes || bytes.length < 16) continue;
+        const isPdfMagic = bytes[0] === 0x25 && bytes[1] === 0x50 && bytes[2] === 0x44 && bytes[3] === 0x46; // %PDF
+        const isJpgMagic = bytes[0] === 0xff && bytes[1] === 0xd8;
+        const isPngMagic = bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47;
+        const mime = String(row.mimetype || ev.mimetype || "").toLowerCase();
+        if (isPdfMagic || mime.includes("pdf") || ev.attName.toLowerCase().endsWith(".pdf")) {
+          pdfEvidence.push({ ev, bytes });
+        } else if (isJpgMagic || isPngMagic || mime.includes("jpeg") || mime.includes("jpg") || mime.includes("png")) {
+          imageEvidence.push({ ev, bytes, mime: isPngMagic ? "image/png" : "image/jpeg" });
+        }
+      }
+    }
+
+    // Render 2x2 Large Readable Receipt Cards per A4 Page
+    const CARDS_PER_PAGE = 4;
+    const totalImgPages = Math.ceil(imageEvidence.length / CARDS_PER_PAGE);
+    for (let p = 0; p < totalImgPages; p++) {
+      const slice = imageEvidence.slice(p * CARDS_PER_PAGE, (p + 1) * CARDS_PER_PAGE);
+      const page = pdfDoc.addPage([A4_PT_W, A4_PT_H]);
+      receiptPagesAdded += 1;
+
+      // Navy header bar
+      page.drawRectangle({ x: 0, y: A4_PT_H - 54, width: A4_PT_W, height: 54, color: rgb(0.043, 0.133, 0.224) });
+      page.drawRectangle({ x: 0, y: A4_PT_H - 56.5, width: A4_PT_W, height: 2.5, color: rgb(0.773, 0.635, 0.365) });
+      page.drawText("PILARK COMPOSITES  |  LAMPIRAN BUKTI STRUK ASLI (ODOO 20)", {
+        x: 28,
+        y: A4_PT_H - 24,
+        size: 10,
+        font: helvBold,
+        color: rgb(0.902, 0.788, 0.514),
+      });
+      page.drawText(asciiSafe(`${reportTitle}  -  Lampiran ${p + 1}/${totalImgPages}`).slice(0, 88), {
+        x: 28,
+        y: A4_PT_H - 42,
+        size: 11,
+        font: helvBold,
+        color: rgb(1, 1, 1),
+      });
+
+      const marginX = 28;
+      const gapX = 16;
+      const gapY = 16;
+      const cardW = (A4_PT_W - marginX * 2 - gapX) / 2; // ~261.6 pt
+      const cardH = 356;
+      const topStartY = A4_PT_H - 74;
+
+      for (let c = 0; c < slice.length; c++) {
+        const entry = slice[c];
+        const col = c % 2;
+        const row = Math.floor(c / 2);
+        const cx = marginX + col * (cardW + gapX);
+        const cyTop = topStartY - row * (cardH + gapY);
+        const cyBottom = cyTop - cardH;
+
+        // Card frame & header strip
+        page.drawRectangle({
+          x: cx,
+          y: cyBottom,
+          width: cardW,
+          height: cardH,
+          color: rgb(1, 1, 1),
+          borderColor: rgb(0.82, 0.87, 0.92),
+          borderWidth: 1,
+        });
+        page.drawRectangle({
+          x: cx,
+          y: cyTop - 46,
+          width: cardW,
+          height: 46,
+          color: rgb(0.96, 0.98, 0.99),
+        });
+        page.drawText(
+          asciiSafe(`#${entry.ev.itemNo}  ${entry.ev.code}  |  ${formatDateId(entry.ev.date)}`),
+          {
+            x: cx + 10,
+            y: cyTop - 16,
+            size: 8.5,
+            font: helvBold,
+            color: rgb(0.05, 0.16, 0.28),
+          },
+        );
+        page.drawText(asciiSafe(formatIdr(entry.ev.amount)), {
+          x: cx + cardW - 10 - helvBold.widthOfTextAtSize(asciiSafe(formatIdr(entry.ev.amount)), 8.5),
+          y: cyTop - 16,
+          size: 8.5,
+          font: helvBold,
+          color: rgb(0.03, 0.45, 0.68),
+        });
+        page.drawText(asciiSafe(trunc(entry.ev.title, 44)), {
+          x: cx + 10,
+          y: cyTop - 34,
+          size: 8,
+          font: helvReg,
+          color: rgb(0.32, 0.4, 0.48),
+        });
+
+        // Embed real receipt image aspect-ratio-fitted inside card body
+        const boxX = cx + 8;
+        const boxY = cyBottom + 8;
+        const boxW = cardW - 16;
+        const boxH = cardH - 60;
+        try {
+          const isPng =
+            entry.mime.includes("png") ||
+            (entry.bytes.length >= 4 && entry.bytes[0] === 0x89 && entry.bytes[1] === 0x50);
+          const embedded = isPng
+            ? await pdfDoc.embedPng(entry.bytes)
+            : await pdfDoc.embedJpg(entry.bytes);
+          const scale = Math.min(boxW / embedded.width, boxH / embedded.height);
+          const drawW = embedded.width * scale;
+          const drawH = embedded.height * scale;
+          page.drawImage(embedded, {
+            x: boxX + (boxW - drawW) / 2,
+            y: boxY + (boxH - drawH) / 2,
+            width: drawW,
+            height: drawH,
+          });
+        } catch {
+          page.drawText("Preview gambar tidak dapat dirender otomatis.", {
+            x: boxX + 12,
+            y: boxY + boxH / 2,
+            size: 8.5,
+            font: helvReg,
+            color: rgb(0.55, 0.2, 0.2),
+          });
+        }
+      }
+
+      // Footer
+      page.drawText(asciiSafe(`Ref: ${docRef}  |  Lampiran Bukti Digital Odoo 20 ERP`), {
+        x: 28,
+        y: 18,
+        size: 8,
+        font: helvReg,
+        color: rgb(0.45, 0.53, 0.61),
+      });
+    }
+
+    // Merge any PDF-type receipt attachments right at the end of the master PDF!
+    for (const pe of pdfEvidence) {
+      try {
+        const src = await PDFDocument.load(pe.bytes, { ignoreEncryption: true });
+        const indices = src.getPageIndices().slice(0, 6);
+        const copied = await pdfDoc.copyPages(src, indices);
+        for (const cp of copied) {
+          pdfDoc.addPage(cp);
+          mergedPdfPagesAdded += 1;
+        }
+      } catch {
+        // Non-fatal if a specific vendor PDF uses unsupported encryption
+      }
+    }
+  }
+
+  const pdfBytes = await pdfDoc.save();
+  const slugEmp = employeeFilter
+    ? `-${employeeFilter.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "")}`
+    : "";
+  const baseName = `PILARK-${docRefPrefix}${slugEmp}-${refDate}`;
+
+  return {
+    pdfBytes,
+    previewPngBytes: ledgerPngs[0],
+    pdfFilename: `${baseName}.pdf`,
+    pngFilename: `${baseName}-Summary.png`,
+    reportTitle,
+    itemCount: ledgerItems.length,
+    totalAmountIdr: grandTotal,
+    withReceiptCount,
+    receiptPagesAdded,
+    mergedPdfPagesAdded,
+    ledgerPageCount: totalLedgerPages,
+    summaryText:
+      `${reportTitle} (${ledgerItems.length} item, total ${formatIdr(grandTotal)}, ${withReceiptCount}/${ledgerItems.length} ada lampiran bukti).`,
+  };
+}

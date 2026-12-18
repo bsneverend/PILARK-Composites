@@ -401,9 +401,14 @@ export async function runAgentTask(opts: RunAgentOptions): Promise<RunAgentResul
     isPrivate &&
     (Boolean(opts.executiveWaPhone) || opts.triggerSource === "finance_private_wa") &&
     ["finance", "ops", "sales", "admin_ga", "coo"].includes(agent.agent_key);
+  const canUseExecutiveFinanceReport =
+    isPrivate &&
+    (Boolean(opts.executiveWaPhone) || opts.triggerSource === "finance_private_wa") &&
+    ["finance", "coo"].includes(agent.agent_key);
   const extraPrivateTools = [
     ...(isExecPrivateChannel ? ["executive_send_private_wa"] : []),
     ...(canUsePrivateOdooAttachments ? ["odoo_list_attachments", "odoo_send_attachment_wa"] : []),
+    ...(canUseExecutiveFinanceReport ? ["finance_send_executive_report_wa"] : []),
   ];
   const allowedToolNames = isExecPrivateChannel
     ? Array.from(new Set([...baseAllowed.filter((n) => n !== "finance_send_private_wa"), ...extraPrivateTools]))
