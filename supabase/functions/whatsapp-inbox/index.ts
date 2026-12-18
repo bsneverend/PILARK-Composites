@@ -90,7 +90,7 @@ Deno.serve(async (req: Request) => {
               type: "BODY",
               text:
                 "Halo {{1}}, izin update singkat dari Clara (Finance PILARK) untuk {{2}}: {{3}}. " +
-                "Kalau Ibu mau dibantu cek detail atau proses di Odoo, langsung balas di sini aja ya Bu.",
+                "Kalau Ibu mau dibantu cek detail atau proses di Odoo, langsung chat saya aja ya Bu.",
               example: {
                 body_text: [[
                   "Ibu Manager",

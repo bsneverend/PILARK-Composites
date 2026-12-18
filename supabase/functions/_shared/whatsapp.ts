@@ -57,7 +57,7 @@ export function getFinanceManagerConfig() {
   const phone = normalizeWaPhone(Deno.env.get("FINANCE_MANAGER_WA_PHONE") ?? "");
   const name = (Deno.env.get("FINANCE_MANAGER_NAME") ?? "Finance Manager").trim() || "Finance Manager";
   const introTemplate = (Deno.env.get("WHATSAPP_FINANCE_INTRO_TEMPLATE") ?? "pilark_finance_intro_v2").trim();
-  const updateTemplate = (Deno.env.get("WHATSAPP_FINANCE_UPDATE_TEMPLATE") ?? "pilark_finance_update_v2").trim();
+  const updateTemplate = (Deno.env.get("WHATSAPP_FINANCE_UPDATE_TEMPLATE") ?? "pilark_finance_update_v3").trim();
   const templateLang = (Deno.env.get("WHATSAPP_FINANCE_TEMPLATE_LANG") ?? "id").trim();
   return { phone, name, introTemplate, updateTemplate, templateLang };
 }
@@ -169,7 +169,7 @@ export async function sendPrivateFinanceWhatsApp(
       month: "short",
       year: "numeric",
     }).format(new Date());
-    const updateParams = updateTemplate.endsWith("_v2")
+    const updateParams = /_v[2-9]$/.test(updateTemplate)
       ? [
           { type: "text", text: toWhatsAppTemplateParam(name, 60) },
           { type: "text", text: toWhatsAppTemplateParam(wibDateLabel, 40) },
