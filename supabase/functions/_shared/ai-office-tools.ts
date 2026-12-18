@@ -28,7 +28,11 @@ import {
   getFinanceManagerConfig,
 } from "./whatsapp.ts";
 import { generateResearchVisualReportPng } from "./research-visual-report.ts";
-import { generateExecutiveFinanceReport } from "./finance-visual-report.ts";
+import {
+  generateExecutiveFinanceReport,
+  VALID_FINANCE_REPORT_TYPES,
+  type FinanceExecutiveReportType,
+} from "./finance-visual-report.ts";
 import {
   generateUniversalExecutiveReport,
   type UniversalExecutiveReportType,
@@ -36,6 +40,7 @@ import {
 import {
   executeOdooSensitiveActionNow,
   inspectOdooTargetSnapshot,
+  odooAccountingOverview,
   odooAuditReimbursements,
   odooDownloadAttachmentBinary,
   odooManageDraft,
@@ -1212,6 +1217,32 @@ export const PILARK_TOOLS: Record<string, ToolDeclaration> = {
     },
   },
 
+  odoo_accounting_overview: {
+    name: "odoo_accounting_overview",
+    description:
+      "FULL-ODOO ACCOUNTING X-RAY (1-call complete visibility): Returns ALL Odoo 20 journals (MISC, BILL, INV, Bank, Cash), ALL account.move counts/totals/open residuals by type & journal, hr.expense by state, account.payment inbound/outbound totals, AND the live General Ledger / Trial Balance aggregated per CoA account! Use this whenever asked for a full picture of Odoo accounting, cash/bank/CoA balances, all journals, open AP/AR, or to discover what records exist across the entire Odoo ledger.",
+    cms_module: "finance",
+    parameters: {
+      type: "OBJECT",
+      properties: {
+        date_from: {
+          type: "STRING",
+          description: "Optional start date YYYY-MM-DD (e.g. '2026-08-01'). Leave empty for all time.",
+        },
+        date_to: {
+          type: "STRING",
+          description: "Optional end date YYYY-MM-DD.",
+        },
+      },
+    },
+    execute: async (args) => {
+      return await odooAccountingOverview({
+        date_from: args.date_from ? String(args.date_from) : null,
+        date_to: args.date_to ? String(args.date_to) : null,
+      });
+    },
+  },
+
   odoo_list_attachments: {
     name: "odoo_list_attachments",
     description:
@@ -1297,7 +1328,7 @@ export const PILARK_TOOLS: Record<string, ToolDeclaration> = {
   finance_send_executive_report_wa: {
     name: "finance_send_executive_report_wa",
     description:
-      "Generate and ACTUALLY send an ultra-premium Big-4 / CFO-grade PILARK Composites Executive Accounting Report directly into the current private Management / Finance Manager WhatsApp chat from LIVE Odoo 20 data. Supports: 'draft_reimbursements' (Odoo hr.expense draft list), 'misc_reimbursements' (reimbursements recorded ONLY in Odoo Accounting MISC journals / account.move and NOT in hr.expense, e.g. ERF 001 with all 13 MISC receipts + transfer proof PDF!), 'all_reimbursements' (COMPLETE combined register merging BOTH hr.expense AND non-duplicate MISC journals without double-counting!), or 'draft_bills' (Odoo account.move draft vendor bills). Can deliver as official multi-page A4 PDF ('pdf'), HD visual summary image ('image'), or 'both' (recommended!), and embeds real receipt photos + original PDF invoices directly as appendix pages inside the PDF when include_receipts=true!",
+      "FULL-ODOO EXECUTIVE ACCOUNTING PDF & HD PNG GENERATOR: Pulls LIVE data + real Odoo attachments from ANY part of Odoo 20 Accounting & ERP and sends an ultra-premium Big-4/CFO-grade HD visual PNG + multi-page A4 PDF directly into the current private Management / Finance Manager WhatsApp chat! Supports ALL 11 report types: 'draft_reimbursements', 'misc_reimbursements' (ERF MISC non-hr.expense + receipts + transfer PDF), 'all_reimbursements' (unified hr.expense + non-duplicate MISC), 'draft_bills', 'all_bills' (ALL Vendor Bills & Receipts AP across draft/posted/paid), 'customer_invoices' (ALL Customer Invoices AR), 'journal_entries' (ALL account.move journals: MISC, Bank, Cash, Purchase, Sales — filterable by journal_code!), 'general_ledger' (TRUE Buku Besar account.move.line filterable by account_query / journal_code / partner!), 'trial_balance' (Neraca Saldo aggregated per CoA account!), 'payments' (ALL Bank/Cash Inbound & Outbound Payments), and 'custom_odoo_query' (ANY Odoo model e.g. purchase.order, sale.order, stock.picking, etc. with custom_domain!).",
     cms_module: "finance",
     parameters: {
       type: "OBJECT",
@@ -1305,17 +1336,49 @@ export const PILARK_TOOLS: Record<string, ToolDeclaration> = {
       properties: {
         report_type: {
           type: "STRING",
-          enum: ["draft_reimbursements", "misc_reimbursements", "all_reimbursements", "draft_bills"],
+          enum: [
+            "draft_reimbursements",
+            "misc_reimbursements",
+            "all_reimbursements",
+            "draft_bills",
+            "all_bills",
+            "customer_invoices",
+            "journal_entries",
+            "general_ledger",
+            "trial_balance",
+            "payments",
+            "custom_odoo_query",
+          ],
           description:
-            "'draft_reimbursements' for hr.expense drafts; 'misc_reimbursements' for reimbursements recorded in Accounting MISC journals (NOT in hr.expense, e.g. ERF 001); 'all_reimbursements' for complete combined register (hr.expense + non-duplicate MISC journals); 'draft_bills' for vendor bill drafts in account.move.",
+            "Choose exact Odoo report scope: 'draft_reimbursements', 'misc_reimbursements', 'all_reimbursements', 'draft_bills', 'all_bills', 'customer_invoices', 'journal_entries', 'general_ledger', 'trial_balance', 'payments', or 'custom_odoo_query'.",
         },
         employee_name: {
           type: "STRING",
-          description: "Optional employee name filter for reimbursements (e.g. 'Dhiego'). Leave empty for all employees.",
+          description: "Optional employee name filter for reimbursements (e.g. 'Dhiego').",
+        },
+        partner_name: {
+          type: "STRING",
+          description: "Optional vendor/customer/partner name filter (e.g. 'Harsa', 'Dhiego', 'PT ...') for bills, invoices, journals, GL, or payments.",
+        },
+        journal_code: {
+          type: "STRING",
+          description: "Optional journal code/name filter for journal_entries or general_ledger (e.g. 'MISC', 'BILL', 'INV', 'BNK1', 'CSH1'). Leave empty for ALL journals.",
+        },
+        account_query: {
+          type: "STRING",
+          description: "Optional CoA account code or name filter for general_ledger or trial_balance (e.g. '111', 'Kas', 'Bank', '661', 'Biaya', 'Hutang', 'Piutang').",
+        },
+        search_query: {
+          type: "STRING",
+          description: "Optional keyword filter on reference/name/memo (e.g. 'ERF', 'Havisena', 'PO000').",
+        },
+        state_filter: {
+          type: "STRING",
+          description: "Optional status filter: 'all', 'posted', 'draft', 'in_payment', 'done'.",
         },
         date_from: {
           type: "STRING",
-          description: "Optional start date filter in YYYY-MM-DD format (e.g. '2026-08-01' for 'dari Agustus sampai hari ini').",
+          description: "Optional start date filter in YYYY-MM-DD format (e.g. '2026-08-01').",
         },
         date_to: {
           type: "STRING",
@@ -1323,7 +1386,19 @@ export const PILARK_TOOLS: Record<string, ToolDeclaration> = {
         },
         include_misc: {
           type: "BOOLEAN",
-          description: "For 'all_reimbursements': true (default) merges non-duplicate MISC accounting reimbursements (e.g. ERF 001) together with hr.expense; set false to list hr.expense only.",
+          description: "For 'all_reimbursements': true (default) merges non-duplicate MISC accounting reimbursements together with hr.expense; set false for hr.expense only.",
+        },
+        custom_model: {
+          type: "STRING",
+          description: "Only for report_type='custom_odoo_query': Odoo model name e.g. 'purchase.order', 'sale.order', 'account.bank.statement.line'.",
+        },
+        custom_domain_json: {
+          type: "STRING",
+          description: "Only for report_type='custom_odoo_query': optional JSON array string for Odoo domain filter, e.g. '[[\"state\",\"!=\",\"cancel\"]]'.",
+        },
+        custom_title: {
+          type: "STRING",
+          description: "Only for report_type='custom_odoo_query': human-readable Indonesian report title.",
         },
         format: {
           type: "STRING",
@@ -1332,7 +1407,7 @@ export const PILARK_TOOLS: Record<string, ToolDeclaration> = {
         },
         include_receipts: {
           type: "BOOLEAN",
-          description: "Set true when the user asks to include receipt proof / lampiran bukti inside the executive PDF appendix (recommended true for draft_reimbursements and misc_reimbursements!).",
+          description: "Set true to embed real Odoo attachment photos & PDF invoices/proofs directly inside the executive PDF appendix.",
         },
         caption: {
           type: "STRING",
@@ -1349,26 +1424,40 @@ export const PILARK_TOOLS: Record<string, ToolDeclaration> = {
         };
       }
 
-      const reportTypeRaw = String(args.report_type || "draft_reimbursements");
-      const reportType =
-        reportTypeRaw === "draft_bills" ||
-        reportTypeRaw === "all_reimbursements" ||
-        reportTypeRaw === "misc_reimbursements"
-          ? reportTypeRaw
-          : "draft_reimbursements";
+      const reportTypeRaw = String(args.report_type || "draft_reimbursements") as FinanceExecutiveReportType;
+      const reportType: FinanceExecutiveReportType = VALID_FINANCE_REPORT_TYPES.includes(reportTypeRaw)
+        ? reportTypeRaw
+        : "draft_reimbursements";
       const deliveryFmt = ["pdf", "image", "both"].includes(String(args.format || "both"))
         ? String(args.format || "both")
         : "both";
       const includeReceipts = args.include_receipts === true;
       const includeMisc = args.include_misc === false ? false : true;
+      let parsedCustomDomain: unknown[] | null = null;
+      if (args.custom_domain_json) {
+        try {
+          const p = JSON.parse(String(args.custom_domain_json));
+          if (Array.isArray(p)) parsedCustomDomain = p;
+        } catch {
+          parsedCustomDomain = null;
+        }
+      }
 
       const rendered = await generateExecutiveFinanceReport(ctx.adminDb, {
         reportType,
         employeeName: args.employee_name ? String(args.employee_name) : null,
+        partnerName: args.partner_name ? String(args.partner_name) : null,
+        journalCode: args.journal_code ? String(args.journal_code) : null,
+        accountQuery: args.account_query ? String(args.account_query) : null,
+        searchQuery: args.search_query ? String(args.search_query) : null,
+        stateFilter: args.state_filter ? String(args.state_filter) : null,
         dateFrom: args.date_from ? String(args.date_from) : null,
         dateTo: args.date_to ? String(args.date_to) : null,
         includeMisc,
         includeReceipts,
+        customModel: args.custom_model ? String(args.custom_model) : null,
+        customDomain: parsedCustomDomain,
+        customTitle: args.custom_title ? String(args.custom_title) : null,
       });
 
       const channel =

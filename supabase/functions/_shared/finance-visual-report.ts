@@ -825,21 +825,89 @@ async function fetchAccountMoveAttachmentsMap(
   return attMap;
 }
 
+async function fetchModelAttachmentsMap(
+  resModel: string,
+  ids: number[],
+): Promise<Map<number, Array<{ id: number; name: string; mimetype: string }>>> {
+  const attMap = new Map<number, Array<{ id: number; name: string; mimetype: string }>>();
+  if (!ids.length) return attMap;
+  const rawAtts = normalizeOdooRecords(
+    await odooJson2("ir.attachment", "search_read", {
+      domain: [
+        ["res_model", "=", resModel],
+        ["res_id", "in", ids],
+        ["type", "=", "binary"],
+      ],
+      fields: ["id", "name", "mimetype", "res_id"],
+      limit: 500,
+      order: "id asc",
+    }).catch(() => []),
+  );
+  for (const a of rawAtts) {
+    const rid = Number(a.res_id || 0);
+    const mime = String(a.mimetype || "").toLowerCase();
+    const nm = String(a.name || "");
+    if (!rid || /\.(css|js|scss|map)$/i.test(nm)) continue;
+    if (!attMap.has(rid)) attMap.set(rid, []);
+    attMap.get(rid)!.push({ id: Number(a.id), name: nm, mimetype: mime });
+  }
+  return attMap;
+}
+
+export type FinanceExecutiveReportType =
+  | "draft_reimbursements"
+  | "misc_reimbursements"
+  | "all_reimbursements"
+  | "draft_bills"
+  | "all_bills"
+  | "customer_invoices"
+  | "journal_entries"
+  | "general_ledger"
+  | "trial_balance"
+  | "payments"
+  | "custom_odoo_query";
+
+export const VALID_FINANCE_REPORT_TYPES: FinanceExecutiveReportType[] = [
+  "draft_reimbursements",
+  "misc_reimbursements",
+  "all_reimbursements",
+  "draft_bills",
+  "all_bills",
+  "customer_invoices",
+  "journal_entries",
+  "general_ledger",
+  "trial_balance",
+  "payments",
+  "custom_odoo_query",
+];
+
 export async function generateExecutiveFinanceReport(
   adminDb: SupabaseClient,
   opts: {
-    reportType: "draft_reimbursements" | "all_reimbursements" | "misc_reimbursements" | "draft_bills";
+    reportType: FinanceExecutiveReportType;
     employeeName?: string | null;
+    partnerName?: string | null;
+    journalCode?: string | null;
+    accountQuery?: string | null;
+    searchQuery?: string | null;
     stateFilter?: string | null;
     dateFrom?: string | null;
     dateTo?: string | null;
     includeMisc?: boolean;
     includeReceipts?: boolean;
     maxReceipts?: number;
+    customModel?: string | null;
+    customDomain?: unknown[] | null;
+    customTitle?: string | null;
   },
 ): Promise<FinanceReportResult> {
   const { dateLabel, refDate } = getJakartaMeta();
   const employeeFilter = String(opts.employeeName || "").trim();
+  const partnerFilter = String(opts.partnerName || opts.employeeName || "").trim();
+  const journalCode = String(opts.journalCode || "").trim();
+  const accountQuery = String(opts.accountQuery || "").trim();
+  const searchQuery = String(opts.searchQuery || "").trim();
+  const stateFilter = String(opts.stateFilter || "").trim().toLowerCase();
   const dateFrom = opts.dateFrom && /^\d{4}-\d{2}-\d{2}$/.test(String(opts.dateFrom).trim()) ? String(opts.dateFrom).trim() : null;
   const dateTo = opts.dateTo && /^\d{4}-\d{2}-\d{2}$/.test(String(opts.dateTo).trim()) ? String(opts.dateTo).trim() : null;
   const includeReceipts = opts.includeReceipts === true;
@@ -850,38 +918,396 @@ export async function generateExecutiveFinanceReport(
   let reportTitle = "";
   let kicker = "";
   let docRefPrefix = "REIMB";
+  let partyPluralUnit = "Karyawan";
+  let subtitleLead = "Rincian resmi pengajuan pengeluaran langsung dari Odoo 20 ERP";
+  let overrideGrandTotal: number | null = null;
+  let customSummarySuffix = "";
 
-  if (opts.reportType === "draft_bills") {
+  if (opts.reportType === "draft_bills" || opts.reportType === "all_bills") {
+    const isDraftOnly = opts.reportType === "draft_bills";
     docRefPrefix = "BILL";
-    kicker = "EXECUTIVE ACCOUNTS PAYABLE REGISTER · ODOO DRAFT VERIFICATION";
-    reportTitle = "Daftar Rancangan Tagihan Vendor (Draft Bills Odoo)";
+    partyPluralUnit = "Vendor";
+    subtitleLead = "Daftar resmi tagihan vendor & pembelian langsung dari Odoo 20 Accounting";
+    kicker = isDraftOnly
+      ? "EXECUTIVE ACCOUNTS PAYABLE REGISTER · ODOO DRAFT VERIFICATION"
+      : "EXECUTIVE ACCOUNTS PAYABLE REGISTER · ODOO FULL VENDOR BILLS";
+    reportTitle = isDraftOnly
+      ? "Daftar Rancangan Tagihan Vendor (Draft Bills Odoo)"
+      : partnerFilter
+      ? `Rekapitulasi Vendor Bills & Tagihan — ${partnerFilter}`
+      : "Rekapitulasi Lengkap Vendor Bills & Purchase Receipts (Odoo)";
+
     const moveDomain: unknown[] = [
-      ["move_type", "in", ["in_invoice", "in_refund"]],
-      ["state", "=", "draft"],
+      ["move_type", "in", ["in_invoice", "in_refund", "in_receipt"]],
     ];
+    if (isDraftOnly) {
+      moveDomain.push(["state", "=", "draft"]);
+    } else if (stateFilter && stateFilter !== "all") {
+      moveDomain.push(["state", "=", stateFilter]);
+    } else {
+      moveDomain.push(["state", "!=", "cancel"]);
+    }
+    if (partnerFilter) moveDomain.push(["partner_id.name", "ilike", partnerFilter]);
     if (dateFrom) moveDomain.push(["date", ">=", dateFrom]);
     if (dateTo) moveDomain.push(["date", "<=", dateTo]);
+    if (searchQuery) {
+      moveDomain.push("|", "|", ["name", "ilike", searchQuery], ["ref", "ilike", searchQuery], ["invoice_origin", "ilike", searchQuery]);
+    }
+
     const rawMoves = normalizeOdooRecords(
       await odooJson2("account.move", "search_read", {
         domain: moveDomain,
-        fields: ["id", "name", "ref", "invoice_date", "date", "partner_id", "amount_total", "state", "invoice_origin"],
-        limit: 120,
+        fields: ["id", "name", "ref", "invoice_date", "date", "partner_id", "journal_id", "amount_total", "amount_residual", "state", "payment_state", "invoice_origin", "move_type"],
+        limit: 200,
         order: "date asc, id asc",
       }),
     );
     const ids = rawMoves.map((m: any) => Number(m.id)).filter(Boolean);
     const attMap = await fetchAccountMoveAttachmentsMap(ids);
-    ledgerItems = rawMoves.map((m: any) => ({
-      id: Number(m.id),
-      code: String(m.name || `BILL#${m.id}`),
-      date: String(m.invoice_date || m.date || ""),
-      title: String(m.ref || m.name || "Vendor Bill"),
-      category: m.invoice_origin ? `Sumber PO: ${m.invoice_origin}` : "Vendor Bill / Tagihan Pembelian",
-      party: many2oneName(m.partner_id) || "Vendor",
-      state: String(m.state || "draft"),
-      amount: Number(m.amount_total || 0),
-      attachments: attMap.get(Number(m.id)) || [],
+    ledgerItems = rawMoves.map((m: any) => {
+      const residual = Number(m.amount_residual || 0);
+      const paySt = String(m.payment_state || "");
+      const effState = m.state === "posted" && (paySt === "paid" || paySt === "in_payment") ? paySt : String(m.state || "draft");
+      return {
+        id: Number(m.id),
+        code: String(m.name || `BILL#${m.id}`),
+        date: String(m.invoice_date || m.date || ""),
+        title: String(m.ref || m.name || "Vendor Bill"),
+        category: m.invoice_origin
+          ? `Sumber PO: ${m.invoice_origin}`
+          : m.state === "posted" && residual > 0
+          ? `Open AP · Sisa ${formatIdr(residual)}`
+          : many2oneName(m.journal_id) || "Vendor Bills",
+        party: many2oneName(m.partner_id) || "Vendor",
+        state: effState,
+        amount: Number(m.amount_total || 0),
+        attachments: attMap.get(Number(m.id)) || [],
+      };
+    });
+  } else if (opts.reportType === "customer_invoices") {
+    docRefPrefix = "AR-INV";
+    partyPluralUnit = "Customer";
+    subtitleLead = "Daftar resmi faktur penjualan & piutang usaha (AR) langsung dari Odoo 20 Accounting";
+    kicker = "EXECUTIVE ACCOUNTS RECEIVABLE REGISTER · ODOO CUSTOMER INVOICES";
+    reportTitle = partnerFilter
+      ? `Rekapitulasi Faktur Penjualan & Piutang (AR) — ${partnerFilter}`
+      : "Rekapitulasi Lengkap Customer Invoices & Piutang (AR Odoo)";
+
+    const moveDomain: unknown[] = [["move_type", "in", ["out_invoice", "out_refund", "out_receipt"]]];
+    if (stateFilter && stateFilter !== "all") {
+      moveDomain.push(["state", "=", stateFilter]);
+    } else {
+      moveDomain.push(["state", "!=", "cancel"]);
+    }
+    if (partnerFilter) moveDomain.push(["partner_id.name", "ilike", partnerFilter]);
+    if (dateFrom) moveDomain.push(["date", ">=", dateFrom]);
+    if (dateTo) moveDomain.push(["date", "<=", dateTo]);
+    if (searchQuery) {
+      moveDomain.push("|", "|", ["name", "ilike", searchQuery], ["ref", "ilike", searchQuery], ["invoice_origin", "ilike", searchQuery]);
+    }
+
+    const rawMoves = normalizeOdooRecords(
+      await odooJson2("account.move", "search_read", {
+        domain: moveDomain,
+        fields: ["id", "name", "ref", "invoice_date", "date", "partner_id", "journal_id", "amount_total", "amount_residual", "state", "payment_state", "invoice_origin"],
+        limit: 200,
+        order: "date asc, id asc",
+      }),
+    );
+    const ids = rawMoves.map((m: any) => Number(m.id)).filter(Boolean);
+    const attMap = await fetchAccountMoveAttachmentsMap(ids);
+    ledgerItems = rawMoves.map((m: any) => {
+      const residual = Number(m.amount_residual || 0);
+      const paySt = String(m.payment_state || "");
+      const effState = m.state === "posted" && (paySt === "paid" || paySt === "in_payment") ? paySt : String(m.state || "draft");
+      return {
+        id: Number(m.id),
+        code: String(m.name || `INV#${m.id}`),
+        date: String(m.invoice_date || m.date || ""),
+        title: String(m.ref || m.invoice_origin || m.name || "Customer Invoice"),
+        category: m.state === "posted" && residual > 0 ? `Piutang Terbuka · Sisa ${formatIdr(residual)}` : many2oneName(m.journal_id) || "Customer Invoices",
+        party: many2oneName(m.partner_id) || "Customer",
+        state: effState,
+        amount: Number(m.amount_total || 0),
+        attachments: attMap.get(Number(m.id)) || [],
+      };
+    });
+  } else if (opts.reportType === "journal_entries") {
+    docRefPrefix = journalCode ? `JRN-${journalCode.toUpperCase().replace(/[^A-Z0-9]/g, "")}` : "JOURNAL";
+    partyPluralUnit = "Pihak / Jurnal";
+    subtitleLead = "Daftar resmi seluruh entri jurnal akuntansi langsung dari Odoo 20 ERP";
+    kicker = journalCode
+      ? `EXECUTIVE ACCOUNTING REGISTER · ODOO JOURNAL (${journalCode.toUpperCase()})`
+      : "EXECUTIVE ACCOUNTING REGISTER · ALL ODOO JOURNAL ENTRIES";
+    reportTitle = journalCode
+      ? `Daftar Jurnal Akuntansi (${journalCode.toUpperCase()}) — Odoo Accounting`
+      : "Rekapitulasi Lengkap Seluruh Jurnal Akuntansi (Odoo)";
+
+    const moveDomain: unknown[] = [];
+    if (stateFilter && stateFilter !== "all") {
+      moveDomain.push(["state", "=", stateFilter]);
+    } else {
+      moveDomain.push(["state", "!=", "cancel"]);
+    }
+    if (journalCode) {
+      moveDomain.push("|", "|", ["journal_id.code", "ilike", journalCode], ["journal_id.name", "ilike", journalCode], ["name", "ilike", journalCode]);
+    }
+    if (partnerFilter) {
+      moveDomain.push("|", ["partner_id.name", "ilike", partnerFilter], ["ref", "ilike", partnerFilter]);
+    }
+    if (searchQuery) {
+      moveDomain.push("|", ["name", "ilike", searchQuery], ["ref", "ilike", searchQuery]);
+    }
+    if (dateFrom) moveDomain.push(["date", ">=", dateFrom]);
+    if (dateTo) moveDomain.push(["date", "<=", dateTo]);
+
+    const rawMoves = normalizeOdooRecords(
+      await odooJson2("account.move", "search_read", {
+        domain: moveDomain,
+        fields: ["id", "name", "ref", "date", "move_type", "journal_id", "partner_id", "amount_total", "state", "payment_state"],
+        limit: 200,
+        order: "date asc, id asc",
+      }),
+    );
+    const ids = rawMoves.map((m: any) => Number(m.id)).filter(Boolean);
+    const attMap = await fetchAccountMoveAttachmentsMap(ids);
+    ledgerItems = rawMoves.map((m: any) => {
+      const jName = many2oneName(m.journal_id) || "General Journal";
+      return {
+        id: Number(m.id),
+        code: String(m.name || `MOVE#${m.id}`),
+        date: String(m.date || ""),
+        title: String(m.ref || m.name || jName),
+        category: jName,
+        party: many2oneName(m.partner_id) || jName,
+        state: String(m.state || "posted"),
+        amount: Number(m.amount_total || 0),
+        attachments: attMap.get(Number(m.id)) || [],
+      };
+    });
+  } else if (opts.reportType === "general_ledger") {
+    docRefPrefix = "GL";
+    partyPluralUnit = "Pihak / Akun";
+    subtitleLead = "Mutasi Buku Besar (General Ledger · account.move.line) langsung dari Odoo 20 Accounting";
+    kicker = "EXECUTIVE GENERAL LEDGER · ODOO BUKU BESAR (ACCOUNT.MOVE.LINE)";
+    reportTitle = accountQuery
+      ? `Buku Besar (General Ledger) — Akun "${accountQuery}"`
+      : journalCode
+      ? `Buku Besar (General Ledger) — Jurnal ${journalCode.toUpperCase()}`
+      : "Laporan Buku Besar (General Ledger) — Odoo 20 Accounting";
+
+    const lineDomain: unknown[] = [];
+    if (stateFilter === "draft") {
+      lineDomain.push(["parent_state", "=", "draft"]);
+    } else if (stateFilter === "all") {
+      lineDomain.push(["parent_state", "!=", "cancel"]);
+    } else {
+      lineDomain.push(["parent_state", "=", "posted"]);
+    }
+    if (accountQuery) {
+      lineDomain.push("|", ["account_id.code", "ilike", accountQuery], ["account_id.name", "ilike", accountQuery]);
+    }
+    if (journalCode) {
+      lineDomain.push("|", ["journal_id.code", "ilike", journalCode], ["journal_id.name", "ilike", journalCode]);
+    }
+    if (partnerFilter) {
+      lineDomain.push("|", ["partner_id.name", "ilike", partnerFilter], ["name", "ilike", partnerFilter]);
+    }
+    if (searchQuery) {
+      lineDomain.push("|", ["name", "ilike", searchQuery], ["move_name", "ilike", searchQuery]);
+    }
+    if (dateFrom) lineDomain.push(["date", ">=", dateFrom]);
+    if (dateTo) lineDomain.push(["date", "<=", dateTo]);
+
+    const rawLines = normalizeOdooRecords(
+      await odooJson2("account.move.line", "search_read", {
+        domain: lineDomain,
+        fields: ["id", "date", "move_id", "move_name", "journal_id", "account_id", "partner_id", "name", "debit", "credit", "balance", "parent_state"],
+        limit: 250,
+        order: "date asc, id asc",
+      }),
+    );
+
+    const parentMoveIds = Array.from(
+      new Set(rawLines.map((l: any) => (Array.isArray(l.move_id) ? Number(l.move_id[0]) : 0)).filter(Boolean)),
+    );
+    const attMap = await fetchAccountMoveAttachmentsMap(parentMoveIds);
+
+    let totalD = 0;
+    let totalC = 0;
+    ledgerItems = rawLines.map((l: any) => {
+      const d = Number(l.debit || 0);
+      const c = Number(l.credit || 0);
+      const bal = Number(l.balance ?? d - c);
+      totalD += d;
+      totalC += c;
+      const moveId = Array.isArray(l.move_id) ? Number(l.move_id[0]) : 0;
+      const moveCode = String(l.move_name || many2oneName(l.move_id) || `GL#${l.id}`);
+      const dkTag = d > 0 && c === 0 ? "[D]" : c > 0 && d === 0 ? "[K]" : "[DK]";
+      return {
+        id: Number(l.id),
+        code: moveCode,
+        date: String(l.date || ""),
+        title: `${dkTag} ${String(l.name || moveCode)}`,
+        category: many2oneName(l.account_id) || "Unassigned CoA",
+        party: many2oneName(l.partner_id) || many2oneName(l.journal_id) || "Internal",
+        state: String(l.parent_state || "posted"),
+        amount: Math.round(bal * 100) / 100,
+        attachments: attMap.get(moveId) || [],
+      };
+    });
+    customSummarySuffix = ` (Total Debit ${formatIdr(totalD)}, Total Kredit ${formatIdr(totalC)}, Net ${formatIdr(totalD - totalC)})`;
+  } else if (opts.reportType === "trial_balance") {
+    docRefPrefix = "TB";
+    partyPluralUnit = "Akun CoA";
+    subtitleLead = "Neraca Saldo (Trial Balance · Agregasi Posted account.move.line per CoA) dari Odoo 20";
+    kicker = "EXECUTIVE TRIAL BALANCE · ODOO CHART OF ACCOUNTS SUMMARY";
+    reportTitle = accountQuery
+      ? `Neraca Saldo (Trial Balance) — Filter "${accountQuery}"`
+      : "Neraca Saldo Lengkap (Trial Balance) — Odoo 20 Accounting";
+
+    const lineDomain: unknown[] = [["parent_state", "=", "posted"]];
+    if (accountQuery) {
+      lineDomain.push("|", ["account_id.code", "ilike", accountQuery], ["account_id.name", "ilike", accountQuery]);
+    }
+    if (dateFrom) lineDomain.push(["date", ">=", dateFrom]);
+    if (dateTo) lineDomain.push(["date", "<=", dateTo]);
+
+    const rawLines = normalizeOdooRecords(
+      await odooJson2("account.move.line", "search_read", {
+        domain: lineDomain,
+        fields: ["account_id", "debit", "credit", "balance", "date"],
+        limit: 2000,
+        order: "date asc, id asc",
+      }),
+    );
+
+    const accMap = new Map<string, { id: number; code: string; name: string; debit: number; credit: number; balance: number; lines: number; lastDate: string }>();
+    let totalDebitAll = 0;
+    let totalCreditAll = 0;
+    for (const l of rawLines as any[]) {
+      const accId = Array.isArray(l.account_id) ? Number(l.account_id[0]) : 0;
+      const fullLabel = many2oneName(l.account_id) || "Unassigned";
+      const sp = fullLabel.indexOf(" ");
+      const accCode = sp > 0 ? fullLabel.slice(0, sp) : String(accId);
+      const accName = sp > 0 ? fullLabel.slice(sp + 1).trim() : fullLabel;
+      const d = Number(l.debit || 0);
+      const c = Number(l.credit || 0);
+      const b = Number(l.balance ?? d - c);
+      totalDebitAll += d;
+      totalCreditAll += c;
+      const cur = accMap.get(fullLabel) || { id: accId, code: accCode, name: accName, debit: 0, credit: 0, balance: 0, lines: 0, lastDate: "" };
+      cur.debit = Math.round((cur.debit + d) * 100) / 100;
+      cur.credit = Math.round((cur.credit + c) * 100) / 100;
+      cur.balance = Math.round((cur.balance + b) * 100) / 100;
+      cur.lines += 1;
+      const dt = String(l.date || "").slice(0, 10);
+      if (dt > cur.lastDate) cur.lastDate = dt;
+      accMap.set(fullLabel, cur);
+    }
+
+    ledgerItems = Array.from(accMap.values())
+      .filter((a) => Math.abs(a.debit) > 0.01 || Math.abs(a.credit) > 0.01)
+      .sort((a, b) => a.code.localeCompare(b.code))
+      .map((a) => ({
+        id: a.id,
+        code: a.code,
+        date: a.lastDate || dateTo || refDate,
+        title: a.name,
+        category: `D: ${formatIdr(a.debit)} | K: ${formatIdr(a.credit)}`,
+        party: `${a.lines} baris GL`,
+        state: "posted",
+        amount: a.balance,
+        attachments: [],
+      }));
+    overrideGrandTotal = Math.round(totalDebitAll * 100) / 100;
+    customSummarySuffix = ` (Total Debit ${formatIdr(totalDebitAll)} | Total Kredit ${formatIdr(totalCreditAll)} | Selisih Balance ${formatIdr(totalDebitAll - totalCreditAll)})`;
+  } else if (opts.reportType === "payments") {
+    docRefPrefix = "PAY";
+    partyPluralUnit = "Partner";
+    subtitleLead = "Daftar resmi pembayaran masuk & keluar (account.payment) langsung dari Odoo 20";
+    kicker = "EXECUTIVE TREASURY REGISTER · ODOO BANK & CASH PAYMENTS";
+    reportTitle = partnerFilter
+      ? `Rekapitulasi Pembayaran Kas & Bank — ${partnerFilter}`
+      : "Rekapitulasi Lengkap Pembayaran Kas & Bank (Odoo)";
+
+    const payDomain: unknown[] = [];
+    if (stateFilter && stateFilter !== "all") {
+      payDomain.push(["state", "=", stateFilter]);
+    } else {
+      payDomain.push(["state", "!=", "canceled"]);
+    }
+    if (partnerFilter) payDomain.push(["partner_id.name", "ilike", partnerFilter]);
+    if (dateFrom) payDomain.push(["date", ">=", dateFrom]);
+    if (dateTo) payDomain.push(["date", "<=", dateTo]);
+    if (searchQuery) {
+      payDomain.push("|", ["name", "ilike", searchQuery], ["memo", "ilike", searchQuery]);
+    }
+
+    const rawPays = normalizeOdooRecords(
+      await odooJson2("account.payment", "search_read", {
+        domain: payDomain,
+        fields: ["id", "name", "date", "partner_id", "journal_id", "payment_type", "amount", "state", "memo"],
+        limit: 200,
+        order: "date asc, id asc",
+      }),
+    );
+    const ids = rawPays.map((p: any) => Number(p.id)).filter(Boolean);
+    const attMap = await fetchModelAttachmentsMap("account.payment", ids);
+    ledgerItems = rawPays.map((p: any) => ({
+      id: Number(p.id),
+      code: String(p.name || `PAY#${p.id}`),
+      date: String(p.date || ""),
+      title: String(p.memo || p.name || (p.payment_type === "inbound" ? "Penerimaan Dana" : "Pembayaran Keluar")),
+      category: `${p.payment_type === "inbound" ? "Masuk (Inbound)" : "Keluar (Outbound)"} · ${many2oneName(p.journal_id) || "Bank/Kas"}`,
+      party: many2oneName(p.partner_id) || "Internal / Partner",
+      state: String(p.state || "posted"),
+      amount: Number(p.amount || 0),
+      attachments: attMap.get(Number(p.id)) || [],
     }));
+  } else if (opts.reportType === "custom_odoo_query") {
+    const modelName = String(opts.customModel || "account.move").trim();
+    const safeModel = /^[a-z0-9_.]+$/i.test(modelName) ? modelName : "account.move";
+    docRefPrefix = safeModel.toUpperCase().replace(/[^A-Z0-9]+/g, "-").slice(0, 14);
+    partyPluralUnit = "Entitas";
+    subtitleLead = `Ekstraksi laporan resmi langsung dari tabel Odoo 20 (${safeModel})`;
+    kicker = `EXECUTIVE ODOO DATA REGISTER · ${safeModel.toUpperCase()}`;
+    reportTitle = String(opts.customTitle || "").trim() || `Laporan Data Odoo (${safeModel})`;
+
+    const domain: unknown[] = Array.isArray(opts.customDomain) ? [...opts.customDomain] : [];
+    const fieldsMeta = await odooJson2(safeModel, "fields_get", { attributes: ["type"] }).catch(() => ({}));
+    const metaObj = (fieldsMeta?.result && typeof fieldsMeta.result === "object" ? fieldsMeta.result : fieldsMeta) || {};
+    const wanted = [
+      "id", "name", "display_name", "ref", "memo", "date", "invoice_date", "date_order", "create_date",
+      "partner_id", "employee_id", "journal_id", "account_id", "product_id", "state", "payment_state",
+      "amount_total", "total_amount", "amount", "balance", "debit", "credit", "origin", "invoice_origin",
+    ].filter((f) => f === "id" || f in metaObj);
+
+    const rawRows = normalizeOdooRecords(
+      await odooJson2(safeModel, "search_read", {
+        domain,
+        fields: wanted.length ? wanted : ["id", "display_name"],
+        limit: 200,
+        order: "date" in metaObj ? "date asc, id asc" : "id desc",
+      }),
+    );
+    const ids = rawRows.map((r: any) => Number(r.id)).filter(Boolean);
+    const attMap = await fetchModelAttachmentsMap(safeModel, ids);
+    ledgerItems = rawRows.map((r: any) => {
+      const rawAmt = r.amount_total ?? r.total_amount ?? r.amount ?? r.balance ?? (Number(r.debit || 0) - Number(r.credit || 0)) ?? 0;
+      const dt = String(r.invoice_date || r.date || r.date_order || r.create_date || "").slice(0, 10);
+      return {
+        id: Number(r.id),
+        code: String(r.name || `#${r.id}`),
+        date: dt,
+        title: String(r.ref || r.memo || r.display_name || r.name || `Record #${r.id}`),
+        category: many2oneName(r.journal_id) || many2oneName(r.account_id) || many2oneName(r.product_id) || safeModel,
+        party: many2oneName(r.partner_id) || many2oneName(r.employee_id) || "PILARK",
+        state: String(r.state || "posted"),
+        amount: Number(rawAmt || 0),
+        attachments: attMap.get(Number(r.id)) || [],
+      };
+    });
   } else if (opts.reportType === "misc_reimbursements") {
     docRefPrefix = "MISC-REIMB";
     kicker = "EXECUTIVE ACCOUNTING REGISTER · ODOO MISC JOURNAL REIMBURSEMENTS";
@@ -932,13 +1358,13 @@ export async function generateExecutiveFinanceReport(
     }
   } else {
     docRefPrefix = "REIMB";
-    const isDraftOnly = opts.reportType === "draft_reimbursements" && (!opts.stateFilter || opts.stateFilter === "draft");
+    const isDraftOnly = opts.reportType === "draft_reimbursements" && (!stateFilter || stateFilter === "draft");
     const shouldMergeMisc = opts.reportType === "all_reimbursements" && opts.includeMisc !== false;
     const domain: unknown[] = [];
     if (isDraftOnly) {
       domain.push(["state", "=", "draft"]);
-    } else if (opts.stateFilter && opts.stateFilter !== "all") {
-      domain.push(["state", "=", opts.stateFilter]);
+    } else if (stateFilter && stateFilter !== "all") {
+      domain.push(["state", "=", stateFilter]);
     } else {
       domain.push(["state", "!=", "refused"]);
     }
@@ -1039,15 +1465,18 @@ export async function generateExecutiveFinanceReport(
     });
   }
 
-  const grandTotal = ledgerItems.reduce((s, x) => s + Number(x.amount || 0), 0);
+  const grandTotal =
+    overrideGrandTotal !== null
+      ? overrideGrandTotal
+      : Math.round(ledgerItems.reduce((s, x) => s + Number(x.amount || 0), 0) * 100) / 100;
   const withReceiptCount = ledgerItems.filter((x) => x.attachments.length > 0).length;
   const uniqueParties = Array.from(new Set(ledgerItems.map((x) => x.party).filter(Boolean)));
   const partySummary =
     uniqueParties.length === 1
       ? uniqueParties[0]
       : uniqueParties.length > 1
-      ? `${uniqueParties.length} Karyawan`
-      : employeeFilter || "Semua Karyawan";
+      ? `${uniqueParties.length} ${partyPluralUnit}`
+      : partnerFilter || `Semua ${partyPluralUnit}`;
 
   const dates = ledgerItems.map((x) => x.date).filter((d) => /^\d{4}-\d{2}-\d{2}$/.test(d)).sort();
   const periodSummary =
@@ -1057,24 +1486,26 @@ export async function generateExecutiveFinanceReport(
       ? formatDateId(dates[0])
       : "Periode Berjalan";
 
-  const catTotals = new Map<string, { total: number; count: number }>();
+  const catTotals = new Map<string, { total: number; absTotal: number; count: number }>();
   for (const it of ledgerItems) {
-    const cur = catTotals.get(it.category) || { total: 0, count: 0 };
+    const cur = catTotals.get(it.category) || { total: 0, absTotal: 0, count: 0 };
     cur.total += it.amount;
+    cur.absTotal += Math.abs(it.amount);
     cur.count += 1;
     catTotals.set(it.category, cur);
   }
+  const sumAbsCat = Array.from(catTotals.values()).reduce((s, v) => s + v.absTotal, 0);
   const categories = Array.from(catTotals.entries())
     .map(([name, v]) => ({
       name,
       total: v.total,
       count: v.count,
-      pct: grandTotal > 0 ? Math.max(1, Math.round((v.total / grandTotal) * 100)) : 0,
+      pct: sumAbsCat > 0 ? Math.max(1, Math.round((v.absTotal / sumAbsCat) * 100)) : 0,
     }))
-    .sort((a, b) => b.total - a.total);
+    .sort((a, b) => Math.abs(b.total) - Math.abs(a.total));
 
   const docRef = `PILARK/FIN/${docRefPrefix}/${refDate}`;
-  const subtitle = `Rincian resmi pengajuan pengeluaran langsung dari Odoo 20 ERP · Pengaju: ${partySummary} · Periode: ${periodSummary} · Mata Uang: IDR`;
+  const subtitle = `${subtitleLead} · Lingkup: ${partySummary} · Periode: ${periodSummary} · Mata Uang: IDR`;
 
   // Paginate cleanly: Page 1 (18 rows via crisp resvg SVG->PNG), Pages 2..N (25 rows/page via ultra-fast pure vector pdf-lib!)
   const FIRST_PAGE_CAP = 18;
@@ -1428,10 +1859,13 @@ export async function generateExecutiveFinanceReport(
   }
 
   const pdfBytes = await pdfDoc.save();
-  const slugEmp = employeeFilter
-    ? `-${employeeFilter.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "")}`
-    : "";
-  const baseName = `PILARK-${docRefPrefix}${slugEmp}-${refDate}`;
+  const slugTarget = (partnerFilter || accountQuery || journalCode || "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-|-$/g, "")
+    .slice(0, 24);
+  const slugSuffix = slugTarget ? `-${slugTarget}` : "";
+  const baseName = `PILARK-${docRefPrefix}${slugSuffix}-${refDate}`;
 
   return {
     pdfBytes,
@@ -1446,6 +1880,6 @@ export async function generateExecutiveFinanceReport(
     mergedPdfPagesAdded,
     ledgerPageCount: totalLedgerPages,
     summaryText:
-      `${reportTitle} (${ledgerItems.length} item, total ${formatIdr(grandTotal)}, ${withReceiptCount}/${ledgerItems.length} ada lampiran bukti).`,
+      `${reportTitle} (${ledgerItems.length} baris, total ${formatIdr(grandTotal)}${customSummarySuffix}${withReceiptCount > 0 ? `, ${withReceiptCount}/${ledgerItems.length} ada lampiran` : ""}).`,
   };
 }

@@ -1034,5 +1034,172 @@ export async function odooAuditReimbursements(opts?: {
   };
 }
 
+// ============================================================================
+// FULL-ODOO ACCOUNTING CONTROLLER RADAR (ALL JOURNALS, MOVES, AR/AP, GL, TB)
+// ============================================================================
+export async function odooAccountingOverview(opts?: {
+  date_from?: string | null;
+  date_to?: string | null;
+}): Promise<Record<string, unknown>> {
+  const dateFrom = opts?.date_from && /^\d{4}-\d{2}-\d{2}$/.test(String(opts.date_from).trim()) ? String(opts.date_from).trim() : null;
+  const dateTo = opts?.date_to && /^\d{4}-\d{2}-\d{2}$/.test(String(opts.date_to).trim()) ? String(opts.date_to).trim() : null;
+
+  const moveDomain: unknown[] = [["state", "!=", "cancel"]];
+  const lineDomain: unknown[] = [["parent_state", "=", "posted"]];
+  const expDomain: unknown[] = [["state", "!=", "refused"]];
+  const payDomain: unknown[] = [["state", "!=", "canceled"]];
+
+  if (dateFrom) {
+    moveDomain.push(["date", ">=", dateFrom]);
+    lineDomain.push(["date", ">=", dateFrom]);
+    expDomain.push(["date", ">=", dateFrom]);
+    payDomain.push(["date", ">=", dateFrom]);
+  }
+  if (dateTo) {
+    moveDomain.push(["date", "<=", dateTo]);
+    lineDomain.push(["date", "<=", dateTo]);
+    expDomain.push(["date", "<=", dateTo]);
+    payDomain.push(["date", "<=", dateTo]);
+  }
+
+  const [journals, moves, expenses] = await Promise.all([
+    odooJson2("account.journal", "search_read", {
+      domain: [],
+      fields: ["id", "name", "code", "type"],
+      limit: 50,
+      order: "id asc",
+    }).then(normalizeOdooRecords).catch(() => []),
+    odooJson2("account.move", "search_read", {
+      domain: moveDomain,
+      fields: ["id", "name", "ref", "date", "move_type", "journal_id", "partner_id", "amount_total", "amount_residual", "state", "payment_state"],
+      limit: 500,
+      order: "date desc, id desc",
+    }).then(normalizeOdooRecords).catch(() => []),
+    odooJson2("hr.expense", "search_read", {
+      domain: expDomain,
+      fields: ["id", "total_amount", "state"],
+      limit: 500,
+    }).then(normalizeOdooRecords).catch(() => []),
+  ]);
+
+  const [payments, glLines] = await Promise.all([
+    odooJson2("account.payment", "search_read", {
+      domain: payDomain,
+      fields: ["id", "payment_type", "amount", "state", "date"],
+      limit: 500,
+      order: "date asc, id asc",
+    }).then(normalizeOdooRecords).catch(() => []),
+    odooJson2("account.move.line", "search_read", {
+      domain: lineDomain,
+      fields: ["account_id", "debit", "credit", "balance"],
+      limit: 2000,
+      order: "date asc, id asc",
+    }).then(normalizeOdooRecords).catch(() => []),
+  ]);
+
+  const byMoveType: Record<string, { count: number; draft_count: number; posted_count: number; total_idr: number; open_residual_idr: number }> = {};
+  const byJournal: Record<string, { count: number; draft_count: number; posted_count: number; total_idr: number }> = {};
+
+  for (const m of moves as any[]) {
+    const mt = String(m.move_type || "unknown");
+    const jName = Array.isArray(m.journal_id) ? String(m.journal_id[1] || "Other") : "Other";
+    const st = String(m.state || "");
+    const amt = Number(m.amount_total || 0);
+    const res = st === "posted" ? Number(m.amount_residual || 0) : 0;
+
+    if (!byMoveType[mt]) byMoveType[mt] = { count: 0, draft_count: 0, posted_count: 0, total_idr: 0, open_residual_idr: 0 };
+    byMoveType[mt].count += 1;
+    if (st === "draft") byMoveType[mt].draft_count += 1;
+    if (st === "posted") byMoveType[mt].posted_count += 1;
+    byMoveType[mt].total_idr = Math.round((byMoveType[mt].total_idr + amt) * 100) / 100;
+    byMoveType[mt].open_residual_idr = Math.round((byMoveType[mt].open_residual_idr + res) * 100) / 100;
+
+    if (!byJournal[jName]) byJournal[jName] = { count: 0, draft_count: 0, posted_count: 0, total_idr: 0 };
+    byJournal[jName].count += 1;
+    if (st === "draft") byJournal[jName].draft_count += 1;
+    if (st === "posted") byJournal[jName].posted_count += 1;
+    byJournal[jName].total_idr = Math.round((byJournal[jName].total_idr + amt) * 100) / 100;
+  }
+
+  const expByState: Record<string, { count: number; total_idr: number }> = {};
+  for (const e of expenses as any[]) {
+    const st = String(e.state || "unknown");
+    if (!expByState[st]) expByState[st] = { count: 0, total_idr: 0 };
+    expByState[st].count += 1;
+    expByState[st].total_idr = Math.round((expByState[st].total_idr + Number(e.total_amount || 0)) * 100) / 100;
+  }
+
+  const paySummary = {
+    total_count: payments.length,
+    inbound_count: 0,
+    inbound_idr: 0,
+    outbound_count: 0,
+    outbound_idr: 0,
+  };
+  for (const p of payments as any[]) {
+    const amt = Number(p.amount || 0);
+    if (p.payment_type === "inbound") {
+      paySummary.inbound_count += 1;
+      paySummary.inbound_idr = Math.round((paySummary.inbound_idr + amt) * 100) / 100;
+    } else {
+      paySummary.outbound_count += 1;
+      paySummary.outbound_idr = Math.round((paySummary.outbound_idr + amt) * 100) / 100;
+    }
+  }
+
+  const tbMap = new Map<string, { account: string; debit: number; credit: number; balance: number; lines: number }>();
+  let totalGlDebit = 0;
+  let totalGlCredit = 0;
+  for (const ln of glLines as any[]) {
+    const accLabel = Array.isArray(ln.account_id) ? String(ln.account_id[1] || "Unassigned") : "Unassigned";
+    const d = Number(ln.debit || 0);
+    const c = Number(ln.credit || 0);
+    const b = Number(ln.balance ?? d - c);
+    totalGlDebit += d;
+    totalGlCredit += c;
+    const cur = tbMap.get(accLabel) || { account: accLabel, debit: 0, credit: 0, balance: 0, lines: 0 };
+    cur.debit = Math.round((cur.debit + d) * 100) / 100;
+    cur.credit = Math.round((cur.credit + c) * 100) / 100;
+    cur.balance = Math.round((cur.balance + b) * 100) / 100;
+    cur.lines += 1;
+    tbMap.set(accLabel, cur);
+  }
+  const trialBalanceAccounts = Array.from(tbMap.values())
+    .filter((a) => Math.abs(a.debit) > 0.01 || Math.abs(a.credit) > 0.01)
+    .sort((a, b) => a.account.localeCompare(b.account));
+
+  return {
+    ok: true,
+    period: { date_from: dateFrom || "ALL", date_to: dateTo || "ALL" },
+    journals: (journals as any[]).map((j) => ({ id: j.id, code: j.code, name: j.name, type: j.type })),
+    account_moves_total: moves.length,
+    account_moves_by_type: byMoveType,
+    account_moves_by_journal: byJournal,
+    hr_expense_by_state: expByState,
+    payments_summary: paySummary,
+    general_ledger_summary: {
+      posted_lines_analyzed: glLines.length,
+      total_debit_idr: Math.round(totalGlDebit * 100) / 100,
+      total_credit_idr: Math.round(totalGlCredit * 100) / 100,
+      active_coa_accounts_count: trialBalanceAccounts.length,
+      trial_balance_accounts: trialBalanceAccounts.slice(0, 60),
+    },
+    available_pdf_reports: [
+      "draft_reimbursements",
+      "misc_reimbursements",
+      "all_reimbursements",
+      "draft_bills",
+      "all_bills",
+      "customer_invoices",
+      "journal_entries",
+      "general_ledger",
+      "trial_balance",
+      "payments",
+      "custom_odoo_query",
+    ],
+  };
+}
+
+
 
 
