@@ -207,7 +207,7 @@ Deno.serve(async (req: Request) => {
 
       let profileHandle: string | null = null;
       if (body.image_base64) {
-        const appId = String(body.app_id || Deno.env.get("META_APP_ID") || "1731415712330481").trim();
+        const appId = String(body.app_id || Deno.env.get("META_APP_ID") || "1785117466313714").trim();
         const mimeType = String(body.mime_type || "image/jpeg").trim();
         const rawB64 = String(body.image_base64).replace(/^data:[^;]+;base64,/, "").replace(/\s/g, "");
         const binStr = atob(rawB64);
@@ -527,6 +527,38 @@ Deno.serve(async (req: Request) => {
         },
         templates,
       });
+    }
+
+    if (action === "ensure_waba_subscription") {
+      const { apiToken, graphVersion, wabaId } = getWhatsAppConfig();
+      if (!apiToken || !wabaId) {
+        return jsonResponse({ ok: false, error: "Missing WHATSAPP_ACCESS_TOKEN or WHATSAPP_WABA_ID" }, 400);
+      }
+      const beforeRes = await fetch(
+        `https://graph.facebook.com/${graphVersion}/${wabaId}/subscribed_apps`,
+        { headers: { Authorization: `Bearer ${apiToken}` } },
+      );
+      const beforeJson = await beforeRes.json().catch(() => ({}));
+
+      const subRes = await fetch(
+        `https://graph.facebook.com/${graphVersion}/${wabaId}/subscribed_apps`,
+        { method: "POST", headers: { Authorization: `Bearer ${apiToken}` } },
+      );
+      const subJson = await subRes.json().catch(() => ({}));
+
+      const afterRes = await fetch(
+        `https://graph.facebook.com/${graphVersion}/${wabaId}/subscribed_apps`,
+        { headers: { Authorization: `Bearer ${apiToken}` } },
+      );
+      const afterJson = await afterRes.json().catch(() => ({}));
+
+      return jsonResponse({
+        ok: subRes.ok,
+        waba_id: wabaId,
+        before: beforeJson,
+        subscribe_result: subJson,
+        after: afterJson,
+      }, subRes.ok ? 200 : 502);
     }
 
     if (action === "create_conversation") {
