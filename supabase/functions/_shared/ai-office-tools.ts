@@ -1281,6 +1281,14 @@ export const PILARK_TOOLS: Record<string, ToolDeclaration> = {
           type: "STRING",
           description: "Optional employee name filter for reimbursements (e.g. 'Dhiego'). Leave empty for all employees.",
         },
+        date_from: {
+          type: "STRING",
+          description: "Optional start date filter in YYYY-MM-DD format (e.g. '2026-08-01' for 'dari Agustus sampai hari ini').",
+        },
+        date_to: {
+          type: "STRING",
+          description: "Optional end date filter in YYYY-MM-DD format (e.g. '2026-12-18').",
+        },
         format: {
           type: "STRING",
           enum: ["both", "pdf", "image"],
@@ -1318,6 +1326,8 @@ export const PILARK_TOOLS: Record<string, ToolDeclaration> = {
       const rendered = await generateExecutiveFinanceReport(ctx.adminDb, {
         reportType,
         employeeName: args.employee_name ? String(args.employee_name) : null,
+        dateFrom: args.date_from ? String(args.date_from) : null,
+        dateTo: args.date_to ? String(args.date_to) : null,
         includeReceipts,
       });
 

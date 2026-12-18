@@ -253,6 +253,8 @@ Deno.serve(async (req: Request) => {
             ? body.report_type
             : "draft_reimbursements",
         employeeName: body?.employee_name ? String(body.employee_name) : null,
+        dateFrom: body?.date_from ? String(body.date_from) : null,
+        dateTo: body?.date_to ? String(body.date_to) : null,
         includeReceipts: body?.include_receipts === true,
       });
       const wantPdf = String(body?.output || "png").toLowerCase() === "pdf";
@@ -596,7 +598,7 @@ Deno.serve(async (req: Request) => {
         ? `\nDOKUMEN & LAMPIRAN ODOO (WAJIB PATUH): Jika ${execMember.short_name} bertanya apakah ada file/scan/PDF/faktur/PO/bukti bayar di Odoo atau meminta dikirimkan dokumennya, WAJIB panggil odoo_list_attachments (otomatis mencari lintas Bill/Invoice/Jurnal, PO, SO, Expense, dan Payment dalam 1 panggilan!) lalu kirim file PDF/gambar ASLINYA ke WhatsApp via odoo_send_attachment_wa. DILARANG KERAS menunda ("sebentar saya cek/download dulu") atau mengaku sudah mengirim file jika belum dieksekusi dengan ok=true!`
         : "";
       const financeReportTip = ["finance", "coo"].includes(targetAgent)
-        ? `\nLAPORAN AKUNTANSI DETAIL & BUKTI STRUK ODOO: Ingat reimbursement karyawan di Odoo berada di model "hr.expense" (bukan Vendor Bill "account.move"). Jika ${execMember.short_name} meminta daftar/PDF/gambar draft reimbursement (semua atau per karyawan mis. Dhiego) atau draft vendor bill beserta lampiran buktinya, LANGSUNG eksekusi finance_send_executive_report_wa (format="both", include_receipts=true bila meminta bukti/struk!).`
+        ? `\nLAPORAN AKUNTANSI DETAIL & BUKTI STRUK ODOO: Ingat reimbursement karyawan di Odoo berada di model "hr.expense" (bukan Vendor Bill "account.move"). Jika ${execMember.short_name} meminta daftar/rekap/PDF/gambar draft reimbursement (report_type="draft_reimbursements"), SEMUA reimbursement dalam periode tertentu (report_type="all_reimbursements" + isi date_from/date_to mis. "2026-08-01" untuk "dari Agustus sampai hari ini"), atau draft vendor bill (report_type="draft_bills"), LANGSUNG eksekusi finance_send_executive_report_wa di giliran ini juga (format="both", include_receipts=true bila meminta bukti/struk!). DILARANG KERAS menulis "sudah saya siapkan dan kirimkan PDF/gambarnya" jika kamu belum benar-benar mengeksekusi finance_send_executive_report_wa dengan hasil ok=true pada giliran ini!`
         : "";
       const mediaNote = mediaAttachment
         ? `\nLAMPIRAN VISUAL: ${execMember.short_name} melampirkan gambar/screenshot/dokumen secara langsung pada pesan ini${mediaAttachment.filename ? ` (${mediaAttachment.filename})` : ""}. Amati seluruh isi teks, kolom, tanggal, angka, kode WBS, atau detail visual di gambar secara cermat dan bandingkan dengan data live sistem Anda sebelum menjawab!`
