@@ -159,7 +159,7 @@ export async function odooReadRecords(args: {
 
   const operation = String(args.operation || "search_read").trim().toLowerCase();
   const domain = Array.isArray(args.domain) ? args.domain : [];
-  const limit = Math.min(Math.max(1, Number(args.limit || 20)), 50);
+  const limit = Math.min(Math.max(1, Number(args.limit || 50)), 200);
   const order = String(args.order || "id desc").trim();
 
   if (operation === "search_count") {
@@ -190,7 +190,30 @@ export async function odooReadRecords(args: {
     body.fields = requestedFields;
   }
 
-  const res = await odooJson2(model, "search_read", body);
+  const AMOUNT_FIELD_BY_MODEL: Record<string, string> = {
+    "hr.expense": "total_amount",
+    "account.move": "amount_total",
+    "purchase.order": "amount_total",
+    "sale.order": "amount_total",
+    "account.payment": "amount",
+  };
+  const amtField = AMOUNT_FIELD_BY_MODEL[model] || null;
+
+  const [res, totalCountRaw, aggRowsRaw] = await Promise.all([
+    odooJson2(model, "search_read", body),
+    odooJson2(model, "search_count", { domain }).catch(() => null),
+    amtField
+      ? odooJson2(model, "search_read", {
+          domain,
+          fields: ["id", "state", amtField],
+          limit: 500,
+          order: "id asc",
+        })
+          .then(normalizeOdooRecords)
+          .catch(() => null)
+      : Promise.resolve(null),
+  ]);
+
   const rows = normalizeOdooRecords(res).map((row) => {
     if (!row || typeof row !== "object") return row;
     const clean: Record<string, unknown> = {};
@@ -205,11 +228,47 @@ export async function odooReadRecords(args: {
     return clean;
   });
 
+  const totalMatchingCount =
+    typeof totalCountRaw === "number"
+      ? totalCountRaw
+      : totalCountRaw != null && Number.isFinite(Number(totalCountRaw?.result ?? totalCountRaw))
+      ? Number(totalCountRaw?.result ?? totalCountRaw)
+      : rows.length;
+  const isTruncated = totalMatchingCount > rows.length;
+
+  let exactTotals: Record<string, unknown> | undefined;
+  if (amtField && Array.isArray(aggRowsRaw)) {
+    const byState: Record<string, { count: number; total_amount: number }> = {};
+    let grandTotal = 0;
+    for (const r of aggRowsRaw) {
+      const st = String(r.state || "unknown");
+      const val = Number(r[amtField] || 0);
+      grandTotal += val;
+      if (!byState[st]) byState[st] = { count: 0, total_amount: 0 };
+      byState[st].count += 1;
+      byState[st].total_amount = Math.round((byState[st].total_amount + val) * 100) / 100;
+    }
+    exactTotals = {
+      amount_field: amtField,
+      counted_records: aggRowsRaw.length,
+      grand_total_amount: Math.round(grandTotal * 100) / 100,
+      by_state: byState,
+    };
+  }
+
   return {
     ok: true,
     model,
     operation: "search_read",
-    count: rows.length,
+    returned_count: rows.length,
+    total_matching_count: totalMatchingCount,
+    is_truncated: isTruncated,
+    ...(isTruncated
+      ? {
+          warning: `DATA TERPOTONG: hanya ${rows.length} dari ${totalMatchingCount} record ditampilkan di array 'records'. WAJIB gunakan 'total_matching_count' dan 'exact_totals_all_matching' untuk melaporkan jumlah & total nominal, JANGAN menjumlahkan sebagian baris secara manual!`,
+        }
+      : {}),
+    ...(exactTotals ? { exact_totals_all_matching: exactTotals } : {}),
     records: rows,
   };
 }
@@ -684,4 +743,134 @@ export async function odooDownloadAttachmentBinary(attachmentId: number): Promis
     res_name: String(att.res_name || ""),
   };
 }
+
+// ============================================================================
+// DETERMINISTIC CROSS-MODULE REIMBURSEMENT RECONCILIATION (hr.expense + account.move)
+// ============================================================================
+export async function odooAuditReimbursements(opts?: {
+  employee_name?: string | null;
+  date_from?: string | null;
+  date_to?: string | null;
+}): Promise<Record<string, unknown>> {
+  const empFilter = String(opts?.employee_name || "").trim();
+  const dateFrom = opts?.date_from && /^\d{4}-\d{2}-\d{2}$/.test(String(opts.date_from).trim()) ? String(opts.date_from).trim() : null;
+  const dateTo = opts?.date_to && /^\d{4}-\d{2}-\d{2}$/.test(String(opts.date_to).trim()) ? String(opts.date_to).trim() : null;
+
+  const expDomain: unknown[] = [];
+  if (empFilter) expDomain.push(["employee_id.name", "ilike", empFilter]);
+  if (dateFrom) expDomain.push(["date", ">=", dateFrom]);
+  if (dateTo) expDomain.push(["date", "<=", dateTo]);
+
+  const moveDomain: unknown[] = [
+    "|", "|",
+    ["ref", "ilike", "reimburse"],
+    ["ref", "ilike", "ERF-PILAR"],
+    ["name", "ilike", "ERF"],
+  ];
+  if (dateFrom) moveDomain.push(["date", ">=", dateFrom]);
+  if (dateTo) moveDomain.push(["date", "<=", dateTo]);
+
+  const [expenses, erfMoves] = await Promise.all([
+    odooJson2("hr.expense", "search_read", {
+      domain: expDomain,
+      fields: ["id", "name", "date", "employee_id", "total_amount", "state"],
+      limit: 500,
+      order: "date asc, id asc",
+    })
+      .then(normalizeOdooRecords)
+      .catch(() => []),
+    odooJson2("account.move", "search_read", {
+      domain: moveDomain,
+      fields: ["id", "name", "ref", "date", "move_type", "partner_id", "amount_total", "state", "payment_state"],
+      limit: 100,
+      order: "date asc, id asc",
+    })
+      .then(normalizeOdooRecords)
+      .catch(() => []),
+  ]);
+
+  const byState: Record<string, { count: number; total_idr: number; earliest_date: string | null; latest_date: string | null }> = {};
+  let hrGrandTotal = 0;
+  let hrNonRefusedCount = 0;
+  let hrNonRefusedTotal = 0;
+  for (const e of expenses as any[]) {
+    const st = String(e.state || "unknown");
+    const amt = Number(e.total_amount || 0);
+    const dt = String(e.date || "").slice(0, 10) || null;
+    hrGrandTotal += amt;
+    if (st !== "refused") {
+      hrNonRefusedCount += 1;
+      hrNonRefusedTotal += amt;
+    }
+    if (!byState[st]) byState[st] = { count: 0, total_idr: 0, earliest_date: dt, latest_date: dt };
+    byState[st].count += 1;
+    byState[st].total_idr = Math.round((byState[st].total_idr + amt) * 100) / 100;
+    if (dt && (!byState[st].earliest_date || dt < byState[st].earliest_date!)) byState[st].earliest_date = dt;
+    if (dt && (!byState[st].latest_date || dt > byState[st].latest_date!)) byState[st].latest_date = dt;
+  }
+
+  // Group ERF batches in account.move (separate Pengakuan Bill vs Pembayaran Misc so we NEVER double-count!)
+  const erfEntries = (erfMoves as any[])
+    .filter((m) => {
+      if (!empFilter) return true;
+      const partnerName = Array.isArray(m.partner_id) ? String(m.partner_id[1] || "") : "";
+      const hay = `${m.ref || ""} ${partnerName}`.toLowerCase();
+      return hay.includes(empFilter.toLowerCase());
+    })
+    .map((m) => ({
+      id: Number(m.id),
+      name: String(m.name || ""),
+      ref: String(m.ref || ""),
+      date: String(m.date || ""),
+      move_type: String(m.move_type || ""),
+      partner: Array.isArray(m.partner_id) ? String(m.partner_id[1]) : null,
+      amount_idr: Math.round(Number(m.amount_total || 0) * 100) / 100,
+      state: String(m.state || ""),
+      payment_state: String(m.payment_state || ""),
+    }));
+
+  // Deduplicate ERF batch numbers (e.g. 001/FNC/ERF-PILAR/X/2026 appears in both BILL & MISC payment)
+  const erfByForm = new Map<string, { form_no: string; amount_idr: number; moves: string[]; date: string; state: string }>();
+  for (const m of erfEntries) {
+    if (m.state === "cancel") continue;
+    const match = m.ref.match(/\d{3}\/FNC\/ERF-PILAR\/[IVX]+\/\d{4}/i);
+    const key = match ? match[0].toUpperCase() : m.name;
+    const existing = erfByForm.get(key);
+    if (!existing) {
+      erfByForm.set(key, {
+        form_no: key,
+        amount_idr: m.amount_idr,
+        moves: [`${m.name} (${m.move_type})`],
+        date: m.date,
+        state: m.state,
+      });
+    } else {
+      existing.moves.push(`${m.name} (${m.move_type})`);
+      if (m.amount_idr > existing.amount_idr) existing.amount_idr = m.amount_idr;
+    }
+  }
+  const uniqueErfBatches = Array.from(erfByForm.values()).sort((a, b) => a.form_no.localeCompare(b.form_no));
+  const uniqueErfTotalIdr = Math.round(uniqueErfBatches.reduce((s, b) => s + b.amount_idr, 0) * 100) / 100;
+
+  return {
+    ok: true,
+    filters: { employee_name: empFilter || "ALL", date_from: dateFrom || "ALL", date_to: dateTo || "ALL" },
+    hr_expense_module: {
+      total_all_states_count: expenses.length,
+      total_all_states_idr: Math.round(hrGrandTotal * 100) / 100,
+      active_non_refused_count: hrNonRefusedCount,
+      active_non_refused_idr: Math.round(hrNonRefusedTotal * 100) / 100,
+      by_state: byState,
+    },
+    account_move_erf_batches: {
+      unique_erf_forms_count: uniqueErfBatches.length,
+      unique_erf_forms_total_idr: uniqueErfTotalIdr,
+      forms: uniqueErfBatches,
+      raw_moves: erfEntries,
+    },
+    reconciliation_guidance:
+      "PENTING: Jangan menjumlahkan mentah-mentah hr_expense (in_payment) dengan account_move_erf_batches karena sebagian form ERF (mis. ERF 002/003/004) sudah tercatat di KEDUA modul (baik di hr.expense in_payment maupun sebagai Vendor Bill/Jurnal di account.move), sedangkan form ERF awal (mis. ERF 001) bisa saja hanya dicatat di account.move (Jurnal/Bill) tanpa diinput ke hr.expense. Bandingkan nomor form & nominal tiap batch ERF dengan tepat sebelum menyimpulkan selisih!",
+  };
+}
+
 

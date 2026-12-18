@@ -385,7 +385,7 @@ export async function downloadMetaWhatsAppMedia(
   const mimeType = String(metaJson.mime_type || binRes.headers.get("content-type") || "image/jpeg")
     .split(";")[0]
     .trim();
-  const base64 = encodeBase64(bytes);
+  const base64 = bytes.length <= 6_000_000 ? encodeBase64(bytes) : "";
   return { bytes, base64, mimeType };
 }
 

@@ -345,13 +345,20 @@ Deno.serve(async (req: Request) => {
 
             if (isReceiptAttachment && mediaObj?.id) {
               const explicitAgent = detectExplicitAgentMention(text);
+              const lowerFn = String(message.document?.filename || "").toLowerCase();
+              const lowerMime = String(mediaObj?.mime_type || "").toLowerCase();
+              const isSpreadsheetDoc =
+                /\.(xlsx|xls|csv)$/i.test(lowerFn) ||
+                lowerMime.includes("spreadsheet") ||
+                lowerMime.includes("excel") ||
+                lowerMime.includes("csv");
               const financeMgrSelfClaim =
                 !isFinanceMgr ||
                 /\b(reimburse\s+saya|klaim\s+(?:reimburse\s+)?saya|pengajuan\s+saya|masuk(?:in|kan)\s+(?:ke\s+)?reimburse)\b/i.test(
                   String(text || ""),
                 );
-              if ((explicitAgent && explicitAgent !== "finance") || !financeMgrSelfClaim) {
-                // Management explicitly addressed a non-finance agent OR Finance Manager sent a document/screenshot for review
+              if (isSpreadsheetDoc || (explicitAgent && explicitAgent !== "finance") || !financeMgrSelfClaim) {
+                // Spreadsheet workbook, explicit non-finance agent, OR Finance Manager sending a document for review -> Private AI channel!
                 const bgTask = dispatchManagementPrivate({
                   mediaId: String(mediaObj.id),
                   mimeType: mediaObj?.mime_type ?? null,

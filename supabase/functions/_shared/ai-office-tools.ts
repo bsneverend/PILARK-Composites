@@ -36,6 +36,7 @@ import {
 import {
   executeOdooSensitiveActionNow,
   inspectOdooTargetSnapshot,
+  odooAuditReimbursements,
   odooDownloadAttachmentBinary,
   odooManageDraft,
   odooReadRecords,
@@ -1174,8 +1175,39 @@ export const PILARK_TOOLS: Record<string, ToolDeclaration> = {
         operation: String(args.operation || "search_read"),
         domain,
         fields,
-        limit: Number(args.limit || 20),
+        limit: Number(args.limit || 50),
         order: String(args.order || "id desc"),
+      });
+    },
+  },
+
+  odoo_audit_reimbursements: {
+    name: "odoo_audit_reimbursements",
+    description:
+      "MANDATORY FIRST TOOL for ANY question about reimbursement counts, totals, statuses, date ranges, or comparing an Excel reimbursement sheet against Odoo! Runs a 100% deterministic server-side audit across BOTH Odoo hr.expense (exact counts & IDR sums grouped by state: draft, in_payment, done, etc. — NEVER truncated!) AND Odoo account.move (all ERF-PILAR / Reimbursement vendor bills & payment journals, including historical ERF 001 batches that were booked in Accounting rather than hr.expense).",
+    cms_module: "finance",
+    parameters: {
+      type: "OBJECT",
+      properties: {
+        employee_name: {
+          type: "STRING",
+          description: "Optional employee name filter (e.g. 'Dhiego'). Leave empty for all employees.",
+        },
+        date_from: {
+          type: "STRING",
+          description: "Optional start date YYYY-MM-DD (e.g. '2026-08-01').",
+        },
+        date_to: {
+          type: "STRING",
+          description: "Optional end date YYYY-MM-DD.",
+        },
+      },
+    },
+    execute: async (args) => {
+      return await odooAuditReimbursements({
+        employee_name: args.employee_name ? String(args.employee_name) : null,
+        date_from: args.date_from ? String(args.date_from) : null,
+        date_to: args.date_to ? String(args.date_to) : null,
       });
     },
   },

@@ -19,6 +19,7 @@ import {
 } from "../_shared/ai-office-engine.ts";
 import { PROACTIVE_JOB_PROMPTS } from "../_shared/ai-office-jobs.ts";
 import { generateResearchVisualReportPng } from "../_shared/research-visual-report.ts";
+import { extractSpreadsheetSummaryFromBytes } from "../_shared/spreadsheet-parser.ts";
 import {
   ALL_AI_AGENT_KEYS,
   detectExplicitAgentMention,
@@ -293,7 +294,18 @@ Deno.serve(async (req: Request) => {
     }
 
     if (channel === "test_odoo_attachments") {
-      const { odooSearchAttachments, odooDownloadAttachmentBinary } = await import("../_shared/odoo-client.ts");
+      const { odooSearchAttachments, odooDownloadAttachmentBinary, odooAuditReimbursements } = await import("../_shared/odoo-client.ts");
+      if (body?.audit_reimbursements) {
+        const audit = await odooAuditReimbursements({
+          employee_name: body?.employee_name ? String(body.employee_name) : null,
+          date_from: body?.date_from ? String(body.date_from) : null,
+          date_to: body?.date_to ? String(body.date_to) : null,
+        });
+        return new Response(JSON.stringify(audit), {
+          status: 200,
+          headers: { ...corsHeaders, "Content-Type": "application/json" },
+        });
+      }
       if (body?.download_id) {
         try {
           const dl = await odooDownloadAttachmentBinary(Number(body.download_id));
@@ -353,36 +365,68 @@ Deno.serve(async (req: Request) => {
     }
 
     const resolveRecordMedia = async (): Promise<{
-      base64: string;
-      mimeType: string;
-      filename?: string | null;
-    } | null> => {
-      if (record.media_base64 && record.mime_type) {
+      mediaAttachment: { base64: string; mimeType: string; filename?: string | null } | null;
+      spreadsheetText: string | null;
+      spreadsheetBrief: string | null;
+    }> => {
+      const fn = record.filename ? String(record.filename) : null;
+      const lowerFn = String(fn || "").toLowerCase();
+      const lowerHintMime = String(record.mime_type || "").toLowerCase();
+      const isSpreadsheet =
+        /\.(xlsx|xls|csv)$/i.test(lowerFn) ||
+        lowerHintMime.includes("spreadsheet") ||
+        lowerHintMime.includes("excel") ||
+        lowerHintMime.includes("csv");
+
+      if (record.media_base64 && record.mime_type && !isSpreadsheet) {
         return {
-          base64: String(record.media_base64),
-          mimeType: String(record.mime_type),
-          filename: record.filename ? String(record.filename) : null,
+          mediaAttachment: {
+            base64: String(record.media_base64),
+            mimeType: String(record.mime_type),
+            filename: fn,
+          },
+          spreadsheetText: null,
+          spreadsheetBrief: null,
         };
       }
       if (record.media_id) {
         try {
           const dl = await downloadMetaWhatsAppMedia(String(record.media_id));
-          if (dl.base64.length <= 6_500_000) {
+          const dlMime = String(dl.mimeType || lowerHintMime).toLowerCase();
+          const dlIsSheet =
+            isSpreadsheet ||
+            dlMime.includes("spreadsheet") ||
+            dlMime.includes("excel") ||
+            dlMime.includes("csv");
+          if (dlIsSheet && dl.bytes.length <= 22_000_000) {
+            const parsed = extractSpreadsheetSummaryFromBytes(dl.bytes, fn || "lampiran.xlsx", dlMime);
+            const brief = parsed.summaryText.split("\nDETAIL BARIS PER SHEET:")[0].slice(0, 1500);
             return {
-              base64: dl.base64,
-              mimeType: dl.mimeType,
-              filename: record.filename ? String(record.filename) : null,
+              mediaAttachment: null,
+              spreadsheetText: parsed.summaryText,
+              spreadsheetBrief: brief,
+            };
+          }
+          if (dl.base64 && dl.base64.length <= 6_500_000) {
+            return {
+              mediaAttachment: {
+                base64: dl.base64,
+                mimeType: dl.mimeType,
+                filename: fn,
+              },
+              spreadsheetText: null,
+              spreadsheetBrief: null,
             };
           }
         } catch (err) {
           console.warn("Could not download WA media attachment for private AI agent:", err);
         }
       }
-      return null;
+      return { mediaAttachment: null, spreadsheetText: null, spreadsheetBrief: null };
     };
 
     if (channel === "finance_private_wa" && (record.message_text || record.media_id)) {
-      const [{ data: recentPriv }, { data: pendingConfs }, mediaAttachment] = await Promise.all([
+      const [{ data: recentPriv }, { data: pendingConfs }, resolvedMedia] = await Promise.all([
         adminDb
           .from("finance_whatsapp_private_messages")
           .select("direction, message_text, created_at")
@@ -398,6 +442,13 @@ Deno.serve(async (req: Request) => {
           .limit(5),
         resolveRecordMedia(),
       ]);
+      const { mediaAttachment, spreadsheetText, spreadsheetBrief } = resolvedMedia;
+      if (spreadsheetBrief && record.id) {
+        await adminDb
+          .from("finance_whatsapp_private_messages")
+          .update({ message_text: `${String(record.message_text || "[Lampiran Excel]")}\n${spreadsheetBrief}`.slice(0, 2000) })
+          .eq("id", String(record.id));
+      }
 
       const history = (recentPriv || [])
         .reverse()
@@ -413,7 +464,9 @@ Deno.serve(async (req: Request) => {
       const pendingNote = pendingConfs && pendingConfs.length > 0
         ? `\nPermintaan aksi sensitif Odoo yang sedang menunggu konfirmasi ${managerName}: ${JSON.stringify(pendingConfs)}. Jika ${managerName} baru saja membalas menyetujui (mis. "oke", "ya", "setuju", "lanjut", "jalanin"), langsung eksekusi pakai confirmation_code yang sesuai tanpa meminta ${managerName} mengetik ulang kodenya. Jika membatalkan, pakai cancel_confirmation_code.`
         : "";
-      const mediaNote = mediaAttachment
+      const mediaNote = spreadsheetText
+        ? `\n\n${spreadsheetText}\n(WAJIB baca angka per sheet & total Excel di atas secara teliti, lalu bandingkan dengan hasil tool odoo_audit_reimbursements sebelum menjawab!)`
+        : mediaAttachment
         ? `\n${managerName} melampirkan gambar/dokumen secara langsung pada pesan ini${mediaAttachment.filename ? ` (${mediaAttachment.filename})` : ""}. Amati seluruh teks, angka, tabel, tanggal, dan detail visual pada lampiran secara cermat sebelum menjawab.`
         : "";
 
@@ -433,12 +486,13 @@ Deno.serve(async (req: Request) => {
           (isFirstChat
             ? `Karena ini chat pertama dengan ${managerName}, buka dengan perkenalan singkat yang ramah dan natural (sampaikan nama Clara, peran sebagai Finance Controller di Divisi Finance & Accounting PILARK Composites yang siap bantu pantau Odoo, kas/bank, AR/AP, expense, serta bantu update/draft di Odoo kapan saja).\n`
             : "") +
-          `PENTING — BEDAKAN REIMBURSEMENT vs VENDOR BILL DI ODOO:\n` +
-          `• Reimbursement karyawan di Odoo berada di model "hr.expense" (JANGAN tertukar dengan Vendor Bill di "account.move" seperti tagihan PT Harsa Avirodha Nawasena / BILL/2026/11/0003!). Jika ${managerName} menanyakan "draft reimburse", "pengeluaran karyawan", atau "reimbursement Dhiego", WAJIB cek hr.expense (state="draft") — JANGAN malah mengirim atau menawarkan posting Vendor Bill!\n` +
-          `• LAPORAN PDF & GAMBAR EKSEKUTIF PREMIUM: Jika ${managerName} meminta daftar/rekap/PDF/gambar untuk draft reimbursement (semua atau per karyawan mis. Dhiego) atau draft vendor bill, LANGSUNG eksekusi tool finance_send_executive_report_wa di giliran ini juga (pilih report_type="draft_reimbursements" / "all_reimbursements" / "draft_bills", isi employee_name bila menyebut nama karyawan, format="both" agar Ibu menerima ringkasan gambar HD sekaligus file PDF akuntansi resmi multi-halaman, dan set include_receipts=true bila Ibu meminta lampiran bukti/struk!). Untuk ringkasan posisi keuangan AR/AP/Odoo atau briefing eksekutif lintas divisi dalam bentuk gambar & PDF, panggil pilark_send_executive_report_wa (report_type="finance_snapshot" atau "executive_briefing").\n` +
+          `PENTING — AKURASI MUTLAK REIMBURSEMENT vs VENDOR BILL DI ODOO:\n` +
+          `• Untuk SETIAP pertanyaan jumlah/total/status reimbursement atau perbandingan Excel vs Odoo, WAJIB panggil tool odoo_audit_reimbursements TERLEBIH DULU! Tool itu menghitung angka 100% akurat lintas hr.expense (per status: draft, in_payment, done) DAN account.move (batch ERF-PILAR 001/002/003/004). DILARANG KERAS menjumlahkan manual dari sebagian baris odoo_read_records yang terpotong (is_truncated=true)!\n` +
+          `• Bedakan Reimbursement karyawan (hr.expense) vs Vendor Bill (account.move seperti tagihan PT Harsa Avirodha Nawasena / BILL/2026/11/0003). JANGAN pernah tertukar!\n` +
+          `• LAPORAN PDF & GAMBAR EKSEKUTIF PREMIUM: Jika ${managerName} meminta daftar/rekap/PDF/gambar untuk draft reimbursement (semua atau per karyawan mis. Dhiego) atau semua reimbursement (all_reimbursements + date_from/date_to) atau draft vendor bill, LANGSUNG eksekusi tool finance_send_executive_report_wa di giliran ini juga (format="both", include_receipts=true bila meminta lampiran bukti/struk!).\n` +
           `• DOKUMEN & LAMPIRAN SPESIFIK ODOO: Jika ${managerName} meminta 1 dokumen/scan/PDF/faktur/PO/bukti bayar tertentu di Odoo, WAJIB panggil odoo_list_attachments lalu kirim file ASLINYA via odoo_send_attachment_wa.\n` +
-          `• DILARANG MENUNDA ("Sebentar ya Bu saya cek dulu" / "Ini lagi saya download") tanpa mengeksekusi tool-nya di giliran ini juga, dan DILARANG mengaku sudah mengirim file jika tool pengiriman belum benar-benar sukses (ok=true)!\n` +
-          `Akses Odoo 3 Tingkat aktif: (1) odoo_read_records / odoo_list_attachments / finance_send_executive_report_wa / pilark_send_executive_report_wa / finance_get_odoo_director_snapshot / finance_get_expense_inputs untuk cek & lapor live data Odoo, (2) odoo_manage_draft untuk buat/edit Draft, (3) odoo_execute_sensitive_action untuk aksi sensitif (Post/Approve/Pay/Cancel/Delete) yang wajib 2 langkah (buat ref FIN-XXXX dulu, jelaskan singkat dengan bahasa santai lalu cukup minta konfirmasi — JANGAN pernah membuat permintaan posting/approval yang tidak diminta oleh ${managerName}!).${pendingNote}\n` +
+          `• DILARANG MENUNDA ("Sebentar ya Bu saya cek dulu") atau mengaku sudah mengirim file jika tool pengiriman belum benar-benar sukses (ok=true)!\n` +
+          `Akses Odoo 3 Tingkat aktif: (1) odoo_audit_reimbursements / odoo_read_records / odoo_list_attachments / finance_send_executive_report_wa / pilark_send_executive_report_wa / finance_get_odoo_director_snapshot / finance_get_expense_inputs, (2) odoo_manage_draft untuk buat/edit Draft, (3) odoo_execute_sensitive_action untuk aksi sensitif (Post/Approve/Pay/Cancel/Delete) wajib 2 langkah (buat ref FIN-XXXX dulu — JANGAN pernah membuat permintaan posting/approval yang tidak diminta!).${pendingNote}\n` +
           `Kirim balasan 1 kali saja via finance_send_private_wa (message_kind="reply") kecuali sudah mengirim laporan/file lengkap dengan caption jelas via finance_send_executive_report_wa, pilark_send_executive_report_wa, atau odoo_send_attachment_wa.`,
       });
 
@@ -489,7 +543,7 @@ Deno.serve(async (req: Request) => {
         });
       }
 
-      const [{ data: sessRow }, { data: recentExec }, mediaAttachment] = await Promise.all([
+      const [{ data: sessRow }, { data: recentExec }, resolvedMedia] = await Promise.all([
         adminDb
           .from("executive_whatsapp_sessions")
           .select("active_agent_key")
@@ -503,6 +557,7 @@ Deno.serve(async (req: Request) => {
           .limit(12),
         resolveRecordMedia(),
       ]);
+      const { mediaAttachment, spreadsheetText, spreadsheetBrief } = resolvedMedia;
 
       const previousAgent =
         sessRow?.active_agent_key && execMember.allowed_agents.includes(String(sessRow.active_agent_key))
@@ -522,7 +577,7 @@ Deno.serve(async (req: Request) => {
           message: msgText,
           currentAgent: previousAgent,
           allowedAgents: execMember.allowed_agents,
-          mediaSummary,
+          mediaSummary: spreadsheetBrief ? spreadsheetBrief.slice(0, 300) : mediaSummary,
           recentDialogue: priorRows.slice(-6).map((m: Record<string, unknown>) => ({
             who:
               m.direction === "inbound"
@@ -544,7 +599,12 @@ Deno.serve(async (req: Request) => {
         record.id
           ? adminDb
               .from("executive_whatsapp_private_messages")
-              .update({ agent_key: targetAgent })
+              .update({
+                agent_key: targetAgent,
+                ...(spreadsheetBrief
+                  ? { message_text: `${msgText}\n${spreadsheetBrief}`.slice(0, 2000) }
+                  : {}),
+              })
               .eq("id", String(record.id))
           : Promise.resolve(),
       ]);
@@ -598,9 +658,13 @@ Deno.serve(async (req: Request) => {
         ? `\nDOKUMEN & LAMPIRAN ODOO (WAJIB PATUH): Jika ${execMember.short_name} bertanya apakah ada file/scan/PDF/faktur/PO/bukti bayar di Odoo atau meminta dikirimkan dokumennya, WAJIB panggil odoo_list_attachments (otomatis mencari lintas Bill/Invoice/Jurnal, PO, SO, Expense, dan Payment dalam 1 panggilan!) lalu kirim file PDF/gambar ASLINYA ke WhatsApp via odoo_send_attachment_wa. DILARANG KERAS menunda ("sebentar saya cek/download dulu") atau mengaku sudah mengirim file jika belum dieksekusi dengan ok=true!`
         : "";
       const financeReportTip = ["finance", "coo"].includes(targetAgent)
-        ? `\nLAPORAN AKUNTANSI DETAIL & BUKTI STRUK ODOO: Ingat reimbursement karyawan di Odoo berada di model "hr.expense" (bukan Vendor Bill "account.move"). Jika ${execMember.short_name} meminta daftar/rekap/PDF/gambar draft reimbursement (report_type="draft_reimbursements"), SEMUA reimbursement dalam periode tertentu (report_type="all_reimbursements" + isi date_from/date_to mis. "2026-08-01" untuk "dari Agustus sampai hari ini"), atau draft vendor bill (report_type="draft_bills"), LANGSUNG eksekusi finance_send_executive_report_wa di giliran ini juga (format="both", include_receipts=true bila meminta bukti/struk!). DILARANG KERAS menulis "sudah saya siapkan dan kirimkan PDF/gambarnya" jika kamu belum benar-benar mengeksekusi finance_send_executive_report_wa dengan hasil ok=true pada giliran ini!`
+        ? `\nAUDIT & LAPORAN REIMBURSEMENT ODOO (WAJIB AKURAT 100% — DILARANG NGARANG / SALAH HITUNG):\n` +
+          `1. Untuk SETIAP pertanyaan tentang jumlah item, total nominal, selisih dengan Excel, atau status reimbursement, WAJIB panggil tool odoo_audit_reimbursements TERLEBIH DULU! Tool itu menghitung secara pasti dari server lintas hr.expense (per status: draft, in_payment, done) DAN account.move (batch ERF-PILAR 001/002/003/004). DILARANG KERAS menjumlahkan manual dari sebagian array records odoo_read_records yang terpotong (is_truncated=true)!\n` +
+          `2. Jika ${execMember.short_name} meminta daftar/rekap/PDF/gambar draft reimbursement (report_type="draft_reimbursements"), SEMUA reimbursement dalam periode tertentu (report_type="all_reimbursements" + isi date_from/date_to mis. "2026-08-01"), atau draft vendor bill (report_type="draft_bills"), LANGSUNG eksekusi finance_send_executive_report_wa di giliran ini juga (format="both", include_receipts=true bila meminta bukti/struk!). DILARANG KERAS menulis "sudah saya siapkan dan kirimkan PDF/gambarnya" jika tool belum benar-benar dieksekusi dengan ok=true!`
         : "";
-      const mediaNote = mediaAttachment
+      const mediaNote = spreadsheetText
+        ? `\n\n${spreadsheetText}\n(WAJIB baca setiap sheet & total angka Excel di atas secara cermat, lalu bandingkan dengan hasil live odoo_audit_reimbursements / tools Anda untuk menjelaskan letak kesamaan dan selisihnya secara persis!)`
+        : mediaAttachment
         ? `\nLAMPIRAN VISUAL: ${execMember.short_name} melampirkan gambar/screenshot/dokumen secara langsung pada pesan ini${mediaAttachment.filename ? ` (${mediaAttachment.filename})` : ""}. Amati seluruh isi teks, kolom, tanggal, angka, kode WBS, atau detail visual di gambar secara cermat dan bandingkan dengan data live sistem Anda sebelum menjawab!`
         : "";
 
@@ -658,7 +722,7 @@ Deno.serve(async (req: Request) => {
       const canEdit = record.can_edit_schedule !== false;
       const teamMemberId = record.team_member_id ? String(record.team_member_id) : null;
 
-      const [{ data: myRecent }, { data: crossTeamNotes }, { data: activeRoster }, mediaAttachment] = await Promise.all([
+      const [{ data: myRecent }, { data: crossTeamNotes }, { data: activeRoster }, resolvedMedia] = await Promise.all([
         adminDb
           .from("research_wa_messages")
           .select("id, direction, message_text, created_at")
@@ -677,6 +741,7 @@ Deno.serve(async (req: Request) => {
           .order("member_name", { ascending: true }),
         resolveRecordMedia(),
       ]);
+      const { mediaAttachment, spreadsheetText } = resolvedMedia;
 
       const priorMsgs = (myRecent || [])
         .reverse()
@@ -698,7 +763,9 @@ Deno.serve(async (req: Request) => {
         .map((m: any) => `${m.member_name} (${m.role_title}${m.specialty ? ` — ${m.specialty}` : ""})`)
         .join(", ");
 
-      const mediaNote = mediaAttachment
+      const mediaNote = spreadsheetText
+        ? `\n\n${spreadsheetText}`
+        : mediaAttachment
         ? `\nLAMPIRAN VISUAL: ${memberName} melampirkan gambar/foto lab/grafik/screenshot/dokumen${mediaAttachment.filename ? ` (${mediaAttachment.filename})` : ""}. Amati angka, kode WBS, hasil uji, atau foto lapangan secara teliti sebelum merespons atau mencatat temuan ke sistem.`
         : "";
 
