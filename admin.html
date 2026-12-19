@@ -5,7 +5,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="admin.css?v=20261218-pic-dd-v16"><link rel="stylesheet" href="whatsapp-inbox.css?v=20261216-wa-fix-v1"><link rel="stylesheet" href="accounting.css?v=20261008-quotation-v1"><link rel="stylesheet" href="bank-reconciliation.css?v=20261006-stable-pre-floating"><link rel="stylesheet" href="sales.css?v=20261104-document-modal-v1"><link rel="stylesheet" href="purchase.css?v=20261116-payment-terms-v1"><link rel="stylesheet" href="inventory.css?v=20261010-product-prices-v1"><link rel="stylesheet" href="odoo-director.css?v=20261008-v3"><link rel="stylesheet" href="virtual-office.css?v=20261217-luxe-v12">
-<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script><script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js"></script><script src="supabase-config.js"></script><script src="cms.js"></script><script src="odoo-director.js?v=20261008-v4"></script><link rel="stylesheet" href="transaction-input.css?v=20261217-wa-reimb-v3"><link rel="stylesheet" href="letter-editor.css?v=20261219-ruler-v1"><link rel="stylesheet" href="document-register.css?v=20261219-luxe-v1"><link rel="stylesheet" href="company-letters.css?v=20261219-luxe-v1"></head><body>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script><script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js"></script><script src="supabase-config.js"></script><script src="cms.js"></script><script src="odoo-director.js?v=20261219-luxe-v1"></script><link rel="stylesheet" href="transaction-input.css?v=20261217-wa-reimb-v3"><link rel="stylesheet" href="letter-editor.css?v=20261219-ruler-v1"><link rel="stylesheet" href="document-register.css?v=20261219-luxe-v1"><link rel="stylesheet" href="company-letters.css?v=20261219-luxe-v1"><link rel="stylesheet" href="finance-executive.css?v=20261219-luxe-v1"></head><body>
 <div id="loginView" class="login-view"><div class="login-card"><a class="admin-logo" href="index.html"><img src="assets/pilark-logo.svg" alt="PILARK Composites"></a><div class="eyebrow">PILARK Portal Access</div><h1>Welcome back.</h1><p>Pilih workspace tujuan lalu klik masuk untuk membuka AI Digital Office atau Full CMS &amp; ERP.</p><form id="loginForm" novalidate><div class="login-dest-wrap"><span class="login-dest-label">Masuk ke Workspace</span><div class="login-dest-grid" role="radiogroup" aria-label="Pilih workspace tujuan"><button type="button" class="login-dest-card active" data-login-target="office" aria-pressed="true"><span class="login-dest-ico">🏢</span><b>AI Digital Office</b><small>Full-Screen 3D HQ</small></button><button type="button" class="login-dest-card" data-login-target="cms" aria-pressed="false"><span class="login-dest-ico">⚙</span><b>PILARK CMS &amp; ERP</b><small>Admin · CRM · Finance</small></button></div><input type="hidden" id="loginTargetInput" value="office"></div><div id="loginSessionPill" class="login-session-pill" hidden><div class="login-session-info"><b id="loginSessionEmail">admin@pilarkomposit.com</b><small>Sesi aktif di perangkat ini</small></div><button type="button" id="loginSwitchAccountBtn" class="login-switch-btn">Ganti akun</button></div><div id="loginCredsFields" class="login-creds-fields"><label>Email<input id="adminEmail" type="email" placeholder="admin@pilarkomposit.com" required autocomplete="email"></label><label>Password<input id="adminPassword" type="password" placeholder="Enter password" required autocomplete="current-password"></label></div><button id="loginBtn" class="primary-btn" type="submit">Masuk ke AI Digital Office →</button><div id="loginStatus" class="content-status"></div></form><div class="prototype-note"><b>Secure PILARK Portal</b><span>Satu akun untuk AI Digital Office (3D Spatial HQ) maupun PILARK CMS &amp; ERP. Klik tombol Masuk untuk melanjutkan.</span></div><a class="back-link" href="index.html">← Back to website</a></div></div>
 <div id="adminApp" class="admin-app" hidden><aside class="sidebar"><button id="mobileNavToggle" class="mobile-nav-toggle" type="button" aria-label="Open admin navigation" aria-expanded="false"><span></span><span></span><span></span></button><a class="admin-logo" href="index.html"><img src="assets/pilark-logo-footer.svg" alt="PILARK Composites"></a><div class="sidebar-menu-group" data-menu-group="virtual-office"><button class="sidebar-parent" type="button" data-menu-toggle="virtual-office" aria-expanded="true"><span>✦ AI Virtual Office</span><span class="sidebar-chevron">⌄</span></button><div class="sidebar-children" data-menu-children="virtual-office"><button class="side-link active" data-view="virtual-office">24/7 Command HQ <span id="voApprovalNavBadge" class="chat-unread-badge" hidden>0</span></button></div></div><div class="sidebar-menu-group" data-menu-group="content"><button class="sidebar-parent" type="button" data-menu-toggle="content" aria-expanded="false"><span>Content Management</span><span class="sidebar-chevron">⌄</span></button><div class="sidebar-children" data-menu-children="content"><button class="side-link" data-view="dashboard">Overview</button><button class="side-link" data-view="media">Media Library</button><button class="side-link" data-view="products">Products</button><button class="side-link" data-view="sections">Website Content</button></div></div><div class="sidebar-menu-group" data-menu-group="communication"><button class="sidebar-parent" type="button" data-menu-toggle="communication" aria-expanded="false"><span>Customer Communication</span><span class="sidebar-chevron">⌄</span></button><div class="sidebar-children" data-menu-children="communication"><button class="side-link" data-view="chat">Live Chat <span id="chatUnreadBadge" class="chat-unread-badge" hidden>0</span></button><button class="side-link" data-view="whatsapp">WhatsApp Center <span id="whatsappUnreadBadge" class="chat-unread-badge" hidden>0</span></button></div></div><div class="sidebar-menu-group" data-menu-group="correspondence"><button class="sidebar-parent" type="button" data-menu-toggle="correspondence" aria-expanded="false"><span>Administration &amp; HR/GA</span><span class="sidebar-chevron">⌄</span></button><div class="sidebar-children" data-menu-children="correspondence"><button class="side-link" data-view="document-register">Document Register</button><button class="side-link" data-view="company-letters">Company Letters</button></div></div><div class="sidebar-menu-group" data-menu-group="finance"><button class="sidebar-parent" type="button" data-menu-toggle="finance" aria-expanded="false"><span>Finance</span><span class="sidebar-chevron">⌄</span></button><div class="sidebar-children" data-menu-children="finance"><button class="side-link" data-view="odoo-director-dashboard">Director Dashboard</button><button class="side-link" data-view="general-ledger">General Ledger</button><button class="side-link" data-view="transaction-input">Expense Center</button><button class="side-link" data-view="sales">Sales</button><button class="side-link" data-view="purchase">Purchase</button><button class="side-link" data-view="inventory">Inventory</button></div></div><div class="sidebar-menu-group" data-menu-group="research"><button class="sidebar-parent" type="button" data-menu-toggle="research" aria-expanded="false"><span>Research</span><span class="sidebar-chevron">⌄</span></button><div class="sidebar-children" data-menu-children="research"><button class="side-link" data-view="research-schedule">Schedule</button></div></div><div class="sidebar-menu-group" data-menu-group="settings"><button class="sidebar-parent" type="button" data-menu-toggle="settings" aria-expanded="false"><span>Settings</span><span class="sidebar-chevron">⌄</span></button><div class="sidebar-children" data-menu-children="settings"><button class="side-link" data-view="settings">User Access</button></div></div><div class="sidebar-bottom"><a href="index.html" target="_blank">View website ↗</a><button id="logoutBtn">Logout</button></div></aside>
 <main class="admin-main"><div class="topbar"><div><div class="eyebrow">PILARK Admin</div><h1 id="pageTitle">AI Virtual Office</h1></div><button id="topbarAction" class="preview-btn" type="button">Refresh Data ↻</button></div>
@@ -461,7 +461,19 @@
 <section class="view" id="view-sections"><div class="section-intro"><h2>Website Content</h2><p>Edit key text content without opening the website source code.</p></div><form id="contentEditor" class="content-editor"></form></section>
 <section class="view" id="view-chat"><div class="chat-admin-layout"><div class="chat-admin-list-panel"><div class="chat-admin-list-head"><b>Conversations</b></div><div id="adminChatList" class="admin-chat-list"></div></div><div class="chat-admin-thread-panel"><div id="adminChatEmpty" class="admin-chat-empty"><b>Select a conversation</b><span>Choose a visitor from the inbox to view and reply.</span></div><div id="adminChatThread" hidden><div class="admin-chat-thread-head"><div><b id="adminChatName">Visitor</b><small id="adminChatMeta"></small></div><div class="admin-chat-thread-actions"><select id="adminChatStatus"><option value="open">Open</option><option value="pending">Pending</option><option value="resolved">Resolved</option></select><button id="adminChatCloseMobile" class="mobile-chat-close" type="button" aria-label="Close conversation">×</button></div></div><div id="adminChatMessages" class="admin-chat-messages"></div><form id="adminChatComposer" class="admin-chat-composer"><input id="adminChatReply" maxlength="4000" placeholder="Write a reply…"><button type="submit">Send →</button></form></div></div></div></section>
 <section class="view" id="view-whatsapp"><div class="section-intro"><h2>WhatsApp Center</h2><p>Official WhatsApp Business conversations for PILARK. Incoming messages refresh automatically.</p></div><div id="waHealthBanner" class="wa-health-banner" hidden></div><div class="wa-admin-layout"><aside class="wa-list-panel"><div class="wa-list-head"><b>WhatsApp conversations</b><div class="wa-list-head-actions"><button id="waHealthPill" type="button" class="wa-health-dot" title="Check WhatsApp Cloud API connection">API Status</button><button id="waNewChatBtn" type="button" class="wa-mini-btn">＋ New</button></div></div><form id="waNewChatForm" class="wa-new-chat-form" hidden><input id="waNewName" type="text" maxlength="120" placeholder="Customer name (optional)"><input id="waNewPhone" type="tel" maxlength="20" placeholder="WhatsApp number (e.g. 62811230893)" required><div class="wa-new-chat-actions"><button id="waNewChatCancel" type="button" class="wa-mini-btn">Cancel</button><button id="waNewChatSubmit" type="submit" class="wa-new-chat-submit">Start Chat</button></div></form><div id="waConversationList" class="wa-conversation-list"><div class="wa-empty">Loading conversations…</div></div></aside><section class="wa-thread-panel"><div id="waThreadEmpty" class="wa-thread-empty"><b>Select a conversation</b><span>Incoming WhatsApp chats will appear here.</span></div><div id="waThread" hidden><header class="wa-thread-head"><div class="wa-thread-head-info"><b id="waCustomerName">Customer</b><small id="waCustomerNumber"></small></div><div class="wa-thread-badges"><span id="waWindowBadge" class="wa-window-pill expired">24h Window</span><span class="wa-channel-pill">WhatsApp</span></div></header><div id="waMessages" class="wa-messages"></div><form id="waComposer" class="wa-composer"><div class="wa-compose-fields"><div class="wa-mode-tabs"><button id="waModeFreeBtn" type="button" class="wa-mode-tab active">Free Reply</button><button id="waModeTemplateBtn" type="button" class="wa-mode-tab">Template Message</button><span id="waWindowHint" class="wa-mode-hint" hidden></span></div><div id="waFreeFields" class="wa-free-fields"><textarea id="waReply" rows="2" maxlength="4096" placeholder="Write a message or add an optional caption…"></textarea><div class="wa-attachment-bar"><input id="waFileInput" type="file" accept=".jpg,.jpeg,.png,.pdf,.txt,.doc,.docx,.xls,.xlsx,.ppt,.pptx,image/jpeg,image/png,application/pdf" hidden><button id="waAttachBtn" type="button" class="wa-attach-btn">＋ Attach photo / document</button><span id="waSelectedFile" class="wa-selected-file">No attachment selected</span><button id="waClearFile" type="button" class="wa-clear-file" hidden>Remove</button></div></div><div id="waTemplateFields" class="wa-template-fields" hidden><select id="waTemplatePreset" aria-label="Approved WhatsApp template"></select><div class="wa-template-row"><input id="waTemplateName" type="text" placeholder="Template name (e.g. pilark_sales_intro)"><input id="waTemplateLang" type="text" value="en_US" placeholder="Language (en_US / id)"></div><div class="wa-template-vars"><input id="waTemplateVar1" type="text" placeholder="Var {{1}} (e.g. Contact name)"><input id="waTemplateVar2" type="text" placeholder="Var {{2}} (e.g. Product)"><input id="waTemplateVar3" type="text" placeholder="Var {{3}} (e.g. Project)"></div></div></div><button id="waSendBtn" class="wa-send-btn" type="submit">Send →</button></form><div class="wa-composer-note"><div id="waStatus" class="wa-status" role="status" aria-live="polite"></div><span>JPG/PNG images up to 5 MB; PDF, DOC/DOCX, XLS/XLSX, PPT/PPTX, and TXT documents up to 100 MB.</span></div></div></section></div></section><section class="view" id="view-sales">
-<div class="section-intro accounting-intro"><div><h2>Sales</h2><p>Prospect → Contacted → Meeting → Technical Presentation → Specification → RFQ → Quotation → Negotiation → PO.</p></div><button id="salesRefresh" class="text-btn">Refresh data ↻</button></div>
+<div class="fin-hero">
+  <div class="fin-hero-main">
+    <div class="fin-eyebrow-row">
+      <span class="fin-gov-pill"><span class="fin-gov-dot"></span>Commercial &amp; Revenue Command · CRM to Order</span>
+      <span class="fin-meta-pill">B2B INFRASTRUCTURE PIPELINE</span>
+    </div>
+    <h2>Sales &amp; Commercial Suite</h2>
+    <p>Prospect → Contacted → Technical Presentation → Specification → RFQ → Quotation → Negotiation → Sales Order — unified commercial execution and official proposal engine.</p>
+  </div>
+  <div class="fin-hero-actions">
+    <button id="salesRefresh" class="fin-btn-primary" type="button">↻ Sync Pipeline</button>
+  </div>
+</div>
 <div class="sales-tabs" role="tablist">
 <button type="button" data-sales-tab="overview" class="active">Overview</button>
 <button type="button" data-sales-tab="execution">Execution Board</button>
@@ -472,13 +484,18 @@
 </div>
 <div class="sales-tab-panel" data-sales-panel="overview">
   <div class="sales-metrics">
-    <div class="sales-metric"><span>Open quotations</span><b id="salesMetricQuotations">0</b></div>
-    <div class="sales-metric"><span>Confirmed orders</span><b id="salesMetricOrders">0</b></div>
-    <div class="sales-metric"><span>Total sales pipeline</span><b id="salesMetricValue">Rp0</b></div>
-    <div class="sales-metric"><span>Open order value</span><b id="salesMetricOpen">Rp0</b></div>
+    <div class="sales-metric"><span>Open Quotations</span><b id="salesMetricQuotations">0</b></div>
+    <div class="sales-metric"><span>Confirmed Orders</span><b id="salesMetricOrders">0</b></div>
+    <div class="sales-metric"><span>Total Sales Pipeline</span><b id="salesMetricValue">Rp0</b></div>
+    <div class="sales-metric"><span>Open Order Value</span><b id="salesMetricOpen">Rp0</b></div>
   </div>
-  <div class="panel"><div class="panel-head"><div><h2>Sales workflow</h2><p>Start with a quotation, confirm it into a Sales Order, then create the customer invoice.</p></div></div>
-    <div class="check-grid"><div>✓ Quotation numbering</div><div>✓ Customer and line items</div><div>✓ Confirmation to Sales Order</div><div>✓ Automatic accounting invoice</div></div>
+  <div class="panel"><div class="panel-head"><div><h2>Commercial Execution Workflow</h2><p>Start with an official quotation, confirm into a Sales Order, then issue the accounting customer invoice.</p></div></div>
+    <div class="fin-workflow-grid">
+      <div class="fin-workflow-step"><span class="fin-step-no">01</span><b>Unified Quotation Numbering</b><span>Synchronized with PILARK Master Document Register (QL.XXX.DDMM.YY).</span></div>
+      <div class="fin-workflow-step"><span class="fin-step-no">02</span><b>Structured Line Items &amp; VAT</b><span>Automatic subtotal, 11% VAT calculation, and branded PDF proposal.</span></div>
+      <div class="fin-workflow-step"><span class="fin-step-no">03</span><b>Sales Order Confirmation</b><span>Seamless conversion from approved quotation to confirmed Sales Order.</span></div>
+      <div class="fin-workflow-step"><span class="fin-step-no">04</span><b>Automated AR Invoice</b><span>Direct posting to accounting receivables and Odoo synchronization.</span></div>
+    </div>
   </div>
 </div>
 <div class="crm-modal" id="salesProspectModal" hidden>
@@ -1029,15 +1046,36 @@
   </div>
 </div>
 <section class="view" id="view-purchase">
-<div class="section-intro accounting-intro"><div><h2>Purchase</h2><p>RFQ → Purchase Order → Vendor Bill → Vendor Payment.</p></div></div>
+<div class="fin-hero">
+  <div class="fin-hero-main">
+    <div class="fin-eyebrow-row">
+      <span class="fin-gov-pill"><span class="fin-gov-dot"></span>Procurement &amp; Supply Control · RFQ to PO</span>
+      <span class="fin-meta-pill">VENDOR LIFECYCLE &amp; AP</span>
+    </div>
+    <h2>Procurement &amp; Purchase Orders</h2>
+    <p>RFQ → Confirmed Purchase Order → Vendor Bill → Controlled Payment Request (PRF) — unified supplier ordering synchronized with Odoo ERP.</p>
+  </div>
+  <div class="fin-hero-actions">
+    <button class="fin-btn-primary" type="button" id="overviewNewRfq">+ New RFQ</button>
+  </div>
+</div>
 <div class="purchase-tabs" role="tablist"><button type="button" data-purchase-tab="overview" class="active">Overview</button><button type="button" data-purchase-tab="quotations">RFQs</button><button type="button" data-purchase-tab="orders">Purchase Orders</button></div>
-<div class="accounting-tab-panel" data-purchase-panel="overview"><div class="purchase-metrics"><div class="purchase-metric"><span>Open RFQs</span><b id="purchaseMetricQuotations">0</b></div><div class="purchase-metric"><span>Confirmed POs</span><b id="purchaseMetricOrders">0</b></div><div class="purchase-metric"><span>Total procurement pipeline</span><b id="purchaseMetricValue">Rp0</b></div><div class="purchase-metric"><span>Open PO value</span><b id="purchaseMetricOpen">Rp0</b></div></div><div class="panel"><div class="panel-head"><div><h2>Procurement workflow</h2><p>Create an RFQ, confirm it into a Purchase Order, then generate the vendor bill.</p></div><button class="primary-btn" type="button" id="overviewNewRfq">+ New RFQ</button></div><div class="check-grid"><div>✓ RFQ numbering</div><div>✓ Vendor and line items</div><div>✓ Confirmation to Purchase Order</div><div>✓ Automatic vendor bill + AP</div></div></div></div>
+<div class="accounting-tab-panel" data-purchase-panel="overview"><div class="purchase-metrics"><div class="purchase-metric"><span>Open RFQs</span><b id="purchaseMetricQuotations">0</b></div><div class="purchase-metric"><span>Confirmed POs</span><b id="purchaseMetricOrders">0</b></div><div class="purchase-metric"><span>Procurement Pipeline</span><b id="purchaseMetricValue">Rp0</b></div><div class="purchase-metric"><span>Open PO Value</span><b id="purchaseMetricOpen">Rp0</b></div></div><div class="panel"><div class="panel-head"><div><h2>Procurement Governance Workflow</h2><p>Create an RFQ, confirm into a Purchase Order, sync to Odoo, and generate the linked vendor bill.</p></div></div><div class="fin-workflow-grid"><div class="fin-workflow-step"><span class="fin-step-no">01</span><b>Unified PO Numbering</b><span>Synchronized with Master Document Register (PO.XXX.DDMM.YY).</span></div><div class="fin-workflow-step"><span class="fin-step-no">02</span><b>Vendor &amp; Material Specs</b><span>Linked to active inventory items, unit pricing, and Input VAT.</span></div><div class="fin-workflow-step"><span class="fin-step-no">03</span><b>Purchase Order Confirmation</b><span>Instant conversion from RFQ to official Purchase Order PDF.</span></div><div class="fin-workflow-step"><span class="fin-step-no">04</span><b>Odoo Vendor Bill &amp; AP</b><span>Seamless AP posting and Payment Request Form (PRF) linkage.</span></div></div></div></div>
 <div class="accounting-tab-panel" data-purchase-panel="quotations" hidden><div class="panel purchase-list-panel"><div class="panel-head"><div><h2>RFQs</h2><p>Supplier quotation requests. Open any document to review, print or convert it to a Purchase Order.</p></div><button class="primary-btn" type="button" id="rfqNewFromList">+ New RFQ</button></div><div class="accounting-table-wrap"><table class="accounting-table"><thead><tr><th>Number</th><th>Vendor</th><th>Date</th><th>Valid Until</th><th class="num">Total</th><th>Status</th><th>Action</th></tr></thead><tbody id="purchaseQuotationsBody"></tbody></table></div></div></div>
 <div class="accounting-tab-panel" data-purchase-panel="orders" hidden><div class="panel purchase-list-panel"><div class="panel-head"><div><h2>Purchase Orders</h2><p>Confirmed supplier orders ready to be billed. Open a PO to review or print it.</p></div></div><div class="accounting-table-wrap"><table class="accounting-table"><thead><tr><th>Number</th><th>Vendor</th><th>RFQ Date</th><th>Valid Until</th><th class="num">Total</th><th>Status</th><th>Action</th></tr></thead><tbody id="purchaseOrdersBody"></tbody></table></div></div></div>
 </section><section class="view" id="view-inventory">
-  <div class="section-intro accounting-intro">
-    <div><h2>Inventory</h2><p>Stock balances, receipts, deliveries, adjustments and stock card.</p></div>
-    <div class="inventory-actions"><span id="inventoryOdooStatus" class="inventory-odoo-status">Odoo: Not synced</span><button id="inventoryOdooSync" class="primary-btn" type="button">Sync to Odoo</button></div>
+  <div class="fin-hero">
+    <div class="fin-hero-main">
+      <div class="fin-eyebrow-row">
+        <span class="fin-gov-pill"><span class="fin-gov-dot"></span>Warehouse &amp; Valuation Control · Main Warehouse</span>
+        <span id="inventoryOdooStatus" class="inventory-odoo-status">Odoo: Not synced</span>
+      </div>
+      <h2>Inventory &amp; Stock Ledger</h2>
+      <p>Real-time stock balances, average-cost valuation, purchase receipts, sales deliveries, physical adjustments, and auditable stock cards.</p>
+    </div>
+    <div class="fin-hero-actions">
+      <button id="inventoryOdooSync" class="fin-btn-primary" type="button">↻ Sync to Odoo</button>
+    </div>
   </div>
 
   <div class="inventory-tabs" role="tablist">
@@ -1114,23 +1152,33 @@
     </div>
   </div>
 </section><section class="view" id="view-general-ledger">
-<div class="section-intro accounting-intro">
-  <div><div class="eyebrow">Accounting</div><h2>General Ledger</h2><p>Buku Besar — detailed Odoo journal transactions by account.</p></div>
-  
+<div class="fin-hero">
+  <div class="fin-hero-main">
+    <div class="fin-eyebrow-row">
+      <span class="fin-gov-pill"><span class="fin-gov-dot"></span>Corporate General Ledger · Buku Besar Odoo</span>
+      <span class="fin-meta-pill">LIVE DOUBLE-ENTRY AUDIT</span>
+    </div>
+    <h2>General Ledger (Buku Besar)</h2>
+    <p>Detailed real-time Odoo journal transactions by account with opening/closing balances, reconciliation filters, and one-click CSV audit export.</p>
+  </div>
+  <div class="fin-hero-actions">
+    <button id="generalLedgerExport" class="fin-btn-ghost" type="button">↓ Export Audit CSV</button>
+    <button id="generalLedgerRefresh" class="fin-btn-primary" type="button">↻ Sync Odoo Ledger</button>
+  </div>
 </div>
 <div class="ledger-control-panel panel">
   <div class="ledger-filter-grid">
     <label>Account<select id="generalLedgerAccount"><option value="">All accounts</option></select></label>
     <label>From<input id="generalLedgerFrom" type="date"></label>
     <label>To<input id="generalLedgerTo" type="date"></label>
-    <label>Search<input id="generalLedgerSearch" type="search" placeholder="Entry no., reference, partner, description…"></label>
+    <label>Search<input id="generalLedgerSearch" type="search" placeholder="Entry no., ref, partner…"></label>
     <label>Reconciliation<select id="generalLedgerRecon"><option value="">All lines</option><option value="unreconciled">Unreconciled</option><option value="reconciled">Reconciled</option></select></label>
     <button id="generalLedgerApply" class="primary-btn" type="button">View Ledger</button>
   </div>
 </div>
 <div class="ledger-summary-grid" id="generalLedgerSummary"></div>
 <div class="panel">
-  <div class="panel-head"><div><h2 id="generalLedgerHeading">General Ledger</h2><p id="generalLedgerSubheading">Inspect the complete Odoo ledger across all entries for the selected period.</p></div><button id="generalLedgerExport" class="accounting-small-btn" type="button">Export CSV</button></div>
+  <div class="panel-head"><div><h2 id="generalLedgerHeading">General Ledger</h2><p id="generalLedgerSubheading">Inspect the complete Odoo ledger across all entries for the selected period.</p></div></div>
   <div class="accounting-table-wrap">
     <table class="accounting-table general-ledger-table">
       <thead><tr><th>Date</th><th>Account</th><th>Journal Entry</th><th>Journal</th><th>Reference</th><th>Partner</th><th>Description</th><th class="num">Debit</th><th class="num">Credit</th><th class="num">Running Balance</th></tr></thead>
@@ -1141,8 +1189,15 @@
 <div class="panel" id="generalLedgerDetail" hidden></div>
 </section>
 <section class="view" id="view-transaction-input">
-<div class="section-intro accounting-intro">
-  <div><div class="eyebrow">Odoo Accounting Input</div><h2>Expense Center</h2><p>Create controlled accounting transactions from payment requests and reimbursements, review WhatsApp employee receipts processed by Clara, and manage registered employee WhatsApp numbers.</p></div>
+<div class="fin-hero">
+  <div class="fin-hero-main">
+    <div class="fin-eyebrow-row">
+      <span class="fin-gov-pill"><span class="fin-gov-dot"></span>Expenditure &amp; Treasury Control · Odoo + PRF</span>
+      <span class="fin-meta-pill">CLARA AI RECEIPT ENGINE</span>
+    </div>
+    <h2>Expense Center &amp; Payment Requests</h2>
+    <p>Create controlled accounting transactions from employee reimbursements &amp; Payment Request Forms (PRF), audit Clara's WhatsApp receipt scans, and manage authorized employee directory.</p>
+  </div>
 </div>
 <div id="expenseSubtabs" class="expense-subtabs" role="tablist" aria-label="Expense Center sections">
   <button type="button" role="tab" class="expense-subtab active" data-expense-tab="input" aria-selected="true">Expense Input &amp; Transactions</button>
@@ -1405,7 +1460,43 @@
   </div>
 </div>
 </section>
-<section class="view" id="view-odoo-director-dashboard"><div id="odooDirector" class="odoo-director"><div class="odoo-head"><div class="odoo-title"></div><div class="odoo-actions"><div id="odooDirectorStatus" class="odoo-status"><i></i><span>Checking connection…</span></div><input id="odooDirectorStart" type="date"><input id="odooDirectorEnd" type="date"><button id="odooDirectorSubmit" class="odoo-submit-btn" type="button">Submit</button></div></div><div id="odooDirectorError" class="odoo-alert"></div><div class="odoo-kpis"><div class="odoo-kpi"><span>Cash & Bank</span><b id="odooCash">—</b><small>Odoo</small></div><div class="odoo-kpi"><span>Accounts Receivable</span><b id="odooAR">—</b><small>Odoo</small></div><div class="odoo-kpi"><span>Accounts Payable</span><b id="odooAP">—</b><small>Odoo</small></div><div class="odoo-kpi"><span>Revenue</span><b id="odooRevenue">—</b><small>Selected period</small></div><div class="odoo-kpi"><span>Expenses</span><b id="odooExpenses">—</b><small>Selected period</small></div><div class="odoo-kpi"><span>Net Profit</span><b id="odooProfit">—</b><small>Selected period</small></div></div><div class="odoo-grid-2"><div class="odoo-card"><div class="odoo-card-head"><h3>Financial Overview</h3><span id="odooPeriod" class="odoo-muted">—</span></div><div class="odoo-chart"><canvas id="odooFinanceChart"></canvas></div></div><div class="odoo-card"><div class="odoo-card-head"><h3>Accounting Control</h3><span class="odoo-muted">Odoo</span></div><div class="odoo-table-wrap"><table><tbody><tr><td>Customer Invoices</td><td class="odoo-right"><b id="odooInvoiceCount">—</b></td></tr><tr><td>Vendor Bills</td><td class="odoo-right"><b id="odooBillCount">—</b></td></tr><tr><td>Draft Entries</td><td class="odoo-right"><b id="odooDraftCount">—</b></td></tr></tbody></table></div></div></div><div class="odoo-grid-2"><div class="odoo-card"><div class="odoo-card-head"><h3>Recent Customer Invoices</h3></div><div class="odoo-table-wrap"><table><thead><tr><th>Document</th><th>Customer</th><th>Date</th><th class="odoo-right">Amount</th><th class="odoo-right">Action</th></tr></thead><tbody id="odooInvoices"></tbody></table></div></div><div class="odoo-card"><div class="odoo-card-head"><h3>Recent Vendor Bills</h3></div><div class="odoo-table-wrap"><table><thead><tr><th>Document</th><th>Vendor</th><th>Date</th><th class="odoo-right">Amount</th><th class="odoo-right">Action</th></tr></thead><tbody id="odooBills"></tbody></table></div></div></div><div class="odoo-card"><div class="odoo-card-head"><h3>Recent Accounting Activity</h3><span class="odoo-muted">Latest Odoo changes</span></div><div class="odoo-table-wrap"><table><thead><tr><th>Document</th><th>Type</th><th>Status</th><th>Updated</th><th>Action</th></tr></thead><tbody id="odooActivity"></tbody></table></div></div></div></section>
+<section class="view" id="view-odoo-director-dashboard">
+<div id="odooDirector" class="odoo-director">
+  <div class="fin-hero">
+    <div class="fin-hero-main">
+      <div class="fin-eyebrow-row">
+        <span class="fin-gov-pill"><span class="fin-gov-dot"></span>CFO Executive Command · Real-Time Odoo ERP</span>
+        <div id="odooDirectorStatus" class="odoo-status"><i></i><span>Checking connection…</span></div>
+      </div>
+      <h2>Director Financial Dashboard</h2>
+      <p>Executive liquidity, receivables, payables, P&amp;L performance, and live Odoo accounting activity across PT Panca Integra Laguna Reksa.</p>
+    </div>
+    <div class="fin-hero-actions">
+      <input id="odooDirectorStart" type="date" aria-label="Start date">
+      <input id="odooDirectorEnd" type="date" aria-label="End date">
+      <button id="odooDirectorSubmit" class="fin-btn-primary" type="button">Apply Period →</button>
+    </div>
+  </div>
+  <div id="odooDirectorError" class="odoo-alert"></div>
+  <div class="odoo-kpis">
+    <div class="odoo-kpi"><span>Cash &amp; Bank</span><b id="odooCash">—</b><small>Live Treasury · Odoo</small></div>
+    <div class="odoo-kpi"><span>Accounts Receivable</span><b id="odooAR">—</b><small>Open Customer AR</small></div>
+    <div class="odoo-kpi"><span>Accounts Payable</span><b id="odooAP">—</b><small>Open Vendor AP</small></div>
+    <div class="odoo-kpi"><span>Revenue</span><b id="odooRevenue">—</b><small>Selected period</small></div>
+    <div class="odoo-kpi"><span>Expenses</span><b id="odooExpenses">—</b><small>Selected period</small></div>
+    <div class="odoo-kpi"><span>Net Profit</span><b id="odooProfit">—</b><small>Selected period</small></div>
+  </div>
+  <div class="odoo-grid-2">
+    <div class="odoo-card"><div class="odoo-card-head"><h3>Financial Overview (P&amp;L)</h3><span id="odooPeriod" class="odoo-muted">—</span></div><div class="odoo-chart"><canvas id="odooFinanceChart"></canvas></div></div>
+    <div class="odoo-card"><div class="odoo-card-head"><h3>Accounting Control Summary</h3><span class="odoo-muted">Odoo Live</span></div><div class="odoo-table-wrap"><table><tbody><tr><td>Customer Invoices</td><td class="odoo-right"><b id="odooInvoiceCount">—</b></td></tr><tr><td>Vendor Bills</td><td class="odoo-right"><b id="odooBillCount">—</b></td></tr><tr><td>Draft Entries</td><td class="odoo-right"><b id="odooDraftCount">—</b></td></tr></tbody></table></div></div>
+  </div>
+  <div class="odoo-grid-2">
+    <div class="odoo-card"><div class="odoo-card-head"><h3>Recent Customer Invoices</h3></div><div class="odoo-table-wrap"><table><thead><tr><th>Document</th><th>Customer</th><th>Date</th><th class="odoo-right">Amount</th><th class="odoo-right">Action</th></tr></thead><tbody id="odooInvoices"></tbody></table></div></div>
+    <div class="odoo-card"><div class="odoo-card-head"><h3>Recent Vendor Bills</h3></div><div class="odoo-table-wrap"><table><thead><tr><th>Document</th><th>Vendor</th><th>Date</th><th class="odoo-right">Amount</th><th class="odoo-right">Action</th></tr></thead><tbody id="odooBills"></tbody></table></div></div>
+  </div>
+  <div class="odoo-card"><div class="odoo-card-head"><h3>Recent Accounting Activity</h3><span class="odoo-muted">Latest Odoo journal movements</span></div><div class="odoo-table-wrap"><table><thead><tr><th>Document</th><th>Type</th><th>Status</th><th>Updated</th><th>Action</th></tr></thead><tbody id="odooActivity"></tbody></table></div></div>
+</div>
+</section>
 <section class="view" id="view-settings">
   <div class="section-intro">
     <div><h2>User Access</h2><p>Manage PILARK CMS and ERP user roles. Access is enforced through Supabase database permissions as well as the dashboard navigation.</p></div>
@@ -1877,4 +1968,4 @@
     <div id="letterPreviewViewport" class="lw-preview-viewport"></div>
   </div>
 </div>
-<script src="admin.js?v=20261218-pic-dd-v8"></script><script src="whatsapp-inbox.js?v=20261217-clara-v6"></script><script src="letter-editor.js?v=20261219-ruler-v2"></script><script src="sales.js?v=20261219-luxe-v1"></script><script src="purchase.js?v=20261116-payment-terms-v1"></script><script src="inventory.js?v=20261010-product-prices-v2"></script><script src="bank-reconciliation.js?v=20261006-stable-pre-floating"></script><script src="general-ledger.js?v=20261009-odoo-gl-v10"></script><script src="transaction-input.js?v=20261218-prf-v1"></script><script src="document-register.js?v=20261219-luxe-v2"></script><script src="https://cdn.jsdelivr.net/npm/three@0.147.0/build/three.min.js"></script><script src="virtual-office-3d.js?v=20261217-props-v9"></script><script src="virtual-office.js?v=20261218-qa-v38"></script></body></html>
+<script src="admin.js?v=20261218-pic-dd-v8"></script><script src="whatsapp-inbox.js?v=20261217-clara-v6"></script><script src="letter-editor.js?v=20261219-ruler-v2"></script><script src="sales.js?v=20261219-luxe-v1"></script><script src="purchase.js?v=20261116-payment-terms-v1"></script><script src="inventory.js?v=20261010-product-prices-v2"></script><script src="bank-reconciliation.js?v=20261006-stable-pre-floating"></script><script src="general-ledger.js?v=20261219-luxe-v1"></script><script src="transaction-input.js?v=20261218-prf-v1"></script><script src="document-register.js?v=20261219-luxe-v2"></script><script src="https://cdn.jsdelivr.net/npm/three@0.147.0/build/three.min.js"></script><script src="virtual-office-3d.js?v=20261217-props-v9"></script><script src="virtual-office.js?v=20261218-qa-v38"></script></body></html>

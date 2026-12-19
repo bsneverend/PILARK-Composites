@@ -1,0 +1,792 @@
+/* ============================================================================
+   PILARK Finance Executive Suite — Unified Enterprise Luxury Stylesheet
+   Covers all 6 Finance modules with one cohesive Fortune-500 visual language:
+   1. Director Dashboard (#view-odoo-director-dashboard)
+   2. General Ledger (#view-general-ledger)
+   3. Expense Center (#view-transaction-input)
+   4. Sales (#view-sales)
+   5. Purchase (#view-purchase)
+   6. Inventory (#view-inventory)
+   Palette: #050e15 Obsidian · #0a1c28 Midnight · #08a6e8 Cyan · #c8a24a Gold
+   ============================================================================ */
+
+/* --- Shared Executive Command Banner (.fin-hero) --- */
+.fin-hero{
+  position:relative;
+  overflow:hidden;
+  display:flex;
+  justify-content:space-between;
+  align-items:flex-end;
+  gap:22px;
+  flex-wrap:wrap;
+  padding:26px 28px;
+  margin-bottom:18px;
+  border-radius:24px;
+  background:
+    radial-gradient(620px 250px at 92% -10%,rgba(8,166,232,.22),transparent 62%),
+    radial-gradient(440px 210px at 14% 115%,rgba(200,162,74,.14),transparent 60%),
+    linear-gradient(135deg,#050e15 0%,#0a1c28 56%,#0e293a 100%);
+  border:1px solid rgba(148,197,220,.18);
+  box-shadow:0 22px 48px rgba(5,16,24,.16),inset 0 1px 0 rgba(255,255,255,.07);
+  color:#fff;
+}
+.fin-hero::before{
+  content:"";
+  position:absolute;
+  inset:0;
+  background-image:
+    linear-gradient(rgba(255,255,255,.03) 1px,transparent 1px),
+    linear-gradient(90deg,rgba(255,255,255,.03) 1px,transparent 1px);
+  background-size:44px 44px;
+  mask-image:linear-gradient(135deg,rgba(0,0,0,.55),transparent 72%);
+  -webkit-mask-image:linear-gradient(135deg,rgba(0,0,0,.55),transparent 72%);
+  pointer-events:none;
+}
+.fin-hero-main{
+  position:relative;
+  z-index:1;
+  display:grid;
+  gap:7px;
+  min-width:0;
+  flex:1 1 380px;
+}
+.fin-eyebrow-row{
+  display:flex;
+  align-items:center;
+  flex-wrap:wrap;
+  gap:8px;
+}
+.fin-gov-pill{
+  display:inline-flex;
+  align-items:center;
+  gap:8px;
+  padding:5px 12px;
+  border-radius:999px;
+  background:rgba(200,162,74,.14);
+  border:1px solid rgba(226,193,108,.34);
+  color:#f3dc9b;
+  font-size:.68rem;
+  font-weight:800;
+  letter-spacing:.11em;
+  text-transform:uppercase;
+}
+.fin-gov-dot{
+  width:7px;
+  height:7px;
+  border-radius:50%;
+  background:#10b981;
+  box-shadow:0 0 0 4px rgba(16,185,129,.22);
+}
+.fin-meta-pill{
+  display:inline-flex;
+  align-items:center;
+  gap:6px;
+  padding:5px 11px;
+  border-radius:999px;
+  background:rgba(8,166,232,.14);
+  border:1px solid rgba(56,189,248,.30);
+  color:#a8e6ff;
+  font-family:"Space Grotesk",Inter,sans-serif;
+  font-size:.7rem;
+  font-weight:700;
+  letter-spacing:.04em;
+}
+.fin-hero h2{
+  margin:2px 0 0;
+  color:#fff!important;
+  font-family:"Space Grotesk",Inter,sans-serif;
+  font-size:1.8rem;
+  font-weight:700;
+  line-height:1.15;
+  letter-spacing:-.035em;
+}
+.fin-hero p{
+  margin:0;
+  max-width:680px;
+  color:#a9c0ce!important;
+  font-size:.86rem;
+  line-height:1.52;
+}
+.fin-hero-actions{
+  position:relative;
+  z-index:1;
+  display:flex;
+  align-items:center;
+  gap:9px;
+  flex-wrap:wrap;
+  flex-shrink:0;
+}
+.fin-btn-ghost,
+.fin-btn-primary{
+  display:inline-flex!important;
+  align-items:center;
+  justify-content:center;
+  gap:7px;
+  width:auto!important;
+  min-height:41px;
+  padding:10px 16px!important;
+  border-radius:12px!important;
+  font:700 .79rem/1 Inter,sans-serif!important;
+  letter-spacing:-.01em;
+  cursor:pointer;
+  white-space:nowrap;
+  transition:transform .16s ease,background .16s ease,border-color .16s ease,box-shadow .16s ease,filter .16s ease;
+}
+.fin-btn-ghost{
+  background:rgba(255,255,255,.08)!important;
+  border:1px solid rgba(255,255,255,.20)!important;
+  color:#e7f3f9!important;
+  backdrop-filter:blur(8px);
+}
+.fin-btn-ghost:hover{
+  background:rgba(255,255,255,.15)!important;
+  border-color:rgba(186,230,253,.45)!important;
+  color:#fff!important;
+  transform:translateY(-1px);
+}
+.fin-btn-primary{
+  border:0!important;
+  background:linear-gradient(135deg,#0ea5e9 0%,#0369a1 100%)!important;
+  color:#fff!important;
+  box-shadow:0 10px 24px rgba(8,166,232,.30),inset 0 1px 0 rgba(255,255,255,.26)!important;
+}
+.fin-btn-primary:hover{
+  filter:brightness(1.07);
+  transform:translateY(-1px);
+  box-shadow:0 14px 28px rgba(8,166,232,.38)!important;
+}
+
+/* Dark-glass date inputs inside Finance Hero (Director Dashboard) */
+.fin-hero input[type="date"]{
+  height:41px;
+  border-radius:11px;
+  border:1px solid rgba(255,255,255,.18);
+  background:rgba(255,255,255,.08);
+  color:#f0f8fc;
+  font:600 .79rem/1 Inter,sans-serif;
+  padding:0 11px;
+  color-scheme:dark;
+}
+.fin-hero input[type="date"]:focus{
+  outline:none;
+  border-color:#38bdf8;
+  box-shadow:0 0 0 3px rgba(56,189,248,.22);
+}
+
+/* Status pills inside Finance Hero (Odoo Director & Inventory Sync) */
+.fin-hero .odoo-status,
+.fin-hero .inventory-odoo-status{
+  display:inline-flex;
+  align-items:center;
+  gap:7px;
+  padding:6px 12px;
+  border-radius:999px;
+  background:rgba(255,255,255,.08);
+  border:1px solid rgba(255,255,255,.16);
+  color:#cfe3ee;
+  font-size:.72rem;
+  font-weight:700;
+}
+.fin-hero .odoo-status.ok,
+.fin-hero .inventory-odoo-status.synced{
+  background:rgba(16,185,129,.16);
+  border-color:rgba(52,211,153,.38);
+  color:#86efac;
+}
+.fin-hero .odoo-status.bad,
+.fin-hero .inventory-odoo-status.error{
+  background:rgba(239,68,68,.18);
+  border-color:rgba(248,113,113,.4);
+  color:#fecaca;
+}
+.fin-hero .inventory-odoo-status.syncing{
+  background:rgba(245,158,11,.18);
+  border-color:rgba(251,191,36,.4);
+  color:#fde68a;
+}
+
+/* --- Unified Finance Shell & Panels (All 6 Views) --- */
+:is(#view-odoo-director-dashboard,#view-general-ledger,#view-transaction-input,#view-sales,#view-purchase,#view-inventory) .panel,
+#view-odoo-director-dashboard .odoo-card{
+  background:#fff;
+  border:1px solid #dce8ef;
+  border-radius:20px;
+  box-shadow:0 10px 30px rgba(7,22,34,.045);
+  overflow:hidden;
+}
+:is(#view-general-ledger,#view-transaction-input,#view-sales,#view-purchase,#view-inventory) .panel{
+  padding:20px 22px;
+  margin-bottom:16px;
+}
+:is(#view-general-ledger,#view-transaction-input,#view-sales,#view-purchase,#view-inventory) .panel-head{
+  padding-bottom:14px;
+  margin-bottom:16px;
+  border-bottom:1px solid #edf3f7;
+}
+:is(#view-general-ledger,#view-transaction-input,#view-sales,#view-purchase,#view-inventory) .panel-head h2{
+  font-family:"Space Grotesk",Inter,sans-serif;
+  font-size:1.18rem;
+  font-weight:700;
+  letter-spacing:-.025em;
+  color:#07121a;
+  margin:0;
+}
+:is(#view-general-ledger,#view-transaction-input,#view-sales,#view-purchase,#view-inventory) .panel-head p{
+  color:#607685;
+  font-size:.8rem;
+  margin:4px 0 0;
+}
+
+/* --- Unified Executive Segmented Tab Bars (Sales, Purchase, Inventory, Expense Center) --- */
+#view-sales .sales-tabs,
+#view-purchase .purchase-tabs,
+#view-inventory .inventory-tabs,
+#view-transaction-input .expense-subtabs{
+  display:inline-flex;
+  flex-wrap:wrap;
+  gap:5px;
+  padding:5px;
+  margin:0 0 18px;
+  border-radius:15px;
+  background:#eef4f8;
+  border:1px solid #dbe7ef;
+  max-width:100%;
+}
+#view-sales .sales-tabs button,
+#view-purchase .purchase-tabs button,
+#view-inventory .inventory-tabs button,
+#view-transaction-input .expense-subtabs .expense-subtab{
+  appearance:none;
+  border:0;
+  background:transparent;
+  color:#4f6675;
+  border-radius:10px;
+  padding:9px 14px;
+  font:700 .79rem/1 Inter,sans-serif;
+  cursor:pointer;
+  transition:background .15s ease,color .15s ease,box-shadow .15s ease;
+}
+#view-sales .sales-tabs button:hover,
+#view-purchase .purchase-tabs button:hover,
+#view-inventory .inventory-tabs button:hover,
+#view-transaction-input .expense-subtabs .expense-subtab:hover{
+  color:#07121a;
+  background:rgba(255,255,255,.72);
+}
+#view-sales .sales-tabs button.active,
+#view-purchase .purchase-tabs button.active,
+#view-inventory .inventory-tabs button.active,
+#view-transaction-input .expense-subtabs .expense-subtab.active{
+  background:#07121a;
+  color:#fff;
+  box-shadow:0 5px 14px rgba(7,18,26,.18);
+}
+#view-transaction-input .expense-subtab.active .expense-tab-pill{
+  background:rgba(8,166,232,.28);
+  color:#9ee3ff;
+}
+
+/* --- Unified Architectural KPI Cards across Finance --- */
+#view-odoo-director-dashboard .odoo-kpis{
+  display:grid;
+  grid-template-columns:repeat(3,minmax(0,1fr));
+  gap:14px;
+}
+#view-odoo-director-dashboard .odoo-kpi,
+#view-general-ledger .ledger-summary-grid .accounting-metric,
+#view-sales .sales-metrics .sales-metric,
+#view-purchase .purchase-metrics .purchase-metric,
+#view-inventory .inventory-metrics .inventory-metric{
+  position:relative;
+  overflow:hidden;
+  background:linear-gradient(180deg,#ffffff 0%,#fbfdfe 100%);
+  border:1px solid #dce8ef;
+  border-radius:19px;
+  padding:18px 20px;
+  box-shadow:0 6px 20px rgba(7,22,34,.04);
+  transition:transform .16s ease,border-color .16s ease,box-shadow .16s ease;
+}
+#view-odoo-director-dashboard .odoo-kpi::before,
+#view-general-ledger .ledger-summary-grid .accounting-metric::before,
+#view-sales .sales-metrics .sales-metric::before,
+#view-purchase .purchase-metrics .purchase-metric::before,
+#view-inventory .inventory-metrics .inventory-metric::before{
+  content:"";
+  position:absolute;
+  top:0;
+  left:0;
+  right:0;
+  height:3px;
+  background:var(--fin-accent,#0a2538);
+  opacity:.88;
+}
+#view-odoo-director-dashboard .odoo-kpi:hover,
+#view-general-ledger .ledger-summary-grid .accounting-metric:hover,
+#view-sales .sales-metrics .sales-metric:hover,
+#view-purchase .purchase-metrics .purchase-metric:hover,
+#view-inventory .inventory-metrics .inventory-metric:hover{
+  transform:translateY(-2px);
+  border-color:#b6d5e6;
+  box-shadow:0 14px 28px rgba(7,22,34,.08);
+}
+
+/* Semantic KPI Accent Hairlines */
+#view-odoo-director-dashboard .odoo-kpi:nth-child(1){--fin-accent:#08a6e8}
+#view-odoo-director-dashboard .odoo-kpi:nth-child(2){--fin-accent:#2563eb}
+#view-odoo-director-dashboard .odoo-kpi:nth-child(3){--fin-accent:#d97706}
+#view-odoo-director-dashboard .odoo-kpi:nth-child(4){--fin-accent:#059669}
+#view-odoo-director-dashboard .odoo-kpi:nth-child(5){--fin-accent:#dc2626}
+#view-odoo-director-dashboard .odoo-kpi:nth-child(6){--fin-accent:#c8a24a}
+
+#view-general-ledger .ledger-summary-grid{
+  display:grid;
+  grid-template-columns:repeat(4,minmax(0,1fr));
+  gap:14px;
+  margin-bottom:16px;
+}
+#view-general-ledger .ledger-summary-grid .accounting-metric:nth-child(1){--fin-accent:#0a2538}
+#view-general-ledger .ledger-summary-grid .accounting-metric:nth-child(2){--fin-accent:#059669}
+#view-general-ledger .ledger-summary-grid .accounting-metric:nth-child(3){--fin-accent:#dc2626}
+#view-general-ledger .ledger-summary-grid .accounting-metric:nth-child(4){--fin-accent:#c8a24a}
+
+#view-sales .sales-metric:nth-child(1),
+#view-purchase .purchase-metric:nth-child(1),
+#view-inventory .inventory-metric:nth-child(1){--fin-accent:#0a2538}
+#view-sales .sales-metric:nth-child(2),
+#view-purchase .purchase-metric:nth-child(2),
+#view-inventory .inventory-metric:nth-child(2){--fin-accent:#059669}
+#view-sales .sales-metric:nth-child(3),
+#view-purchase .purchase-metric:nth-child(3),
+#view-inventory .inventory-metric:nth-child(3){--fin-accent:#08a6e8}
+#view-sales .sales-metric:nth-child(4),
+#view-purchase .purchase-metric:nth-child(4){--fin-accent:#c8a24a}
+#view-inventory .inventory-metric:nth-child(4){--fin-accent:#dc2626}
+
+#view-odoo-director-dashboard .odoo-kpi span,
+#view-general-ledger .ledger-summary-grid .accounting-metric span,
+#view-sales .sales-metric span,
+#view-purchase .purchase-metric span,
+#view-inventory .inventory-metric span{
+  display:block;
+  font-size:.69rem;
+  font-weight:800;
+  letter-spacing:.085em;
+  text-transform:uppercase;
+  color:#607685;
+  margin-bottom:6px;
+}
+#view-odoo-director-dashboard .odoo-kpi b,
+#view-general-ledger .ledger-summary-grid .accounting-metric b,
+#view-sales .sales-metric b,
+#view-purchase .purchase-metric b,
+#view-inventory .inventory-metric b{
+  display:block;
+  font-family:"Space Grotesk",Inter,sans-serif;
+  font-size:1.55rem;
+  font-weight:700;
+  letter-spacing:-.035em;
+  color:#07121a;
+  line-height:1.15;
+  margin:4px 0 4px;
+  font-variant-numeric:tabular-nums;
+}
+#view-odoo-director-dashboard .odoo-kpi b{
+  font-size:1.5rem;
+}
+#view-odoo-director-dashboard .odoo-kpi small,
+#view-general-ledger .ledger-summary-grid .accounting-metric small,
+#view-inventory .inventory-metric small{
+  display:block;
+  font-size:.73rem;
+  font-weight:600;
+  color:#6d8392;
+}
+
+/* --- Unified Executive Tables across Finance --- */
+:is(#view-odoo-director-dashboard,#view-general-ledger,#view-transaction-input,#view-sales,#view-purchase,#view-inventory) table thead th{
+  background:#f4f8fb;
+  border-bottom:1px solid #dfe9f0;
+  padding:11px 10px;
+  font-size:.64rem;
+  font-weight:800;
+  letter-spacing:.085em;
+  text-transform:uppercase;
+  color:#5b7180;
+}
+:is(#view-odoo-director-dashboard,#view-general-ledger,#view-transaction-input,#view-sales,#view-purchase,#view-inventory) table tbody td{
+  padding:11px 10px;
+  border-bottom:1px solid #eef4f7;
+  font-size:.79rem;
+  color:#172936;
+  font-variant-numeric:tabular-nums;
+}
+:is(#view-odoo-director-dashboard,#view-general-ledger,#view-transaction-input,#view-sales,#view-purchase,#view-inventory) table tbody tr:hover{
+  background:#f6fbfe;
+}
+:is(#view-odoo-director-dashboard,#view-general-ledger,#view-transaction-input,#view-sales,#view-purchase,#view-inventory) .accounting-table-wrap,
+#view-inventory .inventory-table-wrap,
+#view-odoo-director-dashboard .odoo-table-wrap{
+  border:1px solid #e6eff5;
+  border-radius:14px;
+  background:#fff;
+}
+
+/* --- Unified Form Inputs & Executive Primary Buttons --- */
+:is(#view-general-ledger,#view-transaction-input,#view-sales,#view-purchase,#view-inventory) .accounting-form label,
+#view-general-ledger .ledger-filter-grid label,
+#view-inventory .inventory-card-filter label{
+  font-size:.71rem;
+  font-weight:800;
+  letter-spacing:.05em;
+  text-transform:uppercase;
+  color:#4f6675;
+}
+:is(#view-general-ledger,#view-transaction-input,#view-sales,#view-purchase,#view-inventory) input:not([type="checkbox"]):not([type="file"]),
+:is(#view-general-ledger,#view-transaction-input,#view-sales,#view-purchase,#view-inventory) select,
+:is(#view-general-ledger,#view-transaction-input,#view-sales,#view-purchase,#view-inventory) textarea{
+  border:1px solid #d4e2eb;
+  border-radius:11px;
+  background:#fff;
+  color:#0a1c28;
+  font-family:Inter,sans-serif;
+  transition:border-color .15s ease,box-shadow .15s ease;
+}
+:is(#view-general-ledger,#view-transaction-input,#view-sales,#view-purchase,#view-inventory) input:not([type="checkbox"]):focus,
+:is(#view-general-ledger,#view-transaction-input,#view-sales,#view-purchase,#view-inventory) select:focus,
+:is(#view-general-ledger,#view-transaction-input,#view-sales,#view-purchase,#view-inventory) textarea:focus{
+  outline:none;
+  border-color:#08a6e8;
+  box-shadow:0 0 0 3px rgba(8,166,232,.13);
+}
+
+/* --- Director Dashboard Refinements --- */
+#view-odoo-director-dashboard .odoo-director{gap:16px}
+#view-odoo-director-dashboard .odoo-grid-2 + .odoo-grid-2{
+  grid-template-columns:repeat(2,minmax(0,1fr));
+}
+#view-odoo-director-dashboard .odoo-card{padding:20px 22px}
+#view-odoo-director-dashboard .odoo-card-head{
+  padding-bottom:12px;
+  margin-bottom:14px;
+  border-bottom:1px solid #edf3f7;
+}
+#view-odoo-director-dashboard .odoo-card-head h3{
+  font-family:"Space Grotesk",Inter,sans-serif;
+  font-size:1.02rem;
+  font-weight:700;
+  letter-spacing:-.02em;
+  color:#07121a;
+}
+#view-odoo-director-dashboard .odoo-view-btn{
+  border:1px solid #d4e2ec;
+  background:#fff;
+  color:#0c2231;
+  border-radius:9px;
+  padding:6px 10px;
+  font:700 .72rem/1 Inter,sans-serif;
+  cursor:pointer;
+  transition:background .14s ease,color .14s ease,border-color .14s ease;
+}
+#view-odoo-director-dashboard .odoo-view-btn:hover{
+  background:#07121a;
+  border-color:#07121a;
+  color:#fff;
+}
+#view-odoo-director-dashboard .odoo-badge{
+  display:inline-flex;
+  align-items:center;
+  gap:5px;
+  padding:4px 10px;
+  border-radius:999px;
+  font-size:.66rem;
+  font-weight:800;
+  text-transform:uppercase;
+  letter-spacing:.04em;
+  border:1px solid transparent;
+}
+#view-odoo-director-dashboard .odoo-posted{background:#ecfdf5;border-color:#a7f3d0;color:#065f46}
+#view-odoo-director-dashboard .odoo-draft{background:#fffbeb;border-color:#fde68a;color:#92400e}
+
+/* Executive Dark Header for Director Transaction Detail Modal */
+#odooMoveDetailModal .odoo-detail-dialog{
+  border-radius:24px;
+  border:1px solid #d6e3ec;
+  box-shadow:0 32px 96px rgba(4,16,26,.34);
+  overflow:hidden;
+}
+#odooMoveDetailModal .odoo-detail-head{
+  background:
+    radial-gradient(420px 180px at 92% 0%,rgba(8,166,232,.22),transparent 65%),
+    linear-gradient(135deg,#06111a 0%,#0d2230 100%);
+  border-bottom:1px solid rgba(148,197,220,.2);
+  color:#fff;
+}
+#odooMoveDetailModal .odoo-detail-head h2{
+  color:#fff;
+  font-family:"Space Grotesk",Inter,sans-serif;
+}
+#odooMoveDetailModal .odoo-detail-head p{color:#a8c0ce}
+#odooMoveDetailModal .odoo-detail-close{
+  background:rgba(255,255,255,.10);
+  color:#e5f2f8;
+  border:1px solid rgba(255,255,255,.18);
+}
+#odooMoveDetailModal .odoo-detail-close:hover{background:rgba(255,255,255,.18);color:#fff}
+#odooMoveDetailModal .odoo-detail-meta div{
+  background:#f8fbfd;
+  border-color:#e4edf3;
+}
+#odooMoveDetailModal .odoo-detail-meta span{
+  font-size:10px;
+  font-weight:800;
+  text-transform:uppercase;
+  letter-spacing:.07em;
+  color:#647886;
+}
+
+/* --- General Ledger Refinements --- */
+#view-general-ledger .ledger-control-panel{
+  background:linear-gradient(180deg,#fafdfe 0%,#ffffff 100%);
+}
+#view-general-ledger .ledger-filter-grid{
+  display:grid;
+  grid-template-columns:minmax(210px,1.4fr) minmax(135px,.8fr) minmax(135px,.8fr) minmax(200px,1.3fr) minmax(140px,.85fr) auto;
+  gap:10px;
+  align-items:end;
+}
+#view-general-ledger .ledger-filter-grid button{
+  height:42px;
+  white-space:nowrap;
+}
+#view-general-ledger .entry-link{
+  border:1px solid #d4e6f2;
+  background:#f2f9fe;
+  color:#0369a1;
+  border-radius:8px;
+  padding:4px 9px;
+  font-family:"Space Grotesk",Inter,sans-serif;
+  font-size:.76rem;
+  cursor:pointer;
+}
+#view-general-ledger .entry-link:hover{
+  background:#07121a;
+  border-color:#07121a;
+  color:#fff;
+}
+
+/* --- Expense Center Refinements --- */
+#view-transaction-input .transaction-input-layout{
+  align-items:start;
+}
+#view-transaction-input .transaction-form-actions{
+  align-items:center;
+  padding-top:6px;
+}
+#view-transaction-input .transaction-form-actions button{
+  width:auto!important;
+  flex:0 0 auto;
+  height:42px;
+  min-height:42px;
+  padding:0 18px!important;
+  border-radius:12px;
+  white-space:nowrap;
+  display:inline-flex;
+  align-items:center;
+  justify-content:center;
+  font:700 .8rem/1 Inter,sans-serif;
+}
+#view-transaction-input .transaction-rule-card{
+  background:linear-gradient(135deg,#f3faff 0%,#f8fbff 100%);
+  border:1px solid #cde5f5;
+  border-radius:14px;
+  padding:15px 16px;
+}
+#view-transaction-input .transaction-receipt-box{
+  border:1.5px dashed #9ec5df;
+  background:linear-gradient(135deg,#f8fcff 0%,#f1f8fd 100%);
+  border-radius:14px;
+  padding:15px 16px;
+}
+#view-transaction-input .transaction-journal-preview{
+  border:1px solid #dce8ef;
+  border-radius:16px;
+}
+#view-transaction-input .transaction-preview-head{
+  background:linear-gradient(135deg,#07131d 0%,#0f2737 100%);
+  color:#fff;
+  border-bottom:0;
+}
+#view-transaction-input .transaction-safety-note{
+  background:#fffbeb;
+  border:1px solid #fde68a;
+  color:#92400e;
+  border-radius:12px;
+}
+#view-transaction-input .wa-reimb-banner{
+  background:linear-gradient(135deg,#f0fdf8 0%,#f2f9ff 100%);
+  border:1px solid #bce8d8;
+  border-radius:16px;
+  padding:16px 18px;
+}
+#view-transaction-input .accounting-status-badge{
+  padding:4px 10px;
+  font-size:.66rem;
+  font-weight:800;
+  letter-spacing:.035em;
+  text-transform:uppercase;
+  border:1px solid transparent;
+}
+#view-transaction-input .accounting-status-badge.posted,
+#view-transaction-input .accounting-status-badge.approved,
+#view-transaction-input .accounting-status-badge.paid{
+  background:#ecfdf5;border-color:#a7f3d0;color:#065f46;
+}
+#view-transaction-input .accounting-status-badge.submitted,
+#view-transaction-input .accounting-status-badge.reviewed{
+  background:#eff6ff;border-color:#bfdbfe;color:#1d4ed8;
+}
+#view-transaction-input .accounting-status-badge.error,
+#view-transaction-input .accounting-status-badge.rejected,
+#view-transaction-input .accounting-status-badge.cancelled{
+  background:#fef2f2;border-color:#fecaca;color:#991b1b;
+}
+
+/* --- Sales & Purchase Executive Workflow Cards (check-grid upgrade) --- */
+#view-sales .fin-workflow-grid,
+#view-purchase .fin-workflow-grid{
+  display:grid;
+  grid-template-columns:repeat(4,minmax(0,1fr));
+  gap:12px;
+}
+.fin-workflow-step{
+  display:grid;
+  gap:6px;
+  padding:16px 17px;
+  border-radius:15px;
+  background:#f8fbfd;
+  border:1px solid #e2ecf2;
+}
+.fin-workflow-step .fin-step-no{
+  display:inline-flex;
+  align-items:center;
+  justify-content:center;
+  width:26px;
+  height:26px;
+  border-radius:8px;
+  background:#07121a;
+  color:#f2d792;
+  font-family:"Space Grotesk",Inter,sans-serif;
+  font-size:.72rem;
+  font-weight:700;
+}
+.fin-workflow-step b{
+  font-size:.86rem;
+  color:#0a1c28;
+}
+.fin-workflow-step span{
+  font-size:.75rem;
+  color:#5f7584;
+  line-height:1.4;
+}
+
+/* --- Sales & Purchase Status Pills & Executive Modals --- */
+#view-sales .sales-status,
+#view-purchase .purchase-status{
+  display:inline-flex;
+  align-items:center;
+  gap:5px;
+  padding:4px 10px;
+  border-radius:999px;
+  font-size:.66rem;
+  font-weight:800;
+  letter-spacing:.035em;
+  text-transform:uppercase;
+  border:1px solid transparent;
+}
+#view-sales .sales-status-sales-order,
+#view-sales .sales-status-sent,
+#view-sales .sales-status-accepted,
+#view-purchase .purchase-status-purchase-order{
+  background:#ecfdf5;border-color:#a7f3d0;color:#065f46;
+}
+#view-sales .sales-status-draft,
+#view-sales .sales-status-quotation,
+#view-purchase .purchase-status-quotation,
+#view-purchase .purchase-status-sent{
+  background:#fffbeb;border-color:#fde68a;color:#92400e;
+}
+#view-sales .sales-status-rejected,
+#view-sales .sales-status-cancelled,
+#view-sales .sales-status-expired,
+#view-purchase .purchase-status-cancelled{
+  background:#fef2f2;border-color:#fecaca;color:#991b1b;
+}
+
+/* Dark Obsidian Header on Sales & Purchase Modals */
+:is(#salesProspectModal,#salesAiProspectModal,#salesOpportunityModal,#salesActivityModal,#purchaseRfqModal,#purchaseDocumentModal) .crm-modal-head{
+  background:
+    radial-gradient(420px 180px at 92% 0%,rgba(8,166,232,.22),transparent 65%),
+    linear-gradient(135deg,#06111a 0%,#0d2230 100%);
+  border-bottom:1px solid rgba(148,197,220,.2);
+  color:#fff;
+}
+:is(#salesProspectModal,#salesAiProspectModal,#salesOpportunityModal,#salesActivityModal,#purchaseRfqModal,#purchaseDocumentModal) .crm-modal-head .eyebrow{
+  color:#f2d792;
+}
+:is(#salesProspectModal,#salesAiProspectModal,#salesOpportunityModal,#salesActivityModal,#purchaseRfqModal,#purchaseDocumentModal) .crm-modal-head h2{
+  color:#fff;
+  font-family:"Space Grotesk",Inter,sans-serif;
+}
+:is(#salesProspectModal,#salesAiProspectModal,#salesOpportunityModal,#salesActivityModal,#purchaseRfqModal,#purchaseDocumentModal) .crm-modal-head p{
+  color:#a8c0ce;
+}
+:is(#salesProspectModal,#salesAiProspectModal,#salesOpportunityModal,#salesActivityModal,#purchaseRfqModal,#purchaseDocumentModal) .crm-modal-close{
+  background:rgba(255,255,255,.10);
+  border-color:rgba(255,255,255,.18);
+  color:#dcebf3;
+}
+
+/* --- Inventory Refinements --- */
+#view-inventory .inventory-table-wrap .accounting-table{
+  min-width:960px;
+}
+#view-inventory .inventory-order-row{
+  border:1px solid #e1ebf1;
+  border-radius:14px;
+  padding:14px 16px;
+  background:#fbfdfe;
+  transition:border-color .14s ease,background .14s ease;
+}
+#view-inventory .inventory-order-row:hover{
+  border-color:#b7d6e8;
+  background:#f4fafe;
+}
+#view-inventory .inventory-adjustment-note>div{
+  border:1px solid #e2ecf2;
+  border-radius:13px;
+  padding:14px 16px;
+  background:#f8fbfd;
+}
+
+/* --- Responsive Breakpoints --- */
+@media(max-width:1320px){
+  #view-general-ledger .ledger-filter-grid{grid-template-columns:repeat(3,minmax(0,1fr))}
+}
+@media(max-width:1050px){
+  #view-odoo-director-dashboard .odoo-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}
+  #view-odoo-director-dashboard .odoo-grid-2 + .odoo-grid-2{grid-template-columns:1fr}
+}
+@media(max-width:960px){
+  .fin-hero{padding:20px;flex-direction:column;align-items:flex-start}
+  .fin-hero h2{font-size:1.45rem}
+  #view-general-ledger .ledger-summary-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+  #view-sales .fin-workflow-grid,
+  #view-purchase .fin-workflow-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+@media(max-width:650px){
+  #view-odoo-director-dashboard .odoo-kpis{grid-template-columns:1fr}
+  #view-general-ledger .ledger-filter-grid{grid-template-columns:1fr}
+  #view-sales .fin-workflow-grid,
+  #view-purchase .fin-workflow-grid{grid-template-columns:1fr}
+  #view-transaction-input .transaction-form-actions button{width:100%!important}
+}
