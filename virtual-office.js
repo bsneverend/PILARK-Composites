@@ -1472,16 +1472,16 @@
       title: "Kenapa Turap Baja Cepat Keropos? O-LINE FRP Sheet Pile (3D HDR Sinematik)",
       meta: "MP4 1080×1920 · 62 dtk · 30fps 3D HDR GLSL Ocean + Mid-roll Like/Subscribe · VO + SFX (-15 LUFS)",
       file: "assets/social/videos/video-01-frp-sheet-pile.mp4",
-      poster: "assets/social/covers/3d-01-frp-sheet-pile.jpg",
+      poster: "assets/social/covers/3d-01-frp-sheet-pile.jpg?v=20261219-reelcover",
       igCaption: "Pernah lihat dinding turap baja di pantai atau dermaga yang baru beberapa tahun sudah berkarat parah? 🌊🚧\n\nDi zona pasang surut, hantaman ombak, ion garam klorida & oksigen menggerogoti baja hingga menipis. Kenalan dengan O-LINE FRP Sheet Pile dari PILARK Composites:\n✅ Profil interlock presisi — rapat, kedap rembesan & kokoh menahan tanah (high section modulus)\n✅ Material komposit FRP tahan korosi air laut & anti UV karena menggunakan bahan yang aman terhadap paparan sinar UV\n✅ Jauh lebih ringan dibanding turap baja — mobilisasi praktis, pemasangan cepat & minim perawatan jangka panjang\n\nButuh spesifikasi & data teknis proyek tanggul/pelabuhan? Klik link di bio (pilarkomposit.com/links.html) atau email support@pilarkomposit.com! 👇\n\n#FRPSheetPile #SheetPile #TanggulPantai #TeknikSipil #SumberDayaAir #InfrastrukturMaritim #GFRP #PILARK #PILARKComposites",
       ttCaption: "Kenapa turap baja di pantai cepat keropos? 🌊 Lihat bedah 3D O-LINE FRP Sheet Pile PILARK—interlock presisi, jauh lebih ringan dari baja, anti karat air laut & anti UV dengan bahan aman paparan matahari! 👇 #frpsheetpile #sheetpile #tekniksipil #infrastruktur #pilark",
     },
     {
       id: "vid02",
       title: "Bahaya Tray Besi di Gardu & Pabrik! O-LINE FRP Cable Ladder (3D HDR Sinematik)",
-      meta: "MP4 1080×1920 · 65 dtk · 30fps 3D HDR Dusk Substation + Mid-roll Like/Subscribe · VO + SFX (-15 LUFS)",
+      meta: "MP4 1080×1920 · 65 dtk · 30fps 3D HDR Dusk Substation · VO + SFX (-15 LUFS)",
       file: "assets/social/videos/video-02-frp-cable-tray.mp4",
-      poster: "assets/social/covers/3d-02-frp-cable-tray.jpg",
+      poster: "assets/social/covers/3d-02-frp-cable-tray.jpg?v=20261219-reelcover",
       igCaption: "Di gardu induk listrik, pembangkit & pabrik kimia, jalur kabel besi menyimpan 2 risiko besar: cepat berkarat akibat uap asam DAN bisa menghantarkan listrik! ⚡🏭\n\nUpgrade jalur kabel industri Anda ke O-LINE FRP Cable Ladder dari PILARK Composites:\n🔹 Tidak menghantarkan listrik (aman dari risiko setrum meski kabel terkelupas)\n🔹 Profil pultrusion serat kaca kontinu tahan uap asam + tahan rambat api\n🔹 Jauh lebih ringan dari baja — pemasangan cepat & beban penyangga lebih hemat\n\nCek tabel beban & katalog lengkap 2026 di link bio (pilarkomposit.com/links.html) atau email support@pilarkomposit.com! 👇\n\n#FRPCableTray #CableLadder #OLINE #TeknikElektro #MEP #PowerPlant #GarduInduk #K3Listrik #PILARK",
       ttCaption: "Kabel terkelupas kena tray besi bisa bikin seluruh rangka nyetrum! ⚡ Ini alasan gardu & pabrik modern pakai O-LINE FRP Cable Ladder PILARK—tidak menghantarkan listrik, anti-karat & ringan dipasang! 👇 #cabletray #teknikelektro #pabrik #engineering #pilark",
     },
@@ -1490,9 +1490,18 @@
       title: "Bedah Sambungan GRP Jacking Pipe: Steel Collar vs GRP Coupling & O-Ring (74 dtk)",
       meta: "MP4 1080×1920 · 74 dtk · 30fps Official PILARK-05 · Steel Collar, GRP Coupling, Spigot O-Ring & GRP vs RCP",
       file: "assets/social/videos/video-03-grp-jacking-pipe.mp4",
-      poster: "assets/social/covers/3d-03-grp-jacking-pipe.jpg",
+      poster: "assets/social/covers/3d-03-grp-jacking-pipe.jpg?v=20261219-reelcover",
       igCaption: "Apa yang menahan air di sambungan pipa bawah tanah tanpa bongkar jalan? 🚧💧\n\nTonton bedah detail sambungan Hero Model O-LINE GRP Jacking Pipe dari PILARK Composites (ISO 25780 / SNI 6378):\n✅ Pilihan selongsong rata (flush joint): Steel Collar (SS304/SS316/SS316Ti) atau GRP Coupling senada pipa\n✅ Sistem satu sambungan dua sisi: satu sisi direkatkan permanen, sisi spigot dilengkapi karet O-Ring EPDM kedap air\n✅ Permukaan dalam GRP super halus (Hazen-Williams C=150) dibandingkan beton bertulang RCP\n✅ Kuat tekan aksial 90 N/mm² · ID 300–1.500 mm · SN 32.000–200.000\n\n📘 Unduh Brosur & Datasheet GRP Jacking Pipe 2026 di link bio (pilarkomposit.com/links.html) atau email support@pilarkomposit.com! 👇\n\n#GRPJackingPipe #SteelCollar #GRPCoupling #Microtunneling #Trenchless #OLINE #ISO25780 #PILARKComposites",
       ttCaption: "Apa yang menahan air di sambungan GRP Jacking Pipe? 💧 Lihat bedah detail Steel Collar vs GRP Coupling, ujung spigot O-Ring kedap air & perbandingan permukaan dalam GRP vs beton RCP! 👇 #grpjackingpipe #microtunneling #tekniksipil #infrastruktur #pilark",
+    },
+    {
+      id: "vid04",
+      title: "Bedah 4 Ruang O-MAX IPAL Komunal FRP — Kedap Air & Tahan Gas H₂S",
+      meta: "MP4 1080×1920 · 47 dtk · 30fps Bedah 3D X-Ray Cutaway R1–R4 · Native IG/TikTok/YT (tanpa overlay Subscribe)",
+      file: "assets/social/videos/video-04-ipal-komunal.mp4",
+      poster: "assets/social/covers/3d-04-ipal-komunal.jpg?v=20261219-reelcover",
+      igCaption: "Khawatir limbah cair gedung atau kawasan merembes dan mencemari air tanah? 💧🏢\n\nTonton bedah 4 ruang O-MAX IPAL Komunal FRP dari PILARK Composites:\n✅ 4 Kompartemen bertingkat (R1 Pengendapan → R2 Media Bio-Ball Anaerob → R3 Filter Sarang Lebah → R4 Air Lebih Jernih)\n✅ Struktur komposit FRP monolitik — 100% kedap air, bebas retak & tahan korosi gas limbah H₂S puluhan tahun\n✅ Sistem modular rapi, pemasangan cepat untuk rumah sakit, hotel, gedung komersial & kawasan (standar TKDN & ISO 9001)\n\n📘 Unduh Katalog 2026 & konsultasi kapasitas proyek di link bio (pilarkomposit.com/links.html) atau email support@pilarkomposit.com! 👇\n\n#IPALKomunal #OMAX #BioSepticTank #SanitasiModern #WastewaterTreatment #FRP #TKDN #TeknikSipil #PILARKComposites",
+      ttCaption: "Lihat isi dalam tangki O-MAX IPAL Komunal FRP PILARK! 💧 4 ruang pengolahan biologis (Bio-Ball + Filter Sarang Lebah), monolitik kedap air & tahan gas H2S puluhan tahun. Simpan untuk referensi proyek! 👇 #ipalkomunal #omax #sanitasimodern #tekniksipil #pilarkcomposites",
     },
   ];
 
@@ -1845,7 +1854,8 @@
                   <select id="voTtVideoSelect" style="width:100%;margin-top:4px;padding:7px 9px;border:1px solid #cbd5e1;border-radius:8px;font-size:.78rem">
                     <option value="https://pilarkomposit.com/assets/social/videos/video-01-frp-sheet-pile.mp4" data-caption="O-LINE FRP Sheet Pile PILARK Composites — Anti-Karat, Ringan & Material Aman Anti-UV untuk Tanggul Laut & Infrastruktur Indonesia! #PILARKComposites #FRPSheetPile #InfrastrukturIndonesia #TeknikSipil">O-LINE FRP Sheet Pile (3D HDR · 61s)</option>
                     <option value="https://pilarkomposit.com/assets/social/videos/video-02-frp-cable-tray.mp4" data-caption="O-LINE FRP Cable Ladder PILARK Composites — Tidak Menghantarkan Listrik (Aman Listrik) & Anti-Karat untuk Gardu Induk dan Industri! #PILARKComposites #FRPCableLadder #MEPIndonesia #ListrikIndustri">O-LINE FRP Cable Ladder (3D HDR · 64s)</option>
-                    <option value="https://pilarkomposit.com/assets/social/videos/video-03-grp-jacking-pipe.mp4" data-caption="O-LINE GRP Jacking Pipe PILARK Composites (ISO 25780 / SNI 6378) — Pasang Pipa Bawah Tanah Tanpa Bongkar Jalan! Kuat Tekan 90 N/mm², ID 300–1.500 mm, SN 32.000–200.000! #PILARKComposites #GRPJackingPipe #Microtunneling #InfrastrukturIndonesia">O-LINE GRP Jacking Pipe (3D HDR · 68s ★ Hero)</option>
+                    <option value="https://pilarkomposit.com/assets/social/videos/video-03-grp-jacking-pipe.mp4" data-caption="O-LINE GRP Jacking Pipe PILARK Composites (ISO 25780 / SNI 6378) — Pasang Pipa Bawah Tanah Tanpa Bongkar Jalan! Kuat Tekan 90 N/mm², ID 300–1.500 mm, SN 32.000–200.000! #PILARKComposites #GRPJackingPipe #Microtunneling #InfrastrukturIndonesia">O-LINE GRP Jacking Pipe (3D HDR · 74s ★ Hero)</option>
+                    <option value="https://pilarkomposit.com/assets/social/videos/video-04-ipal-komunal.mp4" data-caption="Bedah 4 Ruang O-MAX IPAL Komunal FRP PILARK Composites — Sistem Bio-Ball &amp; Filter Sarang Lebah, Monolitik Kedap Air &amp; Tahan Gas H₂S Puluhan Tahun! #PILARKComposites #IPALKomunal #OMAX #SanitasiModern #TeknikSipil">O-MAX IPAL Komunal (Bedah 3D · 4 Ruang)</option>
                   </select>
                 </label>
                 <label style="font-size:.74rem;font-weight:700;color:#334155">Mode Posting (Scope)
