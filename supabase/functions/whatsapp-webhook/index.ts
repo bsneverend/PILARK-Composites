@@ -533,6 +533,67 @@ Deno.serve(async (req: Request) => {
               continue;
             }
 
+            // If another non-Kai AI staff (e.g. Rama/Clara/Aria) recently messaged this R&D engineer
+            // OR the engineer explicitly calls another agent, route their reply to that AI staff's coordination thread!
+            const rdExplicitAgent = detectExplicitAgentMention(text);
+            const { data: rdCoordSession } = await db
+              .from("executive_whatsapp_sessions")
+              .select("active_agent_key, updated_at")
+              .eq("wa_id", normalizedSender)
+              .maybeSingle();
+            const rdCoordRecent =
+              Boolean(rdCoordSession?.active_agent_key) &&
+              String(rdCoordSession?.active_agent_key) !== "content_rd" &&
+              Boolean(rdCoordSession?.updated_at) &&
+              Date.now() - new Date(String(rdCoordSession.updated_at)).getTime() < 24 * 3600 * 1000;
+            const routeRdToOtherAgent =
+              (rdExplicitAgent && rdExplicitAgent !== "content_rd") ||
+              (!rdExplicitAgent && rdCoordRecent);
+
+            if (routeRdToOtherAgent && !isReceiptAttachment) {
+              const coordTask = (async () => {
+                const effectiveText = (text && text.trim()) || "[Pesan teks]";
+                const { data: execRow, error: execErr } = await db
+                  .from("executive_whatsapp_private_messages")
+                  .upsert(
+                    {
+                      wa_id: normalizedSender,
+                      wa_message_id: message.id ?? null,
+                      direction: "inbound",
+                      agent_key: rdExplicitAgent || String(rdCoordSession?.active_agent_key || "coo"),
+                      message_type: msgType,
+                      message_text: effectiveText,
+                      delivery_status: "received",
+                      raw_payload: enrichedRaw,
+                    },
+                    { onConflict: "wa_message_id", ignoreDuplicates: true },
+                  )
+                  .select("id")
+                  .maybeSingle();
+                if (execErr) throw execErr;
+                if (execRow?.id) {
+                  const hookSecret = Deno.env.get("AI_OFFICE_WEBHOOK_SECRET") || "";
+                  await fetch(`${supabaseUrl}/functions/v1/ai-office-webhook`, {
+                    method: "POST",
+                    headers: {
+                      "Content-Type": "application/json",
+                      ...(hookSecret ? { "x-ai-office-webhook-secret": hookSecret } : {}),
+                    },
+                    body: JSON.stringify({
+                      channel: "executive_private_wa",
+                      record: {
+                        id: execRow.id,
+                        wa_id: normalizedSender,
+                        message_text: effectiveText,
+                      },
+                    }),
+                  }).catch((e) => console.error("R&D cross-agent coordination trigger error:", e));
+                }
+              })().catch((e) => console.error("R&D cross-agent coordination dispatch error:", e));
+              (globalThis as any).EdgeRuntime?.waitUntil?.(coordTask);
+              continue;
+            }
+
             if (isReceiptAttachment && mediaObj?.id) {
               const rdMediaTask = (async () => {
                 try {
@@ -597,8 +658,10 @@ Deno.serve(async (req: Request) => {
             continue;
           }
 
-          // --- PRIORITY 3: Regular Registered Employee Reimbursement WhatsApp Channel ---
-          // Routed exclusively into Finance -> Expense Center (WA Reimburse History), NOT customer WhatsApp Center!
+          // --- PRIORITY 3: Regular Registered Employee WhatsApp Channel ---
+          // • All receipts / reimbursement messages ALWAYS route to Finance -> Expense Center (WA Reimburse History).
+          // • Replies to an active internal AI team coordination session (e.g. Rama/Clara/Aria contacted Pak Dhiego)
+          //   OR explicit AI agent mentions route 2-way to that AI agent via executive_private_wa!
           const { data: regEmployee } = await db
             .from("employee_whatsapp_directory")
             .select("id, employee_name, wa_phone, role_type, odoo_employee_id, odoo_partner_id")
@@ -607,6 +670,151 @@ Deno.serve(async (req: Request) => {
             .maybeSingle();
 
           if (regEmployee?.id) {
+            const dispatchEmployeeCoordination = async (mediaMeta?: {
+              mediaId?: string | null;
+              mimeType?: string | null;
+              filename?: string | null;
+              mediaSummary?: string | null;
+              mediaBase64?: string | null;
+            } | null) => {
+              const effectiveText =
+                (text && text.trim()) ||
+                (mediaMeta?.mediaSummary ? `[Lampiran: ${mediaMeta.mediaSummary}]` : mediaMeta?.mediaId ? "[Lampiran gambar/dokumen]" : "");
+              if (!effectiveText && !mediaMeta?.mediaId) return;
+
+              const { data: execRow, error: execErr } = await db
+                .from("executive_whatsapp_private_messages")
+                .upsert(
+                  {
+                    wa_id: normalizedSender,
+                    wa_message_id: message.id ?? null,
+                    direction: "inbound",
+                    agent_key: null,
+                    message_type: msgType,
+                    message_text: effectiveText,
+                    delivery_status: "received",
+                    raw_payload: enrichedRaw,
+                  },
+                  { onConflict: "wa_message_id", ignoreDuplicates: true },
+                )
+                .select("id")
+                .maybeSingle();
+              if (execErr) throw execErr;
+
+              if (execRow?.id) {
+                const hookSecret = Deno.env.get("AI_OFFICE_WEBHOOK_SECRET") || "";
+                await fetch(`${supabaseUrl}/functions/v1/ai-office-webhook`, {
+                  method: "POST",
+                  headers: {
+                    "Content-Type": "application/json",
+                    ...(hookSecret ? { "x-ai-office-webhook-secret": hookSecret } : {}),
+                  },
+                  body: JSON.stringify({
+                    channel: "executive_private_wa",
+                    record: {
+                      id: execRow.id,
+                      wa_id: normalizedSender,
+                      message_text: effectiveText,
+                      media_id: mediaMeta?.mediaId ?? null,
+                      mime_type: mediaMeta?.mimeType ?? null,
+                      filename: mediaMeta?.filename ?? null,
+                      media_summary: mediaMeta?.mediaSummary ?? null,
+                      media_base64: mediaMeta?.mediaBase64 ?? null,
+                    },
+                  }),
+                }).catch((e) => console.error("Employee AI coordination trigger error:", e));
+              }
+            };
+
+            let isQuotedReimb = false;
+            if (message.context?.id) {
+              const { data: qReimb } = await db
+                .from("employee_reimbursement_wa_logs")
+                .select("id")
+                .eq("wa_message_id", message.context.id)
+                .eq("wa_phone", normalizedSender)
+                .maybeSingle();
+              if (qReimb?.id) isQuotedReimb = true;
+            }
+
+            if (isQuotedReimb || isLikelyReimbursementMessage(text)) {
+              await dispatchToExpenseCenter({
+                id: regEmployee.id,
+                employee_name: regEmployee.employee_name,
+                role_type: regEmployee.role_type,
+                odoo_employee_id: regEmployee.odoo_employee_id,
+                odoo_partner_id: regEmployee.odoo_partner_id,
+              });
+              continue;
+            }
+
+            const empExplicitAgent = detectExplicitAgentMention(text);
+            const { data: empCoordSession } = await db
+              .from("executive_whatsapp_sessions")
+              .select("active_agent_key, updated_at")
+              .eq("wa_id", normalizedSender)
+              .maybeSingle();
+            const empCoordRecent =
+              Boolean(empCoordSession?.active_agent_key) &&
+              Boolean(empCoordSession?.updated_at) &&
+              Date.now() - new Date(String(empCoordSession.updated_at)).getTime() < 24 * 3600 * 1000;
+
+            if (empExplicitAgent || empCoordRecent) {
+              if (isReceiptAttachment && mediaObj?.id) {
+                const empMediaTask = (async () => {
+                  try {
+                    if (message.id) {
+                      const [{ data: seenExec }, { data: seenReimb }] = await Promise.all([
+                        db.from("executive_whatsapp_private_messages").select("id").eq("wa_message_id", message.id).maybeSingle(),
+                        db.from("employee_reimbursement_wa_logs").select("id").eq("wa_message_id", message.id).maybeSingle(),
+                      ]);
+                      if (seenExec?.id || seenReimb?.id) return;
+                    }
+                    const dl = await downloadMetaWhatsAppMedia(String(mediaObj.id));
+                    const cls = await classifyWhatsAppMediaForReimbursement({
+                      base64: dl.base64,
+                      mimeType: dl.mimeType,
+                      caption: text,
+                      activeAgentKey: empExplicitAgent || String(empCoordSession?.active_agent_key || "sales"),
+                      filename: message.document?.filename ?? null,
+                    });
+                    if (cls.is_receipt) {
+                      await dispatchToExpenseCenter({
+                        id: regEmployee.id,
+                        employee_name: regEmployee.employee_name,
+                        role_type: regEmployee.role_type,
+                        odoo_employee_id: regEmployee.odoo_employee_id,
+                        odoo_partner_id: regEmployee.odoo_partner_id,
+                      });
+                      return;
+                    }
+                    await dispatchEmployeeCoordination({
+                      mediaId: String(mediaObj.id),
+                      mimeType: dl.mimeType,
+                      filename: message.document?.filename ?? null,
+                      mediaSummary: cls.summary,
+                      mediaBase64: dl.base64.length <= 5_000_000 ? dl.base64 : null,
+                    });
+                  } catch (err) {
+                    console.error("Employee coordination media triage error:", err);
+                    await dispatchEmployeeCoordination({
+                      mediaId: String(mediaObj.id),
+                      mimeType: mediaObj?.mime_type ?? null,
+                      filename: message.document?.filename ?? null,
+                    });
+                  }
+                })();
+                (globalThis as any).EdgeRuntime?.waitUntil?.(empMediaTask);
+                continue;
+              }
+
+              const empCoordTask = dispatchEmployeeCoordination(null).catch((e) =>
+                console.error("Employee coordination text dispatch error:", e),
+              );
+              (globalThis as any).EdgeRuntime?.waitUntil?.(empCoordTask);
+              continue;
+            }
+
             await dispatchToExpenseCenter({
               id: regEmployee.id,
               employee_name: regEmployee.employee_name,

@@ -44,6 +44,7 @@ export interface RunAgentOptions {
   privateMode?: boolean;
   executiveWaPhone?: string;
   executiveName?: string;
+  executiveIsManagement?: boolean;
   researchTeamMember?: {
     id?: string | null;
     name: string;
@@ -411,25 +412,30 @@ export async function runAgentTask(opts: RunAgentOptions): Promise<RunAgentResul
 
   const baseAllowed = Array.isArray(agent.allowed_tools) ? [...agent.allowed_tools] : [];
   const isExecPrivateChannel = isPrivate && opts.triggerSource === "executive_private_wa" && Boolean(opts.executiveWaPhone);
+  const isManagementPrivilege =
+    opts.triggerSource === "finance_private_wa" ||
+    (Boolean(opts.executiveWaPhone) && opts.executiveIsManagement !== false);
   const canUsePrivateOdooAttachments =
     isPrivate &&
-    (Boolean(opts.executiveWaPhone) || opts.triggerSource === "finance_private_wa") &&
+    isManagementPrivilege &&
     ["finance", "ops", "sales", "admin_ga", "coo"].includes(agent.agent_key);
   const canUseExecutiveFinanceReport =
     isPrivate &&
-    (Boolean(opts.executiveWaPhone) || opts.triggerSource === "finance_private_wa") &&
+    isManagementPrivilege &&
     ["finance", "coo"].includes(agent.agent_key);
   const canUseUniversalVisualReport =
     isPrivate &&
     agent.agent_key !== "finance" &&
-    (Boolean(opts.executiveWaPhone) ||
-      opts.triggerSource === "finance_private_wa" ||
-      Boolean(opts.researchTeamMember?.phone));
+    (isManagementPrivilege || Boolean(opts.researchTeamMember?.phone));
   const canUseCustomPdf =
+    isPrivate &&
+    (isManagementPrivilege || Boolean(opts.researchTeamMember?.phone));
+  const canMessageTeamMember =
     isPrivate &&
     (Boolean(opts.executiveWaPhone) ||
       opts.triggerSource === "finance_private_wa" ||
       Boolean(opts.researchTeamMember?.phone));
+  const canManageMemory = !isExecPrivateChannel || isManagementPrivilege;
   const extraPrivateTools = [
     ...(isExecPrivateChannel ? ["executive_send_private_wa"] : []),
     ...(canUsePrivateOdooAttachments ? ["odoo_list_attachments", "odoo_send_attachment_wa"] : []),
@@ -446,12 +452,33 @@ export async function runAgentTask(opts: RunAgentOptions): Promise<RunAgentResul
       : []),
     ...(canUseUniversalVisualReport ? ["pilark_send_executive_report_wa"] : []),
     ...(canUseCustomPdf ? ["pilark_send_custom_pdf_wa"] : []),
+    ...(canMessageTeamMember ? ["pilark_message_team_member_wa"] : []),
+    ...(canManageMemory ? ["agent_save_memory", "agent_forget_memory"] : []),
+  ];
+  const EMPLOYEE_RESTRICTED_TOOLS = new Set([
+    "finance_send_private_wa",
+    "finance_send_executive_report_wa",
+    "pilark_send_executive_report_wa",
+    "pilark_send_custom_pdf_wa",
+    "odoo_accounting_overview",
+    "odoo_audit_reimbursements",
+    "odoo_read_records",
+    "odoo_create_record",
+    "odoo_update_record",
+    "odoo_delete_record",
+    "odoo_list_attachments",
+    "odoo_send_attachment_wa",
+    "prf_list_and_search",
+    "prf_create_or_update_draft",
+    "prf_send_official_pdf_wa",
+    "prf_update_status",
     "agent_save_memory",
     "agent_forget_memory",
-  ];
-  const baseFiltered = agent.agent_key === "finance"
+  ]);
+  const baseFiltered = (agent.agent_key === "finance"
     ? baseAllowed.filter((n) => n !== "pilark_send_executive_report_wa")
-    : baseAllowed;
+    : baseAllowed
+  ).filter((n) => !(isExecPrivateChannel && !isManagementPrivilege && EMPLOYEE_RESTRICTED_TOOLS.has(n)));
   const allowedToolNames = isExecPrivateChannel
     ? Array.from(new Set([...baseFiltered.filter((n) => n !== "finance_send_private_wa"), ...extraPrivateTools]))
     : Array.from(new Set([...baseFiltered, ...extraPrivateTools]));
@@ -486,6 +513,7 @@ OPERATIONAL & HUMAN-FIRST COMMUNICATION STANDARD (PILARK COMPOSITES):
   • Understand casual phrasing, abbreviations, typos, and implicit context (e.g. "yg kmrn", "ttd", "blm", "bntu cek", "hilangin") naturally like a real senior staff.
   • DILARANG KERAS memakai frasa klise robot seperti: "Sebagai asisten AI...", "Berdasarkan data yang tersedia...", "Ada hal lain yang bisa saya bantu hari ini?", "Ada yang bisa saya bantu lagi Pak?", "Siap laksanakan", atau "sedang saya sesuaikan script". Langsung jawab inti masalah atau langsung eksekusi!
   • DILARANG KERAS MENUNDA ATAU BERBOHONG ("Sebentar ya Pak, sedang saya proses / sesuaikan script dulu") tanpa benar-benar memanggil tool eksekusi di giliran yang SAMA! Kamu tidak punya background worker setelah pesan dikirim — apa pun yang bisa dilakukan, LANGSUNG eksekusi SEKARANG di giliran ini. Jika memang ada keterbatasan teknis, akui langsung secara jujur dalam 1 kalimat santai dan tawarkan alternatif yang bisa langsung dieksekusi sekarang.
+  • KOORDINASI WHATSAPP ANTAR TIM INTERNAL (WAJIB JUJUR): Kapan pun Bapak/Ibu meminta Anda menghubungi anggota tim internal PILARK (Ibu Ayu, Pak Dhiego, Putri, Rizal, Pak Bagus, dll.) lewat WhatsApp, WAJIB eksekusi tool pilark_message_team_member_wa SEKARANG di giliran ini juga! DILARANG KERAS mengaku "sudah/akan saya hubungi Bu Ayu / Pak Dhiego" kalau pilark_message_team_member_wa belum dieksekusi dengan ok=true! Jika tool mengembalikan ok=false (misal di luar jendela 24 jam Meta WA), sampaikan secara jujur apa adanya.
   • Keep messages concise and easy to read on mobile. NEVER use raw Markdown asterisks (**, *, _, #, backticks) in chat/WhatsApp/email replies; use clean paragraphs and "•" only for short scannable lists.
 - SELF-LEARNING & FLEXIBILITY (WAJIB BERADAPTASI MANDIRI):
   • Kapan pun Direksi / Manajemen / Finance Manager mengajarkan aturan baru, preferensi format laporan (mis. "tanpa kotak tanda tangan", "jangan pakai gambar preview", "urutkan dari terbaru"), SOP baru, atau fakta bisnis/vendor baru → LANGSUNG simpan permanen memakai tool agent_save_memory (agar kamu selalu ingat selamanya di semua chat berikutnya!) DAN langsung terapkan saat itu juga!

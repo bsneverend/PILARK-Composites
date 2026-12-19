@@ -26,6 +26,8 @@ import {
   sendWhatsAppImageMedia,
   sendWhatsAppFileMedia,
   getFinanceManagerConfig,
+  getExecutiveWaDirectory,
+  normalizeWaPhone,
 } from "./whatsapp.ts";
 import { generateResearchVisualReportPng } from "./research-visual-report.ts";
 import {
@@ -4293,6 +4295,285 @@ export const PILARK_TOOLS: Record<string, ToolDeclaration> = {
         row_count: rows.length,
         include_signature: args.include_signature === true,
         error: sendRes.ok ? null : (sendRes.error || "Gagal mengirim PDF kustom."),
+      };
+    },
+  },
+
+  pilark_message_team_member_wa: {
+    name: "pilark_message_team_member_wa",
+    description:
+      "REAL INTERNAL TEAM WHATSAPP COORDINATION (ALL 8 AI HEADS): Actually send a WhatsApp coordination message to a registered internal PILARK team member (Management, Finance Manager Ibu Ayu, Employees like Pak Dhiego, or Engineers like Putri & Rizal) and wire their reply back to you! Automatically verifies the Meta 24-hour WhatsApp window before sending so it NEVER falsely claims delivery. NEVER claim you contacted a colleague unless this tool returns ok=true!",
+    cms_module: "office",
+    parameters: {
+      type: "OBJECT",
+      required: ["recipient_name", "message"],
+      properties: {
+        recipient_name: {
+          type: "STRING",
+          description: "Target internal colleague name (e.g. 'Ibu Ayu', 'Pak Dhiego', 'Putri', 'Rizal', 'Pak Bagus').",
+        },
+        message: {
+          type: "STRING",
+          description: "Warm, concise plain-text Indonesian coordination message (no Markdown ** or *). Introduce yourself clearly (e.g. 'Halo Pak Dhiego, ini Rama dari tim Sales PILARK...').",
+        },
+        reason: {
+          type: "STRING",
+          description: "Optional brief topic/reason (e.g. 'Koordinasi teknis IPAL Taspen' or 'Konfirmasi approval keuangan').",
+        },
+      },
+    },
+    execute: async (args, ctx) => {
+      if (!ctx.privateMode) {
+        return { ok: false, error: "Koordinasi WhatsApp tim internal hanya aktif pada sesi internal terotorisasi." };
+      }
+      const rawQuery = String(args.recipient_name || "").trim();
+      const messageText = String(args.message || "").trim();
+      if (!rawQuery || !messageText) {
+        return { ok: false, error: "recipient_name dan message wajib diisi." };
+      }
+
+      const cleanQuery = rawQuery
+        .toLowerCase()
+        .replace(/\b(pak|bapak|ibu|bu|mas|mbak|tim|team|divisi|mr|mrs|ms)\b/gi, " ")
+        .replace(/[^a-z0-9\s]+/g, " ")
+        .replace(/\s+/g, " ")
+        .trim();
+      const tokens = cleanQuery.split(" ").filter((t) => t.length >= 2);
+
+      type InternalTarget = {
+        name: string;
+        role: string;
+        phone: string;
+        source: "finance_manager" | "executive" | "employee" | "research_team";
+        teamMemberId?: string | null;
+      };
+
+      const candidates: InternalTarget[] = [];
+      const seenPhones = new Set<string>();
+      const pushCandidate = (c: InternalTarget) => {
+        const p = normalizeWaPhone(c.phone);
+        if (!p || seenPhones.has(p)) return;
+        seenPhones.add(p);
+        candidates.push({ ...c, phone: p });
+      };
+
+      // 1. Finance Manager (Ibu Ayu)
+      const finCfg = getFinanceManagerConfig();
+      if (finCfg.phone) {
+        pushCandidate({
+          name: finCfg.name || "Ibu Ayu",
+          role: "Finance Manager",
+          phone: finCfg.phone,
+          source: "finance_manager",
+        });
+      }
+
+      // 2. Executive Directory (Pak Bagus, Ibu Ayu, etc.)
+      for (const ex of getExecutiveWaDirectory()) {
+        pushCandidate({
+          name: ex.name,
+          role: ex.role,
+          phone: ex.phone,
+          source: "executive",
+        });
+      }
+
+      // 3. Employee & Research Team Directories in DB
+      const [{ data: empRows }, { data: rdRows }] = await Promise.all([
+        ctx.adminDb
+          .from("employee_whatsapp_directory")
+          .select("id, employee_name, department, role_type, wa_phone")
+          .eq("is_active", true),
+        ctx.adminDb
+          .from("research_team_whatsapp_directory")
+          .select("id, member_name, role_title, wa_phone")
+          .eq("is_active", true),
+      ]);
+      for (const e of (empRows || []) as Array<Record<string, unknown>>) {
+        pushCandidate({
+          name: String(e.employee_name || ""),
+          role: String(e.department || e.role_type || "Employee"),
+          phone: String(e.wa_phone || ""),
+          source: "employee",
+        });
+      }
+      for (const r of (rdRows || []) as Array<Record<string, unknown>>) {
+        pushCandidate({
+          name: String(r.member_name || ""),
+          role: String(r.role_title || "Engineer"),
+          phone: String(r.wa_phone || ""),
+          source: "research_team",
+          teamMemberId: String(r.id || ""),
+        });
+      }
+
+      const matched = candidates.find((c) => {
+        const hay = `${c.name} ${c.role}`.toLowerCase();
+        if (cleanQuery && hay.includes(cleanQuery)) return true;
+        return tokens.length > 0 && tokens.every((t) => hay.includes(t));
+      }) || candidates.find((c) => {
+        const hay = `${c.name} ${c.role}`.toLowerCase();
+        return tokens.some((t) => t.length >= 3 && hay.includes(t));
+      });
+
+      if (!matched) {
+        const availableNames = candidates.map((c) => `${c.name} (${c.role})`).join(", ");
+        return {
+          ok: false,
+          error: `Kontak internal "${rawQuery}" belum terdaftar di direktori WhatsApp PILARK. Kontak yang terdaftar saat ini: ${availableNames || "belum ada"}.`,
+        };
+      }
+
+      // Prevent accidentally messaging the exact same person who is currently chatting with us
+      const senderPhone = normalizeWaPhone(ctx.executiveWaPhone || ctx.researchTeamMember?.phone || "");
+      if (senderPhone && matched.phone === senderPhone) {
+        return {
+          ok: false,
+          error: `${matched.name} adalah lawan bicara Anda saat ini — cukup balas langsung di chat ini.`,
+        };
+      }
+
+      // Check REAL Meta 24-hour customer service window across all inbound WhatsApp tables
+      const [finIn, execIn, empIn, rdIn, waConv] = await Promise.all([
+        matched.source === "finance_manager"
+          ? ctx.adminDb
+              .from("finance_whatsapp_private_messages")
+              .select("created_at")
+              .eq("direction", "inbound")
+              .order("created_at", { ascending: false })
+              .limit(1)
+              .maybeSingle()
+          : Promise.resolve({ data: null }),
+        ctx.adminDb
+          .from("executive_whatsapp_private_messages")
+          .select("created_at")
+          .eq("wa_id", matched.phone)
+          .eq("direction", "inbound")
+          .order("created_at", { ascending: false })
+          .limit(1)
+          .maybeSingle(),
+        ctx.adminDb
+          .from("employee_reimbursement_wa_logs")
+          .select("created_at")
+          .eq("wa_phone", matched.phone)
+          .eq("direction", "inbound")
+          .order("created_at", { ascending: false })
+          .limit(1)
+          .maybeSingle(),
+        ctx.adminDb
+          .from("research_wa_messages")
+          .select("created_at")
+          .eq("wa_phone", matched.phone)
+          .eq("direction", "inbound")
+          .order("created_at", { ascending: false })
+          .limit(1)
+          .maybeSingle(),
+        ctx.adminDb
+          .from("whatsapp_conversations")
+          .select("last_message_at")
+          .eq("wa_id", matched.phone)
+          .limit(1)
+          .maybeSingle(),
+      ]);
+
+      const timestamps = [
+        finIn?.data?.created_at,
+        execIn?.data?.created_at,
+        empIn?.data?.created_at,
+        rdIn?.data?.created_at,
+        waConv?.data?.last_message_at,
+      ]
+        .map((ts) => (ts ? new Date(String(ts)).getTime() : 0))
+        .filter((n) => Number.isFinite(n) && n > 0);
+      const latestInboundMs = timestamps.length ? Math.max(...timestamps) : 0;
+      const hoursAgo = latestInboundMs > 0 ? Math.round(((Date.now() - latestInboundMs) / 3600000) * 10) / 10 : null;
+      const within24h = latestInboundMs > 0 && Date.now() - latestInboundMs < 23.5 * 3600 * 1000;
+
+      const agentKey = ctx.agentKey || "coo";
+
+      if (!within24h) {
+        // For Finance Manager (Ibu Ayu) contacted by Clara: attempt approved update template if Meta already approved it
+        if (matched.source === "finance_manager" && agentKey === "finance") {
+          const tplTry = await sendPrivateFinanceWhatsApp(ctx.adminDb, {
+            message: messageText,
+            messageKind: "update",
+          });
+          if (tplTry.ok) {
+            await ctx.adminDb
+              .from("executive_whatsapp_sessions")
+              .upsert({ wa_id: matched.phone, active_agent_key: "finance", last_switched_at: new Date().toISOString(), updated_at: new Date().toISOString() });
+            return {
+              ok: true,
+              recipient_name: matched.name,
+              recipient_role: matched.role,
+              delivery_mode: "meta_approved_template",
+              message_id: tplTry.message_id || null,
+            };
+          }
+        }
+        return {
+          ok: false,
+          within_24h_window: false,
+          recipient_name: matched.name,
+          recipient_role: matched.role,
+          last_inbound_hours_ago: hoursAgo,
+          error:
+            `Pesan WhatsApp ke ${matched.name} (${matched.role}) BELUM DAPAT TERKIRIM otomatis karena ${matched.name} ` +
+            (hoursAgo !== null
+              ? `terakhir mengirim chat ke WA PILARK ${hoursAgo} jam yang lalu (sudah melewati jendela 24 jam Meta WhatsApp)`
+              : `belum pernah mengirim chat ke WA PILARK dalam 24 jam terakhir`) +
+            `, dan template outbound Meta masih berstatus PENDING. Sampaikan ini secara jujur apa adanya (minta ${matched.name} kirim 1 pesan singkat ke WA PILARK dulu agar jendela 24 jam terbuka, atau tawarkan kirim via email).`,
+        };
+      }
+
+      // Recipient IS inside the active 24h Meta window -> deliver immediately and wire reply session!
+      let sendRes: { ok: boolean; message_id?: string | null; error?: string };
+      if (matched.source === "finance_manager" && agentKey === "finance") {
+        sendRes = await sendPrivateFinanceWhatsApp(ctx.adminDb, {
+          message: messageText,
+          messageKind: "reply",
+        });
+      } else if (matched.source === "research_team" && agentKey === "content_rd") {
+        sendRes = await sendResearchTeamWhatsApp(ctx.adminDb, {
+          waPhone: matched.phone,
+          teamMemberId: matched.teamMemberId ?? null,
+          memberName: matched.name,
+          memberRole: matched.role,
+          message: messageText,
+        });
+      } else {
+        sendRes = await sendPrivateExecutiveWhatsApp(ctx.adminDb, {
+          waId: matched.phone,
+          agentKey,
+          message: messageText,
+        });
+      }
+
+      if (!sendRes.ok) {
+        return {
+          ok: false,
+          recipient_name: matched.name,
+          recipient_role: matched.role,
+          error: sendRes.error || `Gagal mengirim WhatsApp ke ${matched.name}.`,
+        };
+      }
+
+      // Wire 2-way reply routing so when recipient replies, it routes straight back to this agent!
+      await ctx.adminDb.from("executive_whatsapp_sessions").upsert({
+        wa_id: matched.phone,
+        active_agent_key: agentKey,
+        last_switched_at: new Date().toISOString(),
+        updated_at: new Date().toISOString(),
+      });
+
+      return {
+        ok: true,
+        delivered: true,
+        within_24h_window: true,
+        recipient_name: matched.name,
+        recipient_role: matched.role,
+        message_id: sendRes.message_id || null,
+        note: `WhatsApp koordinasi benar-benar terkirim ke ${matched.name}. Balasan beliau otomatis akan kembali ke Anda (${agentKey}).`,
       };
     },
   },

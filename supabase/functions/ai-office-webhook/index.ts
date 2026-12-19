@@ -609,7 +609,7 @@ Deno.serve(async (req: Request) => {
       const waId = normalizeWaPhone(record.wa_id);
       const msgText = String(record.message_text || "[Lampiran gambar/dokumen]").trim();
       const mediaSummary = record.media_summary ? String(record.media_summary).trim() : null;
-      const execMember =
+      let execMember =
         findExecutiveByPhone(waId) ||
         (isFinanceManagerPhone(waId)
           ? {
@@ -626,11 +626,59 @@ Deno.serve(async (req: Request) => {
           : null);
 
       if (!execMember) {
+        const [{ data: empRow }, { data: rdRow }] = await Promise.all([
+          adminDb
+            .from("employee_whatsapp_directory")
+            .select("employee_name, department, role_type, odoo_employee_id, odoo_partner_id")
+            .eq("wa_phone", waId)
+            .eq("is_active", true)
+            .maybeSingle(),
+          adminDb
+            .from("research_team_whatsapp_directory")
+            .select("member_name, role_title")
+            .eq("wa_phone", waId)
+            .eq("is_active", true)
+            .maybeSingle(),
+        ]);
+
+        if (empRow?.employee_name) {
+          const fullName = String(empRow.employee_name).trim();
+          const firstName = fullName.split(/\s+/)[0] || fullName;
+          execMember = {
+            phone: waId,
+            name: fullName,
+            short_name: /^(pak|bu|ibu|mas|mba)\b/i.test(fullName) ? fullName : `Pak/Bu ${firstName}`,
+            role: String(empRow.department || "Tim Internal PILARK").trim(),
+            role_type: "employee" as const,
+            default_agent: "coo",
+            allowed_agents: [...ALL_AI_AGENT_KEYS],
+            odoo_employee_id: empRow.odoo_employee_id ?? null,
+            odoo_partner_id: empRow.odoo_partner_id ?? null,
+          };
+        } else if (rdRow?.member_name) {
+          const fullName = String(rdRow.member_name).trim();
+          execMember = {
+            phone: waId,
+            name: fullName,
+            short_name: fullName,
+            role: String(rdRow.role_title || "Tim R&D PILARK").trim(),
+            role_type: "employee" as const,
+            default_agent: "content_rd",
+            allowed_agents: [...ALL_AI_AGENT_KEYS],
+            odoo_employee_id: null,
+            odoo_partner_id: null,
+          };
+        }
+      }
+
+      if (!execMember) {
         return new Response(JSON.stringify({ ok: false, error: "Unauthorized executive phone" }), {
           status: 403,
           headers: { ...corsHeaders, "Content-Type": "application/json" },
         });
       }
+
+      const isManagementPrivilege = Boolean(execMember.role_type === "director" || isFinanceManagerPhone(waId));
 
       const [{ data: sessRow }, { data: recentExec }, resolvedMedia] = await Promise.all([
         adminDb
@@ -711,7 +759,7 @@ Deno.serve(async (req: Request) => {
 
       const agentInfo = AGENT_LABELS[targetAgent] || { name: targetAgent.toUpperCase(), role: "PILARK AI Staff", scope: "" };
       let pendingOdooNote = "";
-      if (targetAgent === "finance" && (execMember.role_type === "director" || isFinanceManagerPhone(waId))) {
+      if (targetAgent === "finance" && isManagementPrivilege) {
         const { data: pendingConfs } = await adminDb
           .from("finance_odoo_private_confirmations")
           .select("confirmation_code, model, action_type, record_ids, summary_text, created_at")
@@ -728,7 +776,12 @@ Deno.serve(async (req: Request) => {
 
       const rosterTip =
         `Catatan tim internal: ${execMember.short_name} bisa kapan saja menyebut nama rekan divisi lain (Aria/COO, Clara/Finance, Rama/Sales, Nadia/CS, Dara/Ops & Inventory, Sinta/Admin & HR/GA, Kai/Content & R&D, Maya/Social Media) jika ingin berdiskusi langsung dengan divisi tersebut.`;
-      const universalVisualReportTip = targetAgent === "finance"
+      const employeeCoordinationTip = !isManagementPrivilege
+        ? `\nMODE KOORDINASI TIM INTERNAL (KARYAWAN PILARK): Lawan bicara Anda saat ini adalah ${execMember.name} (${execMember.role} PILARK Composites), bukan Direksi/Finance Manager. ` +
+          `1) JAGA KERAHASIAAN: Dilarang membagikan saldo kas/bank perusahaan, laporan keuangan eksekutif, gaji, atau data sensitif manajemen.\n` +
+          `2) LAPOR BALIK OTOMATIS KE MANAJEMEN: Jika ${execMember.name} memberikan jawaban, info kontak prospek, update lapangan, atau konfirmasi atas permintaan yang sebelumnya berasal dari Direksi (Pak Bagus) atau Ibu Ayu, ucapkan terima kasih dengan hangat kepada ${execMember.name} DAN LANGSUNG teruskan ringkasan jawabannya ke Pak Bagus / Ibu Ayu lewat tool pilark_message_team_member_wa di giliran ini juga!`
+        : "";
+      const universalVisualReportTip = !isManagementPrivilege || targetAgent === "finance"
         ? ""
         : `\nKEMAMPUAN RENDER LAPORAN PDF EKSEKUTIF (AKTIF UNTUK SEMUA 8 DIVISI): Kapan pun ${execMember.short_name} meminta laporan, rekap, progres terbaru, aktual penjualan, prospek komersial, branding/medsos, stok/PO, customer service, surat/dokumen, keuangan, atau briefing eksekutif dalam bentuk PDF/list rapi, LANGSUNG eksekusi tool pilark_send_executive_report_wa di giliran ini juga (WAJIB format="pdf" agar terkirim 1 Dokumen PDF A4 lengkap tanpa gambar ringkasan halaman 1 terpisah — hanya gunakan format="image" jika diminta eksplisit gambar/PNG!). Pilih report_type yang sesuai:\n` +
           `• "executive_briefing" (Aria/COO — ringkasan lintas 7 divisi)\n` +
@@ -742,12 +795,13 @@ Deno.serve(async (req: Request) => {
           `• "rd_catalog_schedule" (Kai — progres R&D 76 minggu & katalog produk)\n` +
           `DILARANG menunda ("sebentar saya buatkan/download dulu") tanpa memanggil tool-nya langsung di giliran ini!`;
       const rdVisualTip = targetAgent === "content_rd"
-        ? `\nGAMBAR GANTT TIMETABLE R&D: Jika ${execMember.short_name} secara khusus meminta gambar Gantt chart 76 minggu atau progress chart R&D per Group, gunakan research_send_visual_report_wa (report_type="progress_report" atau "gantt_timetable" + opsional group_code). Jika meminta dokumen PDF resmi R&D & katalog, gunakan pilark_send_executive_report_wa (report_type="rd_catalog_schedule", format="pdf").`
+        ? `\nGAMBAR GANTT TIMETABLE R&D: Jika ${execMember.short_name} secara khusus meminta gambar Gantt chart 76 minggu atau progress chart R&D per Group, gunakan research_send_visual_report_wa (report_type="progress_report" atau "gantt_timetable" + opsional group_code).` +
+          (isManagementPrivilege ? ` Jika meminta dokumen PDF resmi R&D & katalog, gunakan pilark_send_executive_report_wa (report_type="rd_catalog_schedule", format="pdf").` : "")
         : "";
-      const odooAttachmentTip = ["finance", "ops", "sales", "admin_ga", "coo"].includes(targetAgent)
+      const odooAttachmentTip = isManagementPrivilege && ["finance", "ops", "sales", "admin_ga", "coo"].includes(targetAgent)
         ? `\nDOKUMEN & LAMPIRAN ODOO (WAJIB PATUH): Jika ${execMember.short_name} bertanya apakah ada file/scan/PDF/faktur/PO/bukti bayar di Odoo atau meminta dikirimkan dokumennya, WAJIB panggil odoo_list_attachments (otomatis mencari lintas Bill/Invoice/Jurnal, PO, SO, Expense, dan Payment dalam 1 panggilan!) lalu kirim file PDF/gambar ASLINYA ke WhatsApp via odoo_send_attachment_wa. DILARANG KERAS menunda ("sebentar saya cek/download dulu") atau mengaku sudah mengirim file jika belum dieksekusi dengan ok=true!`
         : "";
-      const financeReportTip = ["finance", "coo"].includes(targetAgent)
+      const financeReportTip = isManagementPrivilege && ["finance", "coo"].includes(targetAgent)
         ? `\nKONTROL PENUH SELURUH ODOO 20 ACCOUNTING & LEDGER (WAJIB AKURAT 100% — ZERO BLIND SPOTS):\n` +
           `1. Anda menguasai 100% isi Odoo PILARK: seluruh Jurnal (MISC, BILL, INV, Bank, Cash), Buku Besar / General Ledger (account.move.line), Trial Balance / Neraca Saldo, Vendor Bills (AP), Customer Invoices (AR), Payments, Reimbursements (hr.expense & MISC), PO/SO, dan seluruh lampiran (ir.attachment). Untuk gambaran menyeluruh akuntansi/jurnal/saldo CoA, panggil odoo_accounting_overview!\n` +
           `2. Untuk SETIAP pertanyaan jumlah/total/selisih Excel reimbursement, WAJIB panggil odoo_audit_reimbursements TERLEBIH DULU (menghitung akurat lintas hr.expense DAN jurnal MISC tanpa double-count). DILARANG menjumlahkan manual dari array odoo_read_records yang terpotong!\n` +
@@ -773,17 +827,20 @@ Deno.serve(async (req: Request) => {
         privateMode: true,
         executiveWaPhone: waId,
         executiveName: execMember.short_name,
+        executiveIsManagement: isManagementPrivilege,
         threadHistory: history,
         mediaAttachment,
-        taskTitle: `Private Management WhatsApp (${agentInfo.name})`,
+        taskTitle: isManagementPrivilege
+          ? `Private Management WhatsApp (${agentInfo.name})`
+          : `Internal Team Coordination WhatsApp (${agentInfo.name})`,
         instruction:
-          `${execMember.name} (${execMember.role} PILARK Composites) baru saja menghubungi Anda (${agentInfo.name} — ${agentInfo.role}) lewat WhatsApp pribadi:\n` +
+          `${execMember.name} (${execMember.role} PILARK Composites) baru saja menghubungi Anda (${agentInfo.name} — ${agentInfo.role}) lewat WhatsApp internal:\n` +
           `"${msgText}"${mediaNote}\n\n` +
-          `GAYA BICARA (WAJIB): Ngobrol dan balas persis seperti kepala divisi / staf senior manusia asli yang hangat, sopan, luwes, cekatan, dan akrab secara profesional dengan manajemen (panggil "${execMember.short_name}" secara natural). DILARANG terdengar seperti robot, sistem otomatis, atau template kaku; jangan pakai Markdown (**, *, _, #, backtick).\n` +
+          `GAYA BICARA (WAJIB): Ngobrol dan balas persis seperti rekan senior / kepala divisi manusia asli yang hangat, sopan, luwes, cekatan, dan akrab secara profesional (panggil dengan natural sesuai nama beliau). DILARANG terdengar seperti robot, sistem otomatis, atau template kaku; jangan pakai Markdown (**, *, _, #, backtick).\n` +
           (switchedAgent
-            ? `Karena ini awal obrolan atau baru berpindah ke Anda, buka dengan menyapa natural sambil menyebut nama Anda secara ringan (mis. "Halo ${execMember.short_name}, ini ${agentInfo.name}..." atau "Siap ${execMember.short_name}, ini ${agentInfo.name}...") supaya ${execMember.short_name} langsung tahu sedang berbicara dengan ${agentInfo.name}.\n`
+            ? `Karena ini awal obrolan atau baru berpindah ke Anda, buka dengan menyapa natural sambil menyebut nama Anda secara ringan (mis. "Halo, ini ${agentInfo.name}..." atau "Siap, ini ${agentInfo.name}...") supaya beliau langsung tahu sedang berbicara dengan ${agentInfo.name}.\n`
             : "") +
-          `Periksa data live CMS/ERP/Odoo menggunakan tools Anda sebelum menjawab pertanyaan angka/status agar 100% akurat (jangan mengarang data).${pendingOdooNote}${universalVisualReportTip}${rdVisualTip}${odooAttachmentTip}${financeReportTip}\n` +
+          `Periksa data live CMS/ERP menggunakan tools Anda sebelum menjawab pertanyaan angka/status agar 100% akurat (jangan mengarang data).${pendingOdooNote}${employeeCoordinationTip}${universalVisualReportTip}${rdVisualTip}${odooAttachmentTip}${financeReportTip}\n` +
           `${rosterTip}\n` +
           `WAJIB kirim balasan 1 kali saja via tool executive_send_private_wa (kecuali kamu sudah mengirim file/laporan/gambar lengkap dengan caption jelas via pilark_send_executive_report_wa, pilark_send_custom_pdf_wa, finance_send_executive_report_wa, prf_send_official_pdf_wa, odoo_send_attachment_wa, atau research_send_visual_report_wa dan tidak perlu pesan teks tambahan).`,
       });
