@@ -95,7 +95,10 @@
   }
   async function prepareQuotationNumber(){
     const d=el('quotationDate')?.value||today();const {data,error}=await client().rpc('preview_sales_quotation_no',{p_date:d});
-    if(!error&&data&&el('quotationNo'))el('quotationNo').value=data;
+    if(!error&&data){
+      if(el('quotationNo'))el('quotationNo').value=data;
+      if(el('quotationRefBadge'))el('quotationRefBadge').textContent=data;
+    }
   }
   async function loadQuotationLogos(){
     const box=el('quotationLogoLibrary');if(!box)return;
@@ -138,6 +141,7 @@
     const title=form.closest('.quotation-editor-panel')?.querySelector('.panel-head h2');if(title)title.textContent='New Quotation';
     const save=form.querySelector('button[type="submit"]');if(save)save.textContent='Save Quotation →';
     const cancel=el('cancelQuotationEdit');if(cancel)cancel.hidden=true;updateQuotationTotals();
+    prepareQuotationNumber().catch(()=>{});
   }
   async function editSalesQuotation(id){
     const q=state.quotations.find(x=>x.id===id);if(!q)return alert('Quotation not found. Refresh and try again.');
@@ -145,6 +149,7 @@
     if(error)return alert('Unable to load quotation items: '+error.message);
     state.editingQuotationId=id;
     el('quotationPartner').value=q.partner_id||'';el('quotationDate').value=q.quotation_date||today();el('quotationNo').value=q.quotation_no||'';
+    if(el('quotationRefBadge'))el('quotationRefBadge').textContent=q.quotation_no||'—';
     el('quotationProject').value=q.project_name||'';el('quotationReference').value=q.reference||'';
     el('quotationDeliveryTime').value=q.delivery_time||'TBA';el('quotationOfferPeriod').value=q.offer_period||'';
     el('quotationDeliveryTerm').value=q.delivery_term||'';el('quotationWarranty').value=q.warranty||'';
@@ -424,10 +429,22 @@
       w.location.href=url;setTimeout(()=>URL.revokeObjectURL(url),60000);
     }catch(err){w.close();alert('Quotation PDF failed: '+(err?.message||'Unknown error'));}
   }
+  const qhState={tier:'all'};
+  function qhSeqOf(q){
+    const m=String(q?.quotation_no||'').match(/\.(\d+)\./);
+    return m?Number(m[1]):0;
+  }
+  function qhTierOf(status){
+    const st=String(status||'draft').toLowerCase();
+    if(['sent','accepted'].includes(st))return 'active';
+    if(['rejected','cancelled','expired'].includes(st))return 'void';
+    return 'draft';
+  }
   async function updateSalesQuotationStatus(id,status){
     if(!confirm('Change quotation status to '+quotationStatusLabel(status)+'?'))return;
     const {error}=await client().from('sales_quotations').update({status,updated_at:new Date().toISOString(),updated_by:window.PILARK_CMS?.user?.id||null}).eq('id',id);
     if(error)return alert(error.message);
+    window.dispatchEvent(new CustomEvent('pilark:quotation-saved'));
     await load();
   }
   function initQuotationUi(){
@@ -436,11 +453,16 @@
       form.dataset.quotationBound='1';
       form.addEventListener('submit',createSalesQuotationDocument);
       const saveRow=form.querySelector('.quotation-save-row');
-      if(saveRow&&!el('cancelQuotationEdit')){const cancel=document.createElement('button');cancel.type='button';cancel.id='cancelQuotationEdit';cancel.className='accounting-small-btn';cancel.textContent='Cancel Edit';cancel.hidden=true;cancel.onclick=resetQuotationEditor;saveRow.appendChild(cancel);}
+      if(saveRow&&!el('cancelQuotationEdit')){const cancel=document.createElement('button');cancel.type='button';cancel.id='cancelQuotationEdit';cancel.className='accounting-small-btn';cancel.textContent='Cancel Edit';cancel.hidden=true;saveRow.appendChild(cancel);}
+      el('cancelQuotationEdit')?.addEventListener('click',resetQuotationEditor);
       el('addQuotationLine')?.addEventListener('click',()=>{const box=el('quotationLines');if(box){box.insertAdjacentHTML('beforeend',quotationLineHtml(box.children.length));updateQuotationTotals();}});
       el('quotationDate')?.addEventListener('change',prepareQuotationNumber);
-      
       el('quotationLogoFile')?.addEventListener('change',e=>uploadQuotationLogo(e.target.files?.[0]).catch(err=>alert(err.message||'Logo upload failed.')));
+      el('qhSearchInput')?.addEventListener('input',renderSalesQuotations);
+      document.querySelectorAll('#view-sales [data-qh-tier]').forEach(btn=>btn.addEventListener('click',()=>{
+        qhState.tier=btn.dataset.qhTier||'all';
+        renderSalesQuotations();
+      }));
     }
     if(el('quotationDate')&&!el('quotationDate').value)el('quotationDate').value=today();
     bindQuotationLines();
@@ -451,15 +473,73 @@
 
   function renderSalesQuotations(){
     const body=el('quotationsBody');if(!body)return;
-    body.innerHTML=state.quotations.map(q=>'<tr><td><b>'+esc(q.quotation_no)+'</b></td><td>'+String(q.quotation_date||'—')+'</td><td>'+esc(q.accounting_partners?.name||'—')+'</td><td>'+esc(q.project_name||'—')+'</td><td class="num">'+money(q.total_amount)+'</td><td><span class="sales-status sales-status-'+String(q.status||'draft').replace('_','-')+'">'+quotationStatusLabel(q.status)+'</span></td><td class="accounting-actions"><button type="button" class="accounting-small-btn sales-q-edit" data-id="'+q.id+'">Edit</button><button type="button" class="accounting-small-btn sales-q-pdf" data-id="'+q.id+'">Print / PDF</button><button type="button" class="accounting-small-btn sales-q-status" data-id="'+q.id+'" data-status="sent">Send</button><button type="button" class="accounting-small-btn sales-q-status" data-id="'+q.id+'" data-status="accepted">Accept</button><button type="button" class="accounting-small-btn sales-q-status" data-id="'+q.id+'" data-status="rejected">Reject</button></td></tr>').join('')||'<tr><td colspan="7" class="accounting-empty">No quotations yet.</td></tr>';
+    const all=state.quotations||[];
+    const total=all.length;
+    const activeCnt=all.filter(q=>qhTierOf(q.status)==='active').length;
+    const draftCnt=all.filter(q=>qhTierOf(q.status)==='draft').length;
+    const voidCnt=all.filter(q=>qhTierOf(q.status)==='void').length;
+
+    if(el('qhCountAll'))el('qhCountAll').textContent=String(total);
+    if(el('qhCountActive'))el('qhCountActive').textContent=String(activeCnt);
+    if(el('qhCountDraft'))el('qhCountDraft').textContent=String(draftCnt);
+    if(el('qhCountVoid'))el('qhCountVoid').textContent=String(voidCnt);
+
+    document.querySelectorAll('#view-sales [data-qh-tier]').forEach(btn=>{
+      const act=(btn.dataset.qhTier||'all')===qhState.tier;
+      btn.classList.toggle('active',act);
+      btn.setAttribute('aria-pressed',act?'true':'false');
+    });
+
+    const term=(el('qhSearchInput')?.value||'').trim().toLowerCase();
+    const rows=all.filter(q=>{
+      if(qhState.tier!=='all'&&qhTierOf(q.status)!==qhState.tier)return false;
+      if(term){
+        const hay=[q.quotation_no,q.accounting_partners?.name,q.project_name,q.reference,q.status,q.quotation_date].join(' ').toLowerCase();
+        if(!hay.includes(term))return false;
+      }
+      return true;
+    }).sort((a,b)=>String(b.quotation_date||'').localeCompare(String(a.quotation_date||''))||qhSeqOf(b)-qhSeqOf(a)||String(b.created_at||'').localeCompare(String(a.created_at||'')));
+
+    if(el('qhSubtitle')){
+      el('qhSubtitle').textContent=`Showing ${rows.length} of ${total} commercial quotations · Edit, print official PDF, or update proposal status.`;
+    }
+
+    body.innerHTML=rows.map(q=>{
+      const st=String(q.status||'draft').toLowerCase();
+      const tier=qhTierOf(st);
+      const rowCls=tier==='void'?' class="is-void-row"':'';
+      return '<tr'+rowCls+'>'+
+        '<td><div class="qh-docno-cell"><span class="qh-doc-no" title="'+esc(q.quotation_no)+'">'+esc(q.quotation_no)+'</span><button type="button" class="qh-copy-btn" data-qh-copy="'+esc(q.quotation_no)+'" title="Copy quotation number" aria-label="Copy '+esc(q.quotation_no)+'">⧉</button></div></td>'+
+        '<td><span class="qh-date">'+esc(clFmtDate(q.quotation_date))+'</span></td>'+
+        '<td><div class="qh-customer" title="'+esc(q.accounting_partners?.name||'')+'">'+esc(q.accounting_partners?.name||'—')+'</div></td>'+
+        '<td><div class="qh-project" title="'+esc(q.project_name||'')+'">'+esc(q.project_name||'—')+'</div></td>'+
+        '<td class="num"><strong class="qh-amount">'+money(q.total_amount)+'</strong></td>'+
+        '<td><span class="sales-status sales-status-'+st.replace('_','-')+'"><i></i>'+esc(quotationStatusLabel(st))+'</span></td>'+
+        '<td style="text-align:right"><div class="qh-row-actions">'+
+          '<button type="button" class="qh-act-btn sales-q-edit" data-id="'+esc(q.id)+'">Edit</button>'+
+          '<button type="button" class="qh-act-btn qh-act-btn--pdf sales-q-pdf" data-id="'+esc(q.id)+'">PDF</button>'+
+          '<select class="qh-status-select sales-q-status-select" data-id="'+esc(q.id)+'" aria-label="Update status for '+esc(q.quotation_no)+'">'+
+            '<option value="" selected>Status ▾</option>'+
+            (st!=='sent'?'<option value="sent">Mark Sent</option>':'')+
+            (st!=='accepted'?'<option value="accepted">Mark Accepted</option>':'')+
+            (st!=='rejected'?'<option value="rejected">Mark Rejected</option>':'')+
+          '</select>'+
+        '</div></td>'+
+      '</tr>';
+    }).join('')||'<tr><td colspan="7" class="accounting-empty">No quotations match your filters.</td></tr>';
+
     body.querySelectorAll('.sales-q-edit').forEach(b=>b.onclick=()=>editSalesQuotation(b.dataset.id));
-    body.querySelectorAll('.sales-q-pdf').forEach(b=>b.onclick=()=>printQuotation(b.dataset.id));body.querySelectorAll('.sales-q-status').forEach(b=>b.onclick=()=>updateSalesQuotationStatus(b.dataset.id,b.dataset.status));
-  }
-  async function updateSalesQuotationStatus(id,status){
-    if(!confirm('Change quotation status to '+quotationStatusLabel(status)+'?'))return;
-    const {error}=await client().from('sales_quotations').update({status,updated_at:new Date().toISOString(),updated_by:window.PILARK_CMS?.user?.id||null}).eq('id',id);
-    if(error)return alert(error.message);
-    await load();
+    body.querySelectorAll('.sales-q-pdf').forEach(b=>b.onclick=()=>printQuotation(b.dataset.id));
+    body.querySelectorAll('.sales-q-status-select').forEach(sel=>sel.onchange=async()=>{
+      const next=sel.value;
+      sel.value='';
+      if(next)await updateSalesQuotationStatus(sel.dataset.id,next);
+    });
+    body.querySelectorAll('[data-qh-copy]').forEach(btn=>btn.onclick=async()=>{
+      try{await navigator.clipboard?.writeText(btn.dataset.qhCopy||'');}catch(_){}
+      btn.classList.add('copied');btn.textContent='✓';
+      setTimeout(()=>{btn.classList.remove('copied');btn.textContent='⧉';},1200);
+    });
   }
   function render(){
     const q=state.orders.filter(o=>['quotation','sent'].includes(o.status)),so=state.orders.filter(o=>o.status==='sales_order');

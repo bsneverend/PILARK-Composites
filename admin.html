@@ -5,7 +5,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800;900&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="admin.css?v=20261218-pic-dd-v16"><link rel="stylesheet" href="whatsapp-inbox.css?v=20261216-wa-fix-v1"><link rel="stylesheet" href="accounting.css?v=20261008-quotation-v1"><link rel="stylesheet" href="bank-reconciliation.css?v=20261006-stable-pre-floating"><link rel="stylesheet" href="sales.css?v=20261104-document-modal-v1"><link rel="stylesheet" href="purchase.css?v=20261116-payment-terms-v1"><link rel="stylesheet" href="inventory.css?v=20261010-product-prices-v1"><link rel="stylesheet" href="odoo-director.css?v=20261008-v3"><link rel="stylesheet" href="virtual-office.css?v=20261217-luxe-v12">
-<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script><script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js"></script><script src="supabase-config.js"></script><script src="cms.js"></script><script src="odoo-director.js?v=20261219-luxe-v1"></script><link rel="stylesheet" href="transaction-input.css?v=20261217-wa-reimb-v3"><link rel="stylesheet" href="letter-editor.css?v=20261219-ruler-v1"><link rel="stylesheet" href="document-register.css?v=20261219-luxe-v1"><link rel="stylesheet" href="company-letters.css?v=20261219-luxe-v1"><link rel="stylesheet" href="finance-executive.css?v=20261219-luxe-v1"></head><body>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script><script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js"></script><script src="supabase-config.js"></script><script src="cms.js"></script><script src="odoo-director.js?v=20261219-luxe-v1"></script><link rel="stylesheet" href="transaction-input.css?v=20261217-wa-reimb-v3"><link rel="stylesheet" href="letter-editor.css?v=20261219-ruler-v1"><link rel="stylesheet" href="document-register.css?v=20261219-luxe-v1"><link rel="stylesheet" href="company-letters.css?v=20261219-luxe-v1"><link rel="stylesheet" href="finance-executive.css?v=20261219-luxe-v2"></head><body>
 <div id="loginView" class="login-view"><div class="login-card"><a class="admin-logo" href="index.html"><img src="assets/pilark-logo.svg" alt="PILARK Composites"></a><div class="eyebrow">PILARK Portal Access</div><h1>Welcome back.</h1><p>Pilih workspace tujuan lalu klik masuk untuk membuka AI Digital Office atau Full CMS &amp; ERP.</p><form id="loginForm" novalidate><div class="login-dest-wrap"><span class="login-dest-label">Masuk ke Workspace</span><div class="login-dest-grid" role="radiogroup" aria-label="Pilih workspace tujuan"><button type="button" class="login-dest-card active" data-login-target="office" aria-pressed="true"><span class="login-dest-ico">🏢</span><b>AI Digital Office</b><small>Full-Screen 3D HQ</small></button><button type="button" class="login-dest-card" data-login-target="cms" aria-pressed="false"><span class="login-dest-ico">⚙</span><b>PILARK CMS &amp; ERP</b><small>Admin · CRM · Finance</small></button></div><input type="hidden" id="loginTargetInput" value="office"></div><div id="loginSessionPill" class="login-session-pill" hidden><div class="login-session-info"><b id="loginSessionEmail">admin@pilarkomposit.com</b><small>Sesi aktif di perangkat ini</small></div><button type="button" id="loginSwitchAccountBtn" class="login-switch-btn">Ganti akun</button></div><div id="loginCredsFields" class="login-creds-fields"><label>Email<input id="adminEmail" type="email" placeholder="admin@pilarkomposit.com" required autocomplete="email"></label><label>Password<input id="adminPassword" type="password" placeholder="Enter password" required autocomplete="current-password"></label></div><button id="loginBtn" class="primary-btn" type="submit">Masuk ke AI Digital Office →</button><div id="loginStatus" class="content-status"></div></form><div class="prototype-note"><b>Secure PILARK Portal</b><span>Satu akun untuk AI Digital Office (3D Spatial HQ) maupun PILARK CMS &amp; ERP. Klik tombol Masuk untuk melanjutkan.</span></div><a class="back-link" href="index.html">← Back to website</a></div></div>
 <div id="adminApp" class="admin-app" hidden><aside class="sidebar"><button id="mobileNavToggle" class="mobile-nav-toggle" type="button" aria-label="Open admin navigation" aria-expanded="false"><span></span><span></span><span></span></button><a class="admin-logo" href="index.html"><img src="assets/pilark-logo-footer.svg" alt="PILARK Composites"></a><div class="sidebar-menu-group" data-menu-group="virtual-office"><button class="sidebar-parent" type="button" data-menu-toggle="virtual-office" aria-expanded="true"><span>✦ AI Virtual Office</span><span class="sidebar-chevron">⌄</span></button><div class="sidebar-children" data-menu-children="virtual-office"><button class="side-link active" data-view="virtual-office">24/7 Command HQ <span id="voApprovalNavBadge" class="chat-unread-badge" hidden>0</span></button></div></div><div class="sidebar-menu-group" data-menu-group="content"><button class="sidebar-parent" type="button" data-menu-toggle="content" aria-expanded="false"><span>Content Management</span><span class="sidebar-chevron">⌄</span></button><div class="sidebar-children" data-menu-children="content"><button class="side-link" data-view="dashboard">Overview</button><button class="side-link" data-view="media">Media Library</button><button class="side-link" data-view="products">Products</button><button class="side-link" data-view="sections">Website Content</button></div></div><div class="sidebar-menu-group" data-menu-group="communication"><button class="sidebar-parent" type="button" data-menu-toggle="communication" aria-expanded="false"><span>Customer Communication</span><span class="sidebar-chevron">⌄</span></button><div class="sidebar-children" data-menu-children="communication"><button class="side-link" data-view="chat">Live Chat <span id="chatUnreadBadge" class="chat-unread-badge" hidden>0</span></button><button class="side-link" data-view="whatsapp">WhatsApp Center <span id="whatsappUnreadBadge" class="chat-unread-badge" hidden>0</span></button></div></div><div class="sidebar-menu-group" data-menu-group="correspondence"><button class="sidebar-parent" type="button" data-menu-toggle="correspondence" aria-expanded="false"><span>Administration &amp; HR/GA</span><span class="sidebar-chevron">⌄</span></button><div class="sidebar-children" data-menu-children="correspondence"><button class="side-link" data-view="document-register">Document Register</button><button class="side-link" data-view="company-letters">Company Letters</button></div></div><div class="sidebar-menu-group" data-menu-group="finance"><button class="sidebar-parent" type="button" data-menu-toggle="finance" aria-expanded="false"><span>Finance</span><span class="sidebar-chevron">⌄</span></button><div class="sidebar-children" data-menu-children="finance"><button class="side-link" data-view="odoo-director-dashboard">Director Dashboard</button><button class="side-link" data-view="general-ledger">General Ledger</button><button class="side-link" data-view="transaction-input">Expense Center</button><button class="side-link" data-view="sales">Sales</button><button class="side-link" data-view="purchase">Purchase</button><button class="side-link" data-view="inventory">Inventory</button></div></div><div class="sidebar-menu-group" data-menu-group="research"><button class="sidebar-parent" type="button" data-menu-toggle="research" aria-expanded="false"><span>Research</span><span class="sidebar-chevron">⌄</span></button><div class="sidebar-children" data-menu-children="research"><button class="side-link" data-view="research-schedule">Schedule</button></div></div><div class="sidebar-menu-group" data-menu-group="settings"><button class="sidebar-parent" type="button" data-menu-toggle="settings" aria-expanded="false"><span>Settings</span><span class="sidebar-chevron">⌄</span></button><div class="sidebar-children" data-menu-children="settings"><button class="side-link" data-view="settings">User Access</button></div></div><div class="sidebar-bottom"><a href="index.html" target="_blank">View website ↗</a><button id="logoutBtn">Logout</button></div></aside>
 <main class="admin-main"><div class="topbar"><div><div class="eyebrow">PILARK Admin</div><h1 id="pageTitle">AI Virtual Office</h1></div><button id="topbarAction" class="preview-btn" type="button">Refresh Data ↻</button></div>
@@ -592,8 +592,32 @@
   </div>
 </div>
 <div class="sales-tab-panel" data-sales-panel="contacts" hidden>
-  <div class="accounting-two-col"><div class="panel"><div class="panel-head"><div><h2>New Customer / Contact</h2><p>Create a customer or business contact for the Sales process. These contacts are also available when creating quotations.</p></div></div><form id="partnerForm" class="accounting-form"><label>Name<input id="partnerName" required placeholder="PT Customer / Vendor"></label><label>Type<select id="partnerType"><option value="customer">Customer</option><option value="vendor">Vendor</option><option value="both">Customer & Vendor</option><option value="other">Other</option></select></label><label>Email<input id="partnerEmail" type="email" placeholder="finance@company.com"></label><label>Phone<input id="partnerPhone" placeholder="+62 …"></label><label>Tax ID / NPWP<input id="partnerTax" placeholder="Optional"></label><label>Address<textarea id="partnerAddress" rows="3" placeholder="Address"></textarea></label><button class="primary-btn" type="submit">Create customer →</button></form></div>
-  <div class="panel"><div class="panel-head"><div><h2>Contacts</h2><p>Customers and business contacts used by Sales and Quotations.</p></div></div><div class="accounting-table-wrap"><table class="accounting-table"><thead><tr><th>Name</th><th>Type</th><th>Email</th><th>Phone</th><th>Tax ID</th></tr></thead><tbody id="salesContactsBody"></tbody></table></div></div></div>
+  <div class="accounting-two-col">
+    <div class="panel">
+      <div class="panel-head"><div><h2>New Customer / Contact</h2><p>Create a customer or business contact for the Sales process. These contacts are also available when creating quotations.</p></div></div>
+      <form id="partnerForm" class="accounting-form">
+        <div class="fin-sub-section">
+          <div class="fin-sub-head"><span class="fin-sub-title"><span class="fin-sub-num">01</span>Entity Identity</span><span class="fin-sub-note">Available in Quotations &amp; Orders</span></div>
+          <label>Name<input id="partnerName" required placeholder="PT Customer / Vendor"></label>
+          <label>Type<select id="partnerType"><option value="customer">Customer</option><option value="vendor">Vendor</option><option value="both">Customer &amp; Vendor</option><option value="other">Other</option></select></label>
+        </div>
+        <div class="fin-sub-section">
+          <div class="fin-sub-head"><span class="fin-sub-title"><span class="fin-sub-num">02</span>Contact &amp; Tax Details</span><span class="fin-sub-note">Billing &amp; NPWP compliance</span></div>
+          <div class="accounting-form-row">
+            <label>Email<input id="partnerEmail" type="email" placeholder="finance@company.com"></label>
+            <label>Phone<input id="partnerPhone" placeholder="+62 …"></label>
+          </div>
+          <label>Tax ID / NPWP<input id="partnerTax" placeholder="Optional"></label>
+          <label>Address<textarea id="partnerAddress" rows="3" placeholder="Address"></textarea></label>
+        </div>
+        <div class="fin-save-bar">
+          <div class="fin-save-hint"><i></i><span>Synced immediately to Quotations &amp; CRM Accounts.</span></div>
+          <div class="fin-save-actions"><button class="primary-btn" type="submit">Create Customer →</button></div>
+        </div>
+      </form>
+    </div>
+    <div class="panel"><div class="panel-head"><div><h2>Contacts</h2><p>Customers and business contacts used by Sales and Quotations.</p></div></div><div class="accounting-table-wrap"><table class="accounting-table"><thead><tr><th>Name</th><th>Type</th><th>Email</th><th>Phone</th><th>Tax ID</th></tr></thead><tbody id="salesContactsBody"></tbody></table></div></div>
+  </div>
 </div>
 
 <div class="sales-tab-panel" data-sales-panel="activities" hidden>
@@ -604,59 +628,109 @@
 <div class="sales-tab-panel" data-sales-panel="quotations" hidden>
   <div class="quotation-workspace">
     <div class="panel quotation-editor-panel">
-      <div class="panel-head"><div><h2>New Quotation</h2><p>Create and edit the complete quotation in one full-width workspace. No accounting entry is posted until it is converted to an invoice.</p></div></div>
+      <div class="panel-head">
+        <div>
+          <h2>New Quotation</h2>
+          <p>Prepare official commercial proposals synchronized with PILARK Master Document Register. No accounting entry is posted until converted to an invoice.</p>
+        </div>
+        <div class="fin-ref-badge" aria-live="polite">
+          <div>
+            <small>Official Quotation No.</small>
+            <b id="quotationRefBadge">—</b>
+          </div>
+        </div>
+      </div>
       <form id="quotationForm" class="accounting-form">
-        <div class="quotation-header-grid">
-          <label>Customer<select id="quotationPartner" required></select></label>
-          <label>Quotation Date<input id="quotationDate" type="date" required></label>
-          <label>Quotation Number<input id="quotationNo" readonly placeholder="Auto-generated"></label>
-          <label>Project<input id="quotationProject" placeholder="Project name / reference"></label>
-          <label class="quotation-reference">Reference<input id="quotationReference" placeholder="Customer RFQ / reference"></label>
+        <div class="fin-sub-section">
+          <div class="fin-sub-head">
+            <span class="fin-sub-title"><span class="fin-sub-num">01</span>Proposal Classification &amp; Reference</span>
+            <span class="fin-sub-note">Unified PILARK numbering · Auto-synchronized</span>
+          </div>
+          <div class="quotation-header-grid">
+            <label>Customer<select id="quotationPartner" required></select></label>
+            <label>Quotation Date<input id="quotationDate" type="date" required></label>
+            <label>Quotation Number (Auto)<input id="quotationNo" readonly placeholder="Auto-generated"></label>
+            <label>Project<input id="quotationProject" placeholder="Project name / reference"></label>
+            <label class="quotation-reference">Customer Reference / RFQ<input id="quotationReference" placeholder="Customer RFQ / tender reference"></label>
+          </div>
         </div>
 
-        <div class="quotation-logo-panel">
-          <div class="quotation-logo-head">
-            <div><strong>Quotation Header Logo</strong><span>Choose the real PILARK Composites logo to appear in the PDF header.</span></div>
+        <div class="fin-sub-section">
+          <div class="fin-sub-head">
+            <span class="fin-sub-title"><span class="fin-sub-num">02</span>Branded PDF Header Identity</span>
             <label class="quotation-logo-upload">+ Upload Logo
               <input id="quotationLogoFile" type="file" accept="image/png,image/jpeg,image/jpg" hidden>
             </label>
           </div>
-          <div id="quotationLogoLibrary" class="quotation-logo-library">
-            <div class="quotation-logo-empty">Loading logo library…</div>
+          <div class="quotation-logo-panel">
+            <div id="quotationLogoLibrary" class="quotation-logo-library">
+              <div class="quotation-logo-empty">Loading logo library…</div>
+            </div>
           </div>
         </div>
 
-        <div class="quotation-items-section">
-          <div class="quotation-section-title"><div><strong>Quotation Items</strong><span>Add products/services and enter the selling price for each item.</span></div><button id="addQuotationLine" type="button" class="accounting-small-btn">+ Add item</button></div>
-          <div class="quotation-line-head">
-            <span>Item Code</span><span>Item Name</span><span>Product Description</span><span>Qty</span><span>UOM</span><span>Unit Price</span><span>Total</span><span></span>
+        <div class="fin-sub-section fin-sub-section--white">
+          <div class="fin-sub-head">
+            <span class="fin-sub-title"><span class="fin-sub-num">03</span>Commercial Line Items &amp; Pricing</span>
+            <button id="addQuotationLine" type="button" class="accounting-small-btn" style="width:auto;height:36px;padding:0 14px;border-radius:10px;background:#07121a;border:1px solid #07121a;color:#fff;font:700 .76rem/1 Inter,sans-serif;white-space:nowrap">+ Add Item</button>
           </div>
-          <div id="quotationLines" class="document-lines quotation-lines"></div>
+          <div class="quotation-items-section">
+            <div class="quotation-line-head">
+              <span>Item Code</span><span>Item Name</span><span>Product Description</span><span>Qty</span><span>UOM</span><span>Unit Price</span><span>Total</span><span></span>
+            </div>
+            <div id="quotationLines" class="document-lines quotation-lines"></div>
+          </div>
+          <div class="quotation-financial-row">
+            <div class="document-total-box quotation-total-box"><span>Subtotal <b id="quotationSubtotal">Rp 0</b></span><span>VAT (11%) <b id="quotationTax">Rp 0</b></span><strong>Grand Total <b id="quotationTotal">Rp 0</b></strong></div>
+          </div>
         </div>
 
-        <div class="quotation-financial-row">
-          <div class="document-total-box quotation-total-box"><span>Subtotal <b id="quotationSubtotal">Rp 0</b></span><span>VAT (11%) <b id="quotationTax">Rp 0</b></span><strong>Total <b id="quotationTotal">Rp 0</b></strong></div>
-        </div>
-
-        <div class="quotation-terms-grid">
-          <label>Time of Delivery<input id="quotationDeliveryTime" value="TBA"></label>
-          <label>Offer Period<input id="quotationOfferPeriod" value="Price could be changed without any prior notice"></label>
-          <label>Delivery Term<input id="quotationDeliveryTerm"></label>
-          <label>Warranty<input id="quotationWarranty" value="1 Year"></label>
-          <label class="quotation-wide">Notes<textarea id="quotationNotes" rows="3"></textarea></label>
-          <label class="quotation-wide">Terms &amp; Conditions<textarea id="quotationTerms" rows="7">1. Above costs are includes the Loading cost at PT. Panca Integra Laguna Reksa Warehouse.
+        <div class="fin-sub-section">
+          <div class="fin-sub-head">
+            <span class="fin-sub-title"><span class="fin-sub-num">04</span>Commercial Terms &amp; Signatory</span>
+            <span class="fin-sub-note">Rendered on official quotation PDF</span>
+          </div>
+          <div class="quotation-terms-grid">
+            <label>Time of Delivery<input id="quotationDeliveryTime" value="TBA"></label>
+            <label>Offer Period<input id="quotationOfferPeriod" value="Price could be changed without any prior notice"></label>
+            <label>Delivery Term<input id="quotationDeliveryTerm" placeholder="e.g. Franco Jakarta / Ex-Works"></label>
+            <label>Warranty<input id="quotationWarranty" value="1 Year"></label>
+            <label class="quotation-wide">Notes<textarea id="quotationNotes" rows="3" placeholder="Optional commercial or technical notes…"></textarea></label>
+            <label class="quotation-wide">Terms &amp; Conditions<textarea id="quotationTerms" rows="7">1. Above costs are includes the Loading cost at PT. Panca Integra Laguna Reksa Warehouse.
 2. Every event of late payment will incur 0.1% / day and maximum pinalty of 10% of the total Purchase Order.
 3. Any disputes arising from the implementation of the activities referred to in this Proposal Offer, all parties involved will resolve by deliberation to reach consensus. If the process of deliberation and consensus does not occur, all parties involved agree to resolve it by choosing legal common law in Central Jakarta District Court. The laws governing this agreement is the Law of the Republic of Indonesia.
 4. PT. Panca Integra Laguna Reksa will not be responsible for problems resulting from external causes such as accident, abuse, misuse, mishandling, negligence, fire, water damage, theft, vandalism, riot, explosion, natural disaster, or other external causes unrelated to product performance.</textarea></label>
-          <label>Salesperson / Signatory<input id="quotationSalesperson" value="Sales Engineer"></label>
+            <label>Salesperson / Signatory<input id="quotationSalesperson" value="Sales Engineer"></label>
+          </div>
         </div>
-        <div class="quotation-save-row"><button class="primary-btn" type="submit">Save Quotation →</button></div>
+
+        <div class="fin-save-bar quotation-save-row">
+          <div class="fin-save-hint"><i></i><span>Saved quotations are immediately logged in the PILARK Master Document Register.</span></div>
+          <div class="fin-save-actions">
+            <button id="cancelQuotationEdit" type="button" class="accounting-small-btn" hidden>Cancel Edit</button>
+            <button class="primary-btn" type="submit">Save Quotation →</button>
+          </div>
+        </div>
       </form>
     </div>
 
     <div class="panel quotation-history-panel">
-      <div class="panel-head"><div><h2>Quotation History</h2><p>All saved quotations and their current status. Print, send, accept or reject from here.</p></div></div>
-      <div class="accounting-table-wrap"><table class="accounting-table quotation-history-table"><thead><tr><th>Number</th><th>Date</th><th>Customer</th><th>Project</th><th class="num">Total</th><th>Status</th><th>Actions</th></tr></thead><tbody id="quotationsBody"></tbody></table></div>
+      <div class="panel-head">
+        <div>
+          <h2>Quotation Register</h2>
+          <p id="qhSubtitle">All saved commercial quotations · Edit, print official PDF, or update proposal status.</p>
+        </div>
+        <div class="qh-tier-tabs" role="tablist" aria-label="Filter quotations by status">
+          <button type="button" class="qh-tier-tab active" data-qh-tier="all">All <span class="qh-tier-count" id="qhCountAll">0</span></button>
+          <button type="button" class="qh-tier-tab" data-qh-tier="active">Sent / Accepted <span class="qh-tier-count" id="qhCountActive">0</span></button>
+          <button type="button" class="qh-tier-tab" data-qh-tier="draft">Drafts <span class="qh-tier-count" id="qhCountDraft">0</span></button>
+          <button type="button" class="qh-tier-tab" data-qh-tier="void">Rejected / Void <span class="qh-tier-count" id="qhCountVoid">0</span></button>
+        </div>
+      </div>
+      <div class="qh-toolbar">
+        <input id="qhSearchInput" type="search" placeholder="Search quotation no., customer, or project…">
+      </div>
+      <div class="accounting-table-wrap"><table class="accounting-table quotation-history-table"><thead><tr><th>Number</th><th>Date</th><th>Customer</th><th>Project</th><th class="num">Total Value</th><th>Status</th><th style="text-align:right">Actions</th></tr></thead><tbody id="quotationsBody"></tbody></table></div>
     </div>
   </div>
 </div>
@@ -1118,13 +1192,26 @@
       <div class="panel">
         <div class="panel-head"><div><h2>Inventory Adjustment</h2><p>Correct physical stock differences with an accounting entry.</p></div></div>
         <form id="inventoryAdjustmentForm" class="accounting-form">
-          <label>Product<select id="inventoryAdjustmentProduct" required></select></label>
-          <label>Warehouse<select id="inventoryAdjustmentLocation" required></select></label>
-          <label>Adjustment type<select id="inventoryAdjustmentType"><option value="increase">Increase stock</option><option value="decrease">Decrease stock</option></select></label>
-          <label>Quantity<input id="inventoryAdjustmentQty" type="number" min="0.0001" step="0.0001" required placeholder="0"></label>
-          <label>Unit cost (IDR)<input id="inventoryAdjustmentCost" type="number" min="0" step="0.01" placeholder="Required for increase if no standard cost"></label>
-          <label>Reason<textarea id="inventoryAdjustmentReason" rows="3" required placeholder="Physical count correction, damaged goods, stock found, etc."></textarea></label>
-          <button class="primary-btn" type="submit">Post Adjustment</button>
+          <div class="fin-sub-section">
+            <div class="fin-sub-head"><span class="fin-sub-title"><span class="fin-sub-num">01</span>Product &amp; Warehouse Movement</span><span class="fin-sub-note">Main stock ledger</span></div>
+            <label>Product<select id="inventoryAdjustmentProduct" required></select></label>
+            <div class="accounting-form-row">
+              <label>Warehouse<select id="inventoryAdjustmentLocation" required></select></label>
+              <label>Adjustment type<select id="inventoryAdjustmentType"><option value="increase">Increase stock</option><option value="decrease">Decrease stock</option></select></label>
+            </div>
+          </div>
+          <div class="fin-sub-section">
+            <div class="fin-sub-head"><span class="fin-sub-title"><span class="fin-sub-num">02</span>Quantity, Valuation &amp; Audit Reason</span><span class="fin-sub-note">Auto-posts accounting entry</span></div>
+            <div class="accounting-form-row">
+              <label>Quantity<input id="inventoryAdjustmentQty" type="number" min="0.0001" step="0.0001" required placeholder="0"></label>
+              <label>Unit cost (IDR)<input id="inventoryAdjustmentCost" type="number" min="0" step="0.01" placeholder="Required for increase if no standard cost"></label>
+            </div>
+            <label>Reason<textarea id="inventoryAdjustmentReason" rows="3" required placeholder="Physical count correction, damaged goods, stock found, etc."></textarea></label>
+          </div>
+          <div class="fin-save-bar">
+            <div class="fin-save-hint"><i></i><span>Adjustment posts immediately to Stock Card &amp; Inventory Valuation.</span></div>
+            <div class="fin-save-actions"><button class="primary-btn" type="submit">Post Adjustment →</button></div>
+          </div>
         </form>
       </div>
       <div class="panel">
@@ -1212,72 +1299,96 @@
   <div class="panel">
     <div class="panel-head"><div><h2>New Transaction</h2><p>Receipt → AI extraction → review → accounting rule → Odoo journal.</p></div></div>
     <form id="transactionInputForm" class="accounting-form">
-      <div class="accounting-form-row">
-        <label>Transaction Type
-          <select id="transactionInputType">
-            <option value="reimbursement">Employee Expense / Reimbursement</option>
-          </select>
-        </label>
-        <label>Date<input id="transactionInputDate" type="date" required></label>
+      <div class="fin-sub-section">
+        <div class="fin-sub-head">
+          <span class="fin-sub-title"><span class="fin-sub-num">01</span>Transaction Classification &amp; Value</span>
+          <span class="fin-sub-note">Mapped to Odoo Expense categories</span>
+        </div>
+        <div class="accounting-form-row">
+          <label>Transaction Type
+            <select id="transactionInputType">
+              <option value="reimbursement">Employee Expense / Reimbursement</option>
+            </select>
+          </label>
+          <label>Date<input id="transactionInputDate" type="date" required></label>
+        </div>
+        <div class="accounting-form-row">
+          <label>Odoo Expense Category<select id="transactionInputProduct" required><option value="">Loading Odoo expense categories…</option></select><small class="field-help">Uses the Expense categories configured in Odoo.</small></label>
+          <label>Amount (IDR)<input id="transactionInputAmount" type="number" min="0" step="0.01" required value="0"></label>
+        </div>
       </div>
-      <div class="accounting-form-row">
-        <label>Odoo Expense Category<select id="transactionInputProduct" required><option value="">Loading Odoo expense categories…</option></select><small class="field-help">Uses the Expense categories configured in Odoo.</small></label>
-        <label>Amount (IDR)<input id="transactionInputAmount" type="number" min="0" step="0.01" required value="0"></label>
+
+      <div class="fin-sub-section">
+        <div class="fin-sub-head">
+          <span class="fin-sub-title"><span class="fin-sub-num">02</span>Submitter, Beneficiary &amp; Odoo Mapping</span>
+          <span class="fin-sub-note">Controls liability account &amp; employee linkage</span>
+        </div>
+        <div class="accounting-form-row">
+          <label>Submitted By<input id="transactionInputRequester" placeholder="Logged-in CMS user" readonly></label>
+          <label>Input Role
+            <select id="transactionInputSubmitterRole">
+              <option value="employee">Employee / Staff</option>
+              <option value="finance">Finance / Accounting</option>
+              <option value="manager">Manager</option>
+              <option value="director">Director</option>
+            </select>
+          </label>
+        </div>
+        <div class="accounting-form-row">
+          <label>Beneficiary Role
+            <select id="transactionInputBeneficiaryRole">
+              <option value="employee">Employee / Staff</option>
+              <option value="director">Director</option>
+            </select>
+            <small class="field-help">Determines the liability account for reimbursement/payment.</small>
+          </label>
+          <label>Beneficiary Name / Partner
+            <select id="transactionInputPartner" required>
+              <option value="">Select beneficiary / partner…</option>
+            </select>
+            <small class="field-help">For Expenses, this must match an Odoo employee.</small>
+          </label>
+        </div>
+        <div class="accounting-form-row">
+          <label>Odoo Employee<select id="transactionInputEmployee" required><option value="">Select Odoo employee…</option></select><small class="field-help">The expense will be created under this employee in Odoo.</small></label>
+          <label>Reference<input id="transactionInputReference" placeholder="Receipt / expense reference"></label>
+        </div>
+        <label>Description<textarea id="transactionInputDescription" rows="3" placeholder="Purpose / expense description"></textarea></label>
       </div>
-      <div class="accounting-form-row">
-        <label>Submitted By<input id="transactionInputRequester" placeholder="Logged-in CMS user" readonly></label>
-        <label>Input Role
-          <select id="transactionInputSubmitterRole">
-            <option value="employee">Employee / Staff</option>
-            <option value="finance">Finance / Accounting</option>
-            <option value="manager">Manager</option>
-            <option value="director">Director</option>
-          </select>
-        </label>
+
+      <div class="fin-sub-section fin-sub-section--white">
+        <div class="fin-sub-head">
+          <span class="fin-sub-title"><span class="fin-sub-num">03</span>Receipt Supporting Document &amp; AI Extraction</span>
+          <span class="fin-sub-note">Clara AI OCR · JPG, PNG, PDF</span>
+        </div>
+        <div class="transaction-rule-card">
+          <div class="eyebrow">Odoo Expense Workflow</div>
+          <b id="transactionInputRuleTitle">Send to Odoo Expenses</b>
+          <span id="transactionInputRuleText">PILARK CMS sends the expense to Odoo Expenses. Approval, posting and reimbursement remain under the Odoo Finance / Manager workflow.</span>
+        </div>
+        <div hidden aria-hidden="true">
+          <select id="transactionInputJournal"><option value=""></option></select>
+          <select id="transactionInputDebitAccount"><option value=""></option></select>
+          <select id="transactionInputCreditAccount"><option value=""></option></select>
+        </div>
+        <div class="transaction-receipt-box">
+          <div><div><b>Receipt / Supporting Document</b><span id="transactionReceiptName">No file selected</span></div><label class="accounting-small-btn transaction-file-btn">Choose Image<input id="transactionReceipt" type="file" accept="image/*,application/pdf" hidden></label></div>
+          <button id="transactionScanBtn" class="primary-btn" type="button">✦ Scan Receipt with AI</button>
+        </div>
+        <div id="transactionStoredReceiptBar" class="wa-stored-receipt-bar" hidden>
+          <span id="transactionStoredReceiptLabel">Stored WA receipt attached</span>
+          <button id="transactionViewStoredReceipt" type="button" class="wa-dir-btn is-primary">View Original Receipt ↗</button>
+        </div>
+        <div id="transactionScanStatus" class="content-status"></div>
+        <div id="transactionInputStatus" class="content-status"></div>
       </div>
-      <div class="accounting-form-row">
-        <label>Beneficiary Role
-          <select id="transactionInputBeneficiaryRole">
-            <option value="employee">Employee / Staff</option>
-            <option value="director">Director</option>
-          </select>
-          <small class="field-help">Determines the liability account for reimbursement/payment.</small>
-        </label>
-        <label>Beneficiary Name / Partner
-          <select id="transactionInputPartner" required>
-            <option value="">Select beneficiary / partner…</option>
-          </select>
-          <small class="field-help">For Expenses, this must match an Odoo employee.</small>
-        </label>
-      </div>
-      <div class="accounting-form-row">
-        <label>Odoo Employee<select id="transactionInputEmployee" required><option value="">Select Odoo employee…</option></select><small class="field-help">The expense will be created under this employee in Odoo.</small></label>
-        <label>Reference<input id="transactionInputReference" placeholder="Receipt / expense reference"></label>
-      </div>
-      <label>Description<textarea id="transactionInputDescription" rows="3" placeholder="Purpose / expense description"></textarea></label>
-      <div class="transaction-rule-card">
-        <div class="eyebrow">Odoo Expense Workflow</div>
-        <b id="transactionInputRuleTitle">Send to Odoo Expenses</b>
-        <span id="transactionInputRuleText">PILARK CMS sends the expense to Odoo Expenses. Approval, posting and reimbursement remain under the Odoo Finance / Manager workflow.</span>
-      </div>
-      <div hidden aria-hidden="true">
-        <select id="transactionInputJournal"><option value=""></option></select>
-        <select id="transactionInputDebitAccount"><option value=""></option></select>
-        <select id="transactionInputCreditAccount"><option value=""></option></select>
-      </div>
-      <div class="transaction-receipt-box">
-        <div><div><b>Receipt / Supporting Document</b><span id="transactionReceiptName">No file selected</span></div><label class="accounting-small-btn transaction-file-btn">Choose Image<input id="transactionReceipt" type="file" accept="image/*,application/pdf" hidden></label></div>
-        <button id="transactionScanBtn" class="primary-btn" type="button">✦ Scan Receipt with AI</button>
-      </div>
-      <div id="transactionStoredReceiptBar" class="wa-stored-receipt-bar" hidden>
-        <span id="transactionStoredReceiptLabel">Stored WA receipt attached</span>
-        <button id="transactionViewStoredReceipt" type="button" class="wa-dir-btn is-primary">View Original Receipt ↗</button>
-      </div>
-      <div id="transactionScanStatus" class="content-status"></div>
-      <div id="transactionInputStatus" class="content-status"></div>
-      <div class="transaction-form-actions">
-        <button id="transactionSaveDraft" class="accounting-small-btn" type="button">Save Draft</button>
-        <button id="transactionPost" class="primary-btn" type="submit">Send to Odoo Expenses →</button>
+
+      <div class="fin-save-bar">
+        <div class="fin-save-hint"><i></i><span>No journal posted locally — submitted straight to Odoo Expenses approval queue.</span></div>
+        <div class="fin-save-actions transaction-form-actions">
+          <button id="transactionSaveDraft" class="accounting-small-btn" type="button">Save Draft</button>
+          <button id="transactionPost" class="primary-btn" type="submit">Send to Odoo Expenses →</button>
+        </div>
       </div>
     </form>
   </div>
@@ -1340,32 +1451,41 @@
       <div class="panel-head"><div><h2 id="waEmpDirFormTitle">Add Employee WhatsApp</h2><p>Daftarkan nomor WA karyawan dan hubungkan dengan profil Odoo Employee.</p></div></div>
       <form id="waEmpDirForm" class="accounting-form">
         <input id="waEmpDirId" type="hidden">
-        <label>Employee Full Name<input id="waEmpDirName" required maxlength="120" placeholder="Contoh: Budi Santoso"></label>
-        <label>WhatsApp Number<input id="waEmpDirPhone" type="tel" required maxlength="24" placeholder="Contoh: 081234567890 atau 6281234567890"><small class="field-help">Otomatis dinormalisasi ke format internasional 628xxx.</small></label>
-        <div class="accounting-form-row">
-          <label>Department<input id="waEmpDirDept" maxlength="80" placeholder="Contoh: Sales / Engineering / Ops"></label>
-          <label>Role
-            <select id="waEmpDirRole">
-              <option value="employee">Employee / Staff</option>
-              <option value="finance">Finance / Accounting</option>
-              <option value="manager">Manager</option>
-              <option value="director">Director</option>
-            </select>
-          </label>
+        <div class="fin-sub-section">
+          <div class="fin-sub-head"><span class="fin-sub-title"><span class="fin-sub-num">01</span>Employee Identity &amp; WhatsApp</span><span class="fin-sub-note">Auto-normalized to 628xxx</span></div>
+          <label>Employee Full Name<input id="waEmpDirName" required maxlength="120" placeholder="Contoh: Budi Santoso"></label>
+          <label>WhatsApp Number<input id="waEmpDirPhone" type="tel" required maxlength="24" placeholder="Contoh: 081234567890 atau 6281234567890"><small class="field-help">Otomatis dinormalisasi ke format internasional 628xxx.</small></label>
+          <div class="accounting-form-row">
+            <label>Department<input id="waEmpDirDept" maxlength="80" placeholder="Contoh: Sales / Engineering / Ops"></label>
+            <label>Role
+              <select id="waEmpDirRole">
+                <option value="employee">Employee / Staff</option>
+                <option value="finance">Finance / Accounting</option>
+                <option value="manager">Manager</option>
+                <option value="director">Director</option>
+              </select>
+            </label>
+          </div>
         </div>
-        <label>Linked Odoo Employee
-          <select id="waEmpDirOdooEmp"><option value="">Optional — select Odoo employee…</option></select>
-          <small class="field-help">Agar draft reimburse otomatis terisi Odoo Employee-nya.</small>
-        </label>
-        <label>Linked Beneficiary / Partner (Odoo)
-          <select id="waEmpDirOdooPartner"><option value="">Optional — select Odoo partner…</option></select>
-        </label>
-        <label>Notes<input id="waEmpDirNotes" maxlength="200" placeholder="Catatan opsional"></label>
-        <label class="wa-dir-check"><input id="waEmpDirActive" type="checkbox" checked><span>Active (izinkan kirim reimburse via WhatsApp)</span></label>
-        <div id="waEmpDirStatus" class="content-status"></div>
-        <div class="transaction-form-actions">
-          <button id="waEmpDirCancelBtn" type="button" class="accounting-small-btn" hidden>Cancel Edit</button>
-          <button id="waEmpDirSaveBtn" type="submit" class="primary-btn">Save Employee →</button>
+        <div class="fin-sub-section">
+          <div class="fin-sub-head"><span class="fin-sub-title"><span class="fin-sub-num">02</span>Odoo Linkage &amp; Authorization</span><span class="fin-sub-note">Auto-fills reimbursement drafts</span></div>
+          <label>Linked Odoo Employee
+            <select id="waEmpDirOdooEmp"><option value="">Optional — select Odoo employee…</option></select>
+            <small class="field-help">Agar draft reimburse otomatis terisi Odoo Employee-nya.</small>
+          </label>
+          <label>Linked Beneficiary / Partner (Odoo)
+            <select id="waEmpDirOdooPartner"><option value="">Optional — select Odoo partner…</option></select>
+          </label>
+          <label>Notes<input id="waEmpDirNotes" maxlength="200" placeholder="Catatan opsional"></label>
+          <label class="wa-dir-check"><input id="waEmpDirActive" type="checkbox" checked><span>Active (izinkan kirim reimburse via WhatsApp)</span></label>
+          <div id="waEmpDirStatus" class="content-status"></div>
+        </div>
+        <div class="fin-save-bar">
+          <div class="fin-save-hint"><i></i><span>Recognized instantly by Clara AI on PILARK WhatsApp.</span></div>
+          <div class="fin-save-actions transaction-form-actions">
+            <button id="waEmpDirCancelBtn" type="button" class="accounting-small-btn" hidden>Cancel Edit</button>
+            <button id="waEmpDirSaveBtn" type="submit" class="primary-btn">Save Employee →</button>
+          </div>
         </div>
       </form>
     </div>
@@ -1393,55 +1513,67 @@
     <div class="panel">
       <div class="panel-head"><div><h2>New Payment Request Form (PRF)</h2><p>Buat draft PRF PO atau Non-PO secara manual, atau minta Clara via WhatsApp.</p></div></div>
       <form id="prfCreateForm" class="accounting-form">
-        <div class="accounting-form-row">
-          <label>Category
-            <select id="prfCategory">
-              <option value="po_dp">PO Down Payment (DP)</option>
-              <option value="po_pelunasan">PO Pelunasan / Settlement</option>
-              <option value="vendor_bill">Vendor Bill / Invoice</option>
-              <option value="vendor_payment" selected>Pembayaran Vendor / Supplier</option>
-              <option value="operational">Biaya Operasional / Jasa</option>
-              <option value="reimbursement_batch">Batch Reimbursement (ERF)</option>
-              <option value="other">Lainnya</option>
-            </select>
-          </label>
-          <label>Link Purchase Order (Optional)
-            <select id="prfPoSelect"><option value="">Non-PO / Direct Payment…</option></select>
-          </label>
+        <div class="fin-sub-section">
+          <div class="fin-sub-head"><span class="fin-sub-title"><span class="fin-sub-num">01</span>Payment Category &amp; PO Linkage</span><span class="fin-sub-note">Auto-numbered in Master Register</span></div>
+          <div class="accounting-form-row">
+            <label>Category
+              <select id="prfCategory">
+                <option value="po_dp">PO Down Payment (DP)</option>
+                <option value="po_pelunasan">PO Pelunasan / Settlement</option>
+                <option value="vendor_bill">Vendor Bill / Invoice</option>
+                <option value="vendor_payment" selected>Pembayaran Vendor / Supplier</option>
+                <option value="operational">Biaya Operasional / Jasa</option>
+                <option value="reimbursement_batch">Batch Reimbursement (ERF)</option>
+                <option value="other">Lainnya</option>
+              </select>
+            </label>
+            <label>Link Purchase Order (Optional)
+              <select id="prfPoSelect"><option value="">Non-PO / Direct Payment…</option></select>
+            </label>
+          </div>
         </div>
-        <div class="accounting-form-row">
-          <label>Payee / Vendor Name<input id="prfPayeeName" required maxlength="160" placeholder="Contoh: PT Harsa Avirodha Nawasena"></label>
-          <label>PRF Date<input id="prfDate" type="date" required></label>
+        <div class="fin-sub-section">
+          <div class="fin-sub-head"><span class="fin-sub-title"><span class="fin-sub-num">02</span>Payee, Schedule &amp; Amount</span><span class="fin-sub-note">Supports DP, Termin &amp; Pelunasan</span></div>
+          <div class="accounting-form-row">
+            <label>Payee / Vendor Name<input id="prfPayeeName" required maxlength="160" placeholder="Contoh: PT Harsa Avirodha Nawasena"></label>
+            <label>PRF Date<input id="prfDate" type="date" required></label>
+          </div>
+          <div class="accounting-form-row">
+            <label>Payment Stage
+              <select id="prfStage">
+                <option value="FULL">Full Payment</option>
+                <option value="DP">DP (Down Payment)</option>
+                <option value="PELUNASAN">Pelunasan</option>
+                <option value="TERMIN">Termin</option>
+                <option value="OTHER">Other</option>
+              </select>
+            </label>
+            <label>Percentage % (Optional)<input id="prfPercentage" type="number" min="0" max="100" step="0.01" placeholder="e.g. 35 or 65"></label>
+          </div>
+          <div class="accounting-form-row">
+            <label>Total Amount (IDR)<input id="prfAmount" type="number" min="1" step="0.01" required placeholder="0"></label>
+            <label>Due Date (Optional)<input id="prfDueDate" type="date"></label>
+          </div>
+          <label>Purpose / Perihal Pembayaran<input id="prfPurpose" required maxlength="240" placeholder="Contoh: Pelunasan 65% PO.007.1111.26 Fabrikasi Roll Plate"></label>
         </div>
-        <div class="accounting-form-row">
-          <label>Payment Stage
-            <select id="prfStage">
-              <option value="FULL">Full Payment</option>
-              <option value="DP">DP (Down Payment)</option>
-              <option value="PELUNASAN">Pelunasan</option>
-              <option value="TERMIN">Termin</option>
-              <option value="OTHER">Other</option>
-            </select>
-          </label>
-          <label>Percentage % (Optional)<input id="prfPercentage" type="number" min="0" max="100" step="0.01" placeholder="e.g. 35 or 65"></label>
+        <div class="fin-sub-section fin-sub-section--white">
+          <div class="fin-sub-head"><span class="fin-sub-title"><span class="fin-sub-num">03</span>Bank Transfer Details &amp; Reference</span><span class="fin-sub-note">Printed on official A4 PRF PDF</span></div>
+          <div class="accounting-form-row">
+            <label>Bank Name<input id="prfBankName" maxlength="80" placeholder="Contoh: Bank Mandiri / BCA"></label>
+            <label>Account Number<input id="prfBankAccount" maxlength="60" placeholder="No. Rekening tujuan"></label>
+          </div>
+          <div class="accounting-form-row">
+            <label>Account Holder (a.n.)<input id="prfBankHolder" maxlength="140" placeholder="Nama pemilik rekening"></label>
+            <label>Invoice / Bill Ref (Optional)<input id="prfReference" maxlength="120" placeholder="No. Invoice / BILL Odoo"></label>
+          </div>
+          <label>Notes / Instructions<input id="prfNotes" maxlength="300" placeholder="Catatan tambahan opsional"></label>
+          <div id="prfFormStatus" class="content-status"></div>
         </div>
-        <div class="accounting-form-row">
-          <label>Total Amount (IDR)<input id="prfAmount" type="number" min="1" step="0.01" required placeholder="0"></label>
-          <label>Due Date (Optional)<input id="prfDueDate" type="date"></label>
-        </div>
-        <label>Purpose / Perihal Pembayaran<input id="prfPurpose" required maxlength="240" placeholder="Contoh: Pelunasan 65% PO.007.1111.26 Fabrikasi Roll Plate"></label>
-        <div class="accounting-form-row">
-          <label>Bank Name<input id="prfBankName" maxlength="80" placeholder="Contoh: Bank Mandiri / BCA"></label>
-          <label>Account Number<input id="prfBankAccount" maxlength="60" placeholder="No. Rekening tujuan"></label>
-        </div>
-        <div class="accounting-form-row">
-          <label>Account Holder (a.n.)<input id="prfBankHolder" maxlength="140" placeholder="Nama pemilik rekening"></label>
-          <label>Invoice / Bill Ref (Optional)<input id="prfReference" maxlength="120" placeholder="No. Invoice / BILL Odoo"></label>
-        </div>
-        <label>Notes / Instructions<input id="prfNotes" maxlength="300" placeholder="Catatan tambahan opsional"></label>
-        <div id="prfFormStatus" class="content-status"></div>
-        <div class="transaction-form-actions">
-          <button id="prfCreateBtn" type="submit" class="primary-btn">Create PRF Draft →</button>
+        <div class="fin-save-bar">
+          <div class="fin-save-hint"><i></i><span>Assigns official PRF sequence number &amp; generates printable A4 PDF.</span></div>
+          <div class="fin-save-actions transaction-form-actions">
+            <button id="prfCreateBtn" type="submit" class="primary-btn">Create PRF Draft →</button>
+          </div>
         </div>
       </form>
     </div>
@@ -1968,4 +2100,4 @@
     <div id="letterPreviewViewport" class="lw-preview-viewport"></div>
   </div>
 </div>
-<script src="admin.js?v=20261218-pic-dd-v8"></script><script src="whatsapp-inbox.js?v=20261217-clara-v6"></script><script src="letter-editor.js?v=20261219-ruler-v2"></script><script src="sales.js?v=20261219-luxe-v1"></script><script src="purchase.js?v=20261116-payment-terms-v1"></script><script src="inventory.js?v=20261010-product-prices-v2"></script><script src="bank-reconciliation.js?v=20261006-stable-pre-floating"></script><script src="general-ledger.js?v=20261219-luxe-v1"></script><script src="transaction-input.js?v=20261218-prf-v1"></script><script src="document-register.js?v=20261219-luxe-v2"></script><script src="https://cdn.jsdelivr.net/npm/three@0.147.0/build/three.min.js"></script><script src="virtual-office-3d.js?v=20261217-props-v9"></script><script src="virtual-office.js?v=20261218-qa-v38"></script></body></html>
+<script src="admin.js?v=20261218-pic-dd-v8"></script><script src="whatsapp-inbox.js?v=20261217-clara-v6"></script><script src="letter-editor.js?v=20261219-ruler-v2"></script><script src="sales.js?v=20261219-luxe-v2"></script><script src="purchase.js?v=20261116-payment-terms-v1"></script><script src="inventory.js?v=20261010-product-prices-v2"></script><script src="bank-reconciliation.js?v=20261006-stable-pre-floating"></script><script src="general-ledger.js?v=20261219-luxe-v1"></script><script src="transaction-input.js?v=20261218-prf-v1"></script><script src="document-register.js?v=20261219-luxe-v2"></script><script src="https://cdn.jsdelivr.net/npm/three@0.147.0/build/three.min.js"></script><script src="virtual-office-3d.js?v=20261217-props-v9"></script><script src="virtual-office.js?v=20261218-qa-v38"></script></body></html>

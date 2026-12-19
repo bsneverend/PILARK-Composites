@@ -432,10 +432,10 @@
 }
 
 /* --- Unified Form Inputs & Executive Primary Buttons --- */
-:is(#view-general-ledger,#view-transaction-input,#view-sales,#view-purchase,#view-inventory) .accounting-form label,
+:is(#view-general-ledger,#view-transaction-input,#view-sales,#view-purchase,#view-inventory) .accounting-form label:not(.quotation-logo-upload):not(.transaction-file-btn):not(.wa-dir-check),
 #view-general-ledger .ledger-filter-grid label,
 #view-inventory .inventory-card-filter label{
-  font-size:.71rem;
+  font-size:.7rem;
   font-weight:800;
   letter-spacing:.05em;
   text-transform:uppercase;
@@ -457,6 +457,154 @@
   outline:none;
   border-color:#08a6e8;
   box-shadow:0 0 0 3px rgba(8,166,232,.13);
+}
+
+/* Shared Numbered Architectural Sub-Section Card (for Quotations, Expense, PRF, Adjustments) */
+.fin-sub-section{
+  background:#f8fbfd;
+  border:1px solid #e3edf4;
+  border-radius:16px;
+  padding:16px 18px 18px;
+  display:grid;
+  gap:13px;
+  min-width:0;
+  margin-bottom:14px;
+}
+.fin-sub-section--white{
+  background:#fff;
+  border-color:#dce8f0;
+}
+.fin-sub-head{
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:12px;
+  flex-wrap:wrap;
+  padding-bottom:10px;
+  border-bottom:1px solid #e6eff5;
+}
+.fin-sub-title{
+  display:inline-flex;
+  align-items:center;
+  gap:9px;
+  font-size:.75rem;
+  font-weight:800;
+  letter-spacing:.075em;
+  text-transform:uppercase;
+  color:#0c2231;
+}
+.fin-sub-num{
+  display:inline-flex;
+  align-items:center;
+  justify-content:center;
+  width:22px;
+  height:22px;
+  border-radius:7px;
+  background:#07121a;
+  color:#f2d792;
+  font-family:"Space Grotesk",Inter,sans-serif;
+  font-size:.69rem;
+  font-weight:700;
+  flex:0 0 auto;
+}
+.fin-sub-note{
+  font-size:.73rem;
+  font-weight:600;
+  color:#6c8290;
+}
+.fin-ref-badge{
+  display:inline-flex;
+  align-items:center;
+  gap:10px;
+  padding:8px 14px;
+  border-radius:13px;
+  background:linear-gradient(135deg,#07131d 0%,#0f2737 100%);
+  border:1px solid rgba(148,197,220,.26);
+  color:#fff;
+  box-shadow:0 8px 20px rgba(7,18,26,.14);
+}
+.fin-ref-badge small{
+  display:block;
+  font-size:.59rem;
+  font-weight:800;
+  letter-spacing:.1em;
+  text-transform:uppercase;
+  color:#f2d792;
+  line-height:1.1;
+}
+.fin-ref-badge b{
+  display:block;
+  margin-top:2px;
+  font-family:"Space Grotesk",Inter,sans-serif;
+  font-size:.93rem;
+  font-weight:700;
+  color:#fff;
+  font-variant-numeric:tabular-nums;
+}
+
+/* Shared Executive Save Action Footer */
+.fin-save-bar{
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:14px;
+  flex-wrap:wrap;
+  padding:15px 18px;
+  margin-top:8px;
+  border-radius:16px;
+  background:linear-gradient(180deg,#f5f9fc 0%,#eef5fa 100%);
+  border:1px solid #dce8f0;
+}
+.fin-save-hint{
+  display:flex;
+  align-items:center;
+  gap:8px;
+  font-size:.77rem;
+  font-weight:600;
+  color:#4f6675;
+}
+.fin-save-hint i{
+  width:7px;
+  height:7px;
+  border-radius:50%;
+  background:#08a6e8;
+  flex:0 0 auto;
+}
+.fin-save-actions{
+  display:flex;
+  align-items:center;
+  gap:10px;
+  flex-wrap:wrap;
+}
+.fin-save-actions .primary-btn,
+.fin-save-actions .accounting-small-btn{
+  width:auto!important;
+  min-width:0!important;
+  height:42px;
+  min-height:42px;
+  padding:0 20px!important;
+  border-radius:12px!important;
+  white-space:nowrap;
+  display:inline-flex!important;
+  align-items:center;
+  justify-content:center;
+  font:700 .81rem/1 Inter,sans-serif!important;
+  cursor:pointer;
+}
+.fin-save-actions .primary-btn{
+  background:linear-gradient(135deg,#07121a 0%,#102a3d 100%)!important;
+  color:#fff!important;
+  border:1px solid rgba(148,197,220,.22)!important;
+  box-shadow:0 8px 20px rgba(7,18,26,.20);
+}
+.fin-save-actions .primary-btn:hover{
+  background:linear-gradient(135deg,#0c2130 0%,#0b5d8a 100%)!important;
+  transform:translateY(-1px);
+}
+.fin-save-actions .accounting-small-btn{
+  background:#fff!important;
+  color:#991b1b!important;
+  border:1px solid #fecaca!important;
 }
 
 /* --- Director Dashboard Refinements --- */
@@ -574,7 +722,7 @@
   color:#fff;
 }
 
-/* --- Expense Center Refinements --- */
+/* --- Expense Center Interior Refinements --- */
 #view-transaction-input .transaction-input-layout{
   align-items:start;
 }
@@ -595,6 +743,49 @@
   justify-content:center;
   font:700 .8rem/1 Inter,sans-serif;
 }
+#view-transaction-input .transaction-receipt-box>div:first-child{
+  display:flex!important;
+  flex-direction:row!important;
+  align-items:center!important;
+  justify-content:space-between!important;
+  gap:14px;
+  flex-wrap:wrap;
+}
+#view-transaction-input .transaction-file-btn{
+  display:inline-flex!important;
+  flex-direction:row!important;
+  align-items:center!important;
+  justify-content:center!important;
+  align-self:center!important;
+  width:auto!important;
+  min-width:0!important;
+  height:36px!important;
+  padding:0 14px!important;
+  margin-top:0!important;
+  border-radius:9px!important;
+  background:#fff!important;
+  border:1px solid #c5dae8!important;
+  color:#0a2538!important;
+  font:700 .75rem/1 Inter,sans-serif!important;
+  text-transform:none!important;
+  letter-spacing:0!important;
+  cursor:pointer;
+}
+#view-transaction-input .transaction-file-btn:hover{
+  border-color:#08a6e8!important;
+  color:#0369a1!important;
+  background:#f0f9ff!important;
+}
+#view-transaction-input .transaction-receipt-box>#transactionScanBtn{
+  width:auto!important;
+  height:40px;
+  padding:0 16px!important;
+  border-radius:11px;
+  background:linear-gradient(135deg,#07121a 0%,#0f2f45 100%);
+  color:#fff;
+  font:700 .78rem/1 Inter,sans-serif;
+  box-shadow:0 8px 18px rgba(7,18,26,.16);
+}
 #view-transaction-input .transaction-rule-card{
   background:linear-gradient(135deg,#f3faff 0%,#f8fbff 100%);
   border:1px solid #cde5f5;
@@ -610,6 +801,7 @@
 #view-transaction-input .transaction-journal-preview{
   border:1px solid #dce8ef;
   border-radius:16px;
+  overflow:hidden;
 }
 #view-transaction-input .transaction-preview-head{
   background:linear-gradient(135deg,#07131d 0%,#0f2737 100%);
@@ -623,10 +815,21 @@
   border-radius:12px;
 }
 #view-transaction-input .wa-reimb-banner{
-  background:linear-gradient(135deg,#f0fdf8 0%,#f2f9ff 100%);
-  border:1px solid #bce8d8;
+  background:linear-gradient(135deg,#07141f 0%,#0e293c 100%);
+  border:1px solid rgba(148,197,220,.22);
   border-radius:16px;
-  padding:16px 18px;
+  padding:16px 20px;
+  color:#c2d7e3;
+  box-shadow:0 10px 26px rgba(5,16,24,.10);
+}
+#view-transaction-input .wa-reimb-banner strong{
+  color:#fff;
+  font-family:"Space Grotesk",Inter,sans-serif;
+  font-size:.94rem;
+}
+#view-transaction-input .wa-reimb-banner b{
+  color:#f2d792;
+  font-family:"Space Grotesk",Inter,sans-serif;
 }
 #view-transaction-input .accounting-status-badge{
   padding:4px 10px;
@@ -651,7 +854,468 @@
   background:#fef2f2;border-color:#fecaca;color:#991b1b;
 }
 
-/* --- Sales & Purchase Executive Workflow Cards (check-grid upgrade) --- */
+/* --- Sales Quotations Executive Studio Interior (fixes +Upload Logo, +Add Item, Totals & Register!) --- */
+#view-sales .quotation-editor-panel{
+  padding:0!important;
+  overflow:hidden;
+}
+#view-sales .quotation-editor-panel .panel-head{
+  margin:0;
+  padding:20px 24px 18px;
+  background:linear-gradient(180deg,#fafdfe 0%,#ffffff 100%);
+  border-bottom:1px solid #e7f0f5;
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:16px;
+  flex-wrap:wrap;
+}
+#view-sales #quotationForm{
+  padding:20px 24px 24px;
+  display:grid;
+  grid-template-columns:minmax(0,1fr);
+  gap:0;
+}
+#view-sales #quotationNo{
+  background:linear-gradient(135deg,#eef5fa 0%,#f5f9fc 100%)!important;
+  border-color:#c6dae7!important;
+  color:#071926!important;
+  font-family:"Space Grotesk",Inter,sans-serif!important;
+  font-weight:700!important;
+  cursor:default;
+}
+#view-sales .quotation-logo-panel{
+  margin:0!important;
+  padding:0!important;
+  border:0!important;
+  background:transparent!important;
+}
+#view-sales .quotation-logo-head{
+  display:flex!important;
+  align-items:center!important;
+  justify-content:space-between!important;
+  gap:14px!important;
+  margin-bottom:12px!important;
+}
+#view-sales .quotation-logo-upload{
+  display:inline-flex!important;
+  flex-direction:row!important;
+  align-items:center!important;
+  justify-content:center!important;
+  gap:6px!important;
+  width:auto!important;
+  height:38px!important;
+  padding:0 15px!important;
+  border-radius:10px!important;
+  background:linear-gradient(135deg,#0ea5e9 0%,#0369a1 100%)!important;
+  color:#ffffff!important;
+  font:700 .76rem/1 Inter,sans-serif!important;
+  text-transform:none!important;
+  letter-spacing:.01em!important;
+  box-shadow:0 6px 16px rgba(8,166,232,.24);
+  cursor:pointer;
+  white-space:nowrap;
+  flex:0 0 auto!important;
+}
+#view-sales .quotation-logo-upload:hover{
+  filter:brightness(1.07);
+  transform:translateY(-1px);
+}
+#view-sales .quotation-logo-card{
+  border-radius:13px!important;
+  border:1px solid #d8e5ee!important;
+  padding:26px 12px 10px!important;
+  transition:border-color .15s ease,box-shadow .15s ease,transform .15s ease;
+}
+#view-sales .quotation-logo-card:hover{
+  border-color:#7cc7ec!important;
+  transform:translateY(-1px);
+}
+#view-sales .quotation-logo-card.selected{
+  border:2px solid #08a6e8!important;
+  box-shadow:0 8px 20px rgba(8,166,232,.14)!important;
+}
+#view-sales .quotation-logo-card .quotation-logo-selected{
+  background:#07121a!important;
+  color:#f2d792!important;
+  letter-spacing:.06em;
+  padding:3px 7px!important;
+}
+
+/* Fix stretched "+ Add item" button in Quotations & Purchase RFQ modal! */
+#view-sales .quotation-items-section,
+#purchaseRfqModal .quotation-items-section{
+  margin:0!important;
+  padding:0!important;
+  border:0!important;
+  background:transparent!important;
+}
+#view-sales .quotation-section-title,
+#purchaseRfqModal .quotation-section-title{
+  display:flex!important;
+  grid-template-columns:none!important;
+  align-items:center!important;
+  justify-content:space-between!important;
+  gap:14px!important;
+  margin-bottom:12px!important;
+}
+#view-sales .quotation-section-title .accounting-small-btn,
+#purchaseRfqModal .quotation-section-title .accounting-small-btn{
+  width:auto!important;
+  min-width:0!important;
+  flex:0 0 auto!important;
+  height:36px!important;
+  padding:0 14px!important;
+  border-radius:10px!important;
+  background:#07121a!important;
+  border:1px solid #07121a!important;
+  color:#fff!important;
+  font:700 .76rem/1 Inter,sans-serif!important;
+  white-space:nowrap;
+}
+#view-sales .quotation-section-title .accounting-small-btn:hover,
+#purchaseRfqModal .quotation-section-title .accounting-small-btn:hover{
+  background:#0b5d8a!important;
+  border-color:#0b5d8a!important;
+}
+#view-sales .quotation-line-head{
+  padding:10px 12px!important;
+  border-radius:10px;
+  background:#f1f6fa;
+  border:1px solid #e1ebf2;
+  color:#516877;
+  font-size:.66rem!important;
+  font-weight:800;
+  letter-spacing:.07em;
+  text-transform:uppercase;
+}
+#view-sales .quotation-line{
+  padding:10px 12px!important;
+  border-radius:12px;
+  background:#fbfdfe;
+  border:1px solid #e6eff5;
+  margin-bottom:8px;
+  align-items:start!important;
+}
+#view-sales .quotation-line .q-line-total{
+  background:#f1f7fb!important;
+  border-color:#d4e4ef!important;
+  font-family:"Space Grotesk",Inter,sans-serif;
+  font-weight:700;
+  color:#07121a!important;
+  text-align:right;
+}
+#view-sales .quotation-line .q-remove{
+  width:34px!important;
+  height:42px!important;
+  border-radius:9px!important;
+  border:1px solid #fecaca!important;
+  background:#fef2f2!important;
+  color:#b91c1c!important;
+  font-weight:800;
+  cursor:pointer;
+}
+#view-sales .quotation-line .q-remove:hover{
+  background:#dc2626!important;
+  color:#fff!important;
+}
+
+/* Luxury Obsidian-Accented Financial Totals Card in Quotations */
+#view-sales .quotation-financial-row{
+  display:flex!important;
+  justify-content:flex-end!important;
+  align-items:flex-start!important;
+  width:100%!important;
+  max-width:none!important;
+  padding-right:0!important;
+  margin:14px 0 4px!important;
+}
+#view-sales .quotation-financial-row>.quotation-total-box{
+  width:380px!important;
+  max-width:100%!important;
+  min-width:290px!important;
+  padding:18px 22px!important;
+  border-radius:16px!important;
+  background:linear-gradient(135deg,#07131d 0%,#0f2737 100%)!important;
+  border:1px solid rgba(148,197,220,.26)!important;
+  color:#c5dae6!important;
+  box-shadow:0 12px 28px rgba(5,16,24,.16)!important;
+}
+#view-sales .quotation-total-box span{
+  font-size:.82rem;
+  color:#a8c1cf;
+  white-space:nowrap;
+  gap:16px;
+}
+#view-sales .quotation-total-box span b{
+  color:#fff;
+  font-family:"Space Grotesk",Inter,sans-serif;
+  font-variant-numeric:tabular-nums;
+}
+#view-sales .quotation-total-box strong{
+  border-top:1px solid rgba(148,197,220,.22)!important;
+  margin-top:8px!important;
+  padding-top:10px!important;
+  color:#f2d792!important;
+  font-size:1rem!important;
+  white-space:nowrap;
+  gap:18px;
+}
+#view-sales .quotation-total-box strong b{
+  color:#fff!important;
+  font-family:"Space Grotesk",Inter,sans-serif;
+  font-size:1.22rem;
+  font-variant-numeric:tabular-nums;
+}
+
+/* Executive Quotation History Register (matches Company Letter Register) */
+#view-sales .quotation-history-panel{
+  padding:0!important;
+  overflow:hidden;
+}
+#view-sales .quotation-history-panel .panel-head{
+  margin:0;
+  padding:18px 22px 14px;
+  border-bottom:1px solid #edf3f7;
+  background:linear-gradient(180deg,#fbfdfe 0%,#ffffff 100%);
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:14px;
+  flex-wrap:wrap;
+}
+#view-sales .qh-tier-tabs{
+  display:inline-flex;
+  flex-wrap:wrap;
+  gap:5px;
+  padding:4px;
+  border-radius:12px;
+  background:#f1f6f9;
+  border:1px solid #e2ecf2;
+}
+#view-sales .qh-tier-tab{
+  appearance:none;
+  border:0;
+  background:transparent;
+  color:#526877;
+  padding:7px 11px;
+  border-radius:8px;
+  font:700 .74rem/1 Inter,sans-serif;
+  display:inline-flex;
+  align-items:center;
+  gap:6px;
+  cursor:pointer;
+}
+#view-sales .qh-tier-tab.active{
+  background:#07121a;
+  color:#fff;
+  box-shadow:0 4px 10px rgba(7,18,26,.16);
+}
+#view-sales .qh-tier-count{
+  padding:2px 6px;
+  border-radius:999px;
+  background:rgba(7,18,26,.08);
+  font-size:.66rem;
+  font-weight:800;
+}
+#view-sales .qh-tier-tab.active .qh-tier-count{
+  background:rgba(8,166,232,.26);
+  color:#9ee3ff;
+}
+#view-sales .qh-toolbar{
+  padding:12px 22px;
+  background:#f8fbfd;
+  border-bottom:1px solid #e8f0f5;
+  display:flex;
+  align-items:center;
+  gap:10px;
+  flex-wrap:wrap;
+}
+#view-sales .qh-toolbar input{
+  flex:1 1 260px;
+  height:38px;
+  padding:0 12px;
+  font-size:.8rem;
+}
+#view-sales .quotation-history-panel .accounting-table-wrap{
+  border:0;
+  border-radius:0;
+}
+#view-sales .qh-row-actions{
+  display:inline-flex;
+  align-items:center;
+  justify-content:flex-end;
+  gap:5px;
+  white-space:nowrap;
+}
+#view-sales .qh-act-btn{
+  display:inline-flex;
+  align-items:center;
+  justify-content:center;
+  height:30px;
+  padding:0 10px;
+  border-radius:8px;
+  border:1px solid #d6e4ec;
+  background:#fff;
+  color:#0c2231;
+  font:700 .71rem/1 Inter,sans-serif;
+  cursor:pointer;
+  white-space:nowrap;
+}
+#view-sales .qh-act-btn:hover{
+  background:#07121a;
+  border-color:#07121a;
+  color:#fff;
+}
+#view-sales .qh-act-btn--pdf{
+  border-color:#bae6fd;
+  background:#f0f9ff;
+  color:#0369a1;
+}
+#view-sales .qh-act-btn--pdf:hover{
+  background:#0369a1;
+  border-color:#0369a1;
+  color:#fff;
+}
+#view-sales .qh-status-select{
+  height:30px;
+  width:82px;
+  padding:0 6px;
+  border-radius:8px;
+  border:1px solid #d6e4ec;
+  background:#f8fbfd;
+  color:#385161;
+  font:700 .69rem/1 Inter,sans-serif;
+  cursor:pointer;
+}
+#view-sales .qh-docno-cell{
+  display:inline-flex;
+  align-items:center;
+  gap:6px;
+  white-space:nowrap;
+}
+#view-sales .qh-doc-no{
+  font-family:"Space Grotesk",Inter,sans-serif;
+  font-weight:700;
+  font-size:.82rem;
+  color:#07121a;
+  letter-spacing:-.01em;
+}
+#view-sales .qh-copy-btn{
+  appearance:none;
+  border:1px solid #dce8ef;
+  background:#f8fbfd;
+  color:#5b7180;
+  width:24px;
+  height:24px;
+  border-radius:7px;
+  display:inline-flex;
+  align-items:center;
+  justify-content:center;
+  font-size:.72rem;
+  cursor:pointer;
+  opacity:.45;
+  transition:opacity .14s ease,background .14s ease,color .14s ease,border-color .14s ease;
+}
+#view-sales tr:hover .qh-copy-btn,
+#view-sales .qh-copy-btn.copied{
+  opacity:1;
+}
+#view-sales .qh-copy-btn:hover{
+  background:#07121a;
+  border-color:#07121a;
+  color:#fff;
+}
+#view-sales .qh-copy-btn.copied{
+  background:#ecfdf5;
+  border-color:#a7f3d0;
+  color:#059669;
+}
+#view-sales .qh-date{
+  white-space:nowrap;
+  font-weight:600;
+  color:#536b7a;
+}
+#view-sales .qh-customer{
+  font-weight:700;
+  color:#0a1c28;
+  max-width:220px;
+  overflow:hidden;
+  text-overflow:ellipsis;
+  white-space:nowrap;
+}
+#view-sales .qh-project{
+  color:#48606f;
+  max-width:240px;
+  overflow:hidden;
+  text-overflow:ellipsis;
+  white-space:nowrap;
+}
+#view-sales .qh-amount{
+  font-family:"Space Grotesk",Inter,sans-serif;
+  font-weight:700;
+  color:#07121a;
+  white-space:nowrap;
+}
+#view-sales tr.is-void-row td{
+  opacity:.62;
+  background:#fcfdfe;
+}
+#view-sales .sales-status i{
+  width:6px;
+  height:6px;
+  border-radius:50%;
+  background:currentColor;
+  flex:0 0 auto;
+}
+
+/* --- Sales Execution Board (Kanban) Interior Luxury Upgrade --- */
+#view-sales .crm-execution-head{
+  background:#fff;
+  border:1px solid #dce8ef;
+  border-radius:18px;
+  padding:16px 20px;
+  margin-bottom:14px;
+  box-shadow:0 8px 24px rgba(7,22,34,.04);
+}
+#view-sales .crm-execution-head h2{
+  font-family:"Space Grotesk",Inter,sans-serif;
+  font-size:1.15rem;
+  color:#07121a;
+  margin:0;
+}
+#view-sales .crm-execution-actions{
+  display:flex;
+  align-items:center;
+  gap:8px;
+  flex-wrap:wrap;
+}
+#view-sales .crm-execution-actions .primary-btn{
+  width:auto!important;
+  height:38px;
+  padding:0 14px!important;
+  border-radius:10px;
+  font-size:.77rem;
+  white-space:nowrap;
+}
+#view-sales .crm-column{
+  background:#f3f8fb;
+  border:1px solid #dce8ef;
+  border-radius:18px;
+  box-shadow:0 6px 20px rgba(7,22,34,.035);
+}
+#view-sales .crm-card{
+  border-radius:14px;
+  border:1px solid #dfe9f0;
+  transition:transform .15s ease,box-shadow .15s ease,border-color .15s ease;
+}
+#view-sales .crm-card:hover{
+  transform:translateY(-2px);
+  border-color:#9fd3ec;
+  box-shadow:0 12px 24px rgba(7,22,34,.08);
+}
+
+/* --- Sales & Purchase Executive Workflow Cards --- */
 #view-sales .fin-workflow-grid,
 #view-purchase .fin-workflow-grid{
   display:grid;
@@ -689,7 +1353,7 @@
   line-height:1.4;
 }
 
-/* --- Sales & Purchase Status Pills & Executive Modals --- */
+/* --- Sales & Purchase Status Pills, Compact Row Buttons & Executive Modals --- */
 #view-sales .sales-status,
 #view-purchase .purchase-status{
   display:inline-flex;
@@ -722,6 +1386,39 @@
   background:#fef2f2;border-color:#fecaca;color:#991b1b;
 }
 
+/* Sleek inline row buttons in Purchase & Sales Orders tables */
+#view-purchase .accounting-table .accounting-small-btn,
+#view-sales #salesOrdersBody .accounting-small-btn,
+#view-sales #salesActivitiesBody .accounting-small-btn{
+  width:auto!important;
+  height:30px;
+  min-height:30px;
+  padding:0 10px;
+  border-radius:8px;
+  font-size:.72rem;
+  font-weight:700;
+  margin-right:4px;
+  border:1px solid #d5e3ec;
+  background:#fff;
+  color:#0c2231;
+}
+#view-purchase .accounting-table .accounting-small-btn:hover,
+#view-sales #salesOrdersBody .accounting-small-btn:hover{
+  background:#07121a;
+  border-color:#07121a;
+  color:#fff;
+}
+#view-purchase .purchase-confirm-btn{
+  background:#ecfdf5!important;
+  border-color:#a7f3d0!important;
+  color:#065f46!important;
+}
+#view-purchase .purchase-cancel-btn{
+  background:#fef2f2!important;
+  border-color:#fecaca!important;
+  color:#991b1b!important;
+}
+
 /* Dark Obsidian Header on Sales & Purchase Modals */
 :is(#salesProspectModal,#salesAiProspectModal,#salesOpportunityModal,#salesActivityModal,#purchaseRfqModal,#purchaseDocumentModal) .crm-modal-head{
   background:
@@ -749,6 +1446,24 @@
 /* --- Inventory Refinements --- */
 #view-inventory .inventory-table-wrap .accounting-table{
   min-width:960px;
+}
+#view-inventory .inventory-price-input{
+  height:34px;
+  font-family:"Space Grotesk",Inter,sans-serif;
+  font-weight:600;
+  font-variant-numeric:tabular-nums;
+}
+#view-inventory .inventory-save-prices{
+  height:34px;
+  padding:0 12px;
+  border-radius:9px;
+  background:#07121a;
+  color:#fff;
+  border:0;
+  font:700 .73rem/1 Inter,sans-serif;
+}
+#view-inventory .inventory-save-prices:hover{
+  background:#0b5d8a;
 }
 #view-inventory .inventory-order-row{
   border:1px solid #e1ebf1;
