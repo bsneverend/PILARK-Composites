@@ -862,6 +862,109 @@ export async function odooUploadAttachment(opts: {
   };
 }
 
+export interface OdooBankGlLine {
+  id: number;
+  date: string;
+  move_name: string;
+  label: string;
+  partner: string;
+  account: string;
+  debit: number;
+  credit: number;
+  balance: number;
+  parent_state: string;
+}
+
+export async function odooFetchBankMandiriReconciliationSnapshot(): Promise<{
+  ok: boolean;
+  account_label: string;
+  posted_balance_idr: number;
+  posted_lines: OdooBankGlLine[];
+  draft_lines: OdooBankGlLine[];
+  bank_suspense_balance_idr: number;
+  bank_suspense_lines: OdooBankGlLine[];
+  draft_bills_count: number;
+  draft_bills_total_idr: number;
+  draft_expenses_count: number;
+  draft_expenses_total_idr: number;
+  error?: string;
+}> {
+  const mapLine = (ln: any): OdooBankGlLine => ({
+    id: Number(ln.id || 0),
+    date: String(ln.date || ""),
+    move_name: String(ln.move_name || ""),
+    label: String(ln.name || ""),
+    partner: Array.isArray(ln.partner_id) ? String(ln.partner_id[1] || "-") : "-",
+    account: Array.isArray(ln.account_id) ? String(ln.account_id[1] || "") : String(ln.account_id || ""),
+    debit: Number(ln.debit || 0),
+    credit: Number(ln.credit || 0),
+    balance: Math.round(Number(ln.balance ?? Number(ln.debit || 0) - Number(ln.credit || 0)) * 100) / 100,
+    parent_state: String(ln.parent_state || ""),
+  });
+
+  // Wave 1 (only 2 lightweight Odoo calls — zero 429 rate-limit risk!)
+  const [mandiriRaw, suspenseRaw] = await Promise.all([
+    odooJson2("account.move.line", "search_read", {
+      domain: [
+        ["account_id.name", "ilike", "Mandiri"],
+        ["parent_state", "in", ["posted", "draft"]],
+      ],
+      fields: ["id", "date", "move_name", "name", "partner_id", "account_id", "debit", "credit", "balance", "parent_state"],
+      limit: 500,
+      order: "date desc, id desc",
+    }).then(normalizeOdooRecords),
+    odooJson2("account.move.line", "search_read", {
+      domain: [
+        ["account_id.name", "ilike", "Bank Suspense"],
+        ["parent_state", "in", ["posted", "draft"]],
+      ],
+      fields: ["id", "date", "move_name", "name", "partner_id", "account_id", "debit", "credit", "balance", "parent_state"],
+      limit: 100,
+      order: "date desc, id desc",
+    }).then(normalizeOdooRecords).catch(() => []),
+  ]);
+
+  // Wave 2 (only 2 tiny summary calls)
+  const [draftBillsRaw, draftExpRaw] = await Promise.all([
+    odooJson2("account.move", "search_read", {
+      domain: [["move_type", "=", "in_invoice"], ["state", "=", "draft"]],
+      fields: ["id", "amount_total"],
+      limit: 100,
+    }).then(normalizeOdooRecords).catch(() => []),
+    odooJson2("hr.expense", "search_read", {
+      domain: [["state", "=", "draft"]],
+      fields: ["id", "total_amount"],
+      limit: 200,
+    }).then(normalizeOdooRecords).catch(() => []),
+  ]);
+
+  const allMandiri = mandiriRaw.map(mapLine);
+  const postedLines = allMandiri.filter((l) => l.parent_state === "posted");
+  const draftLines = allMandiri.filter((l) => l.parent_state === "draft");
+  const postedBalance = Math.round(postedLines.reduce((s, l) => s + l.balance, 0) * 100) / 100;
+
+  const suspenseLines = suspenseRaw.map(mapLine);
+  const suspensePosted = suspenseLines.filter((l) => l.parent_state === "posted");
+  const suspenseBalance = Math.round(suspensePosted.reduce((s, l) => s + l.balance, 0) * 100) / 100;
+
+  const draftBillsTotal = Math.round(draftBillsRaw.reduce((s: number, r: any) => s + Number(r.amount_total || 0), 0) * 100) / 100;
+  const draftExpTotal = Math.round(draftExpRaw.reduce((s: number, r: any) => s + Number(r.total_amount || 0), 0) * 100) / 100;
+
+  return {
+    ok: true,
+    account_label: postedLines[0]?.account || draftLines[0]?.account || "11120004 Bank Mandiri",
+    posted_balance_idr: postedBalance,
+    posted_lines: postedLines,
+    draft_lines: [...draftLines, ...suspenseLines],
+    bank_suspense_balance_idr: suspenseBalance,
+    bank_suspense_lines: suspenseLines,
+    draft_bills_count: draftBillsRaw.length,
+    draft_bills_total_idr: draftBillsTotal,
+    draft_expenses_count: draftExpRaw.length,
+    draft_expenses_total_idr: draftExpTotal,
+  };
+}
+
 // ============================================================================
 // DETERMINISTIC CROSS-MODULE REIMBURSEMENT RECONCILIATION (hr.expense + account.move)
 // ============================================================================

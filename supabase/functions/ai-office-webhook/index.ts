@@ -445,6 +445,26 @@ Deno.serve(async (req: Request) => {
     }
 
     if (channel === "test_kopra_zoho" && isValidServiceBearer) {
+      if (body?.reconcile_live) {
+        const { PILARK_TOOLS } = await import("../_shared/ai-office-tools.ts");
+        const out = await PILARK_TOOLS.finance_sync_mandiri_zoho_mail.execute(
+          { source_mode: "zoho_mail", send_pdf: false, save_to_cms: false },
+          {
+            adminDb,
+            supabaseUrl: Deno.env.get("SUPABASE_URL") || "",
+            serviceRoleKey: Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") || "",
+            anonKey: Deno.env.get("SUPABASE_ANON_KEY") || "",
+            agentKey: "finance",
+            privateMode: true,
+            isManagementPrivilege: true,
+            triggerSource: "command",
+          },
+        );
+        return new Response(JSON.stringify(out), {
+          status: 200,
+          headers: { ...corsHeaders, "Content-Type": "application/json" },
+        });
+      }
       const { getZohoMailSession, searchZohoMailMessages, fetchZohoMessageContentAndAttachments } = await import("../_shared/zoho-mail-client.ts");
       const { parseKopraMandiriSpreadsheet } = await import("../_shared/spreadsheet-parser.ts");
       const sessRes = await getZohoMailSession(adminDb, String(body?.mailbox || "finance@pilarkomposit.com"));
@@ -782,13 +802,14 @@ Deno.serve(async (req: Request) => {
       ]);
 
       const history = priorRows.slice(-10).map((m: Record<string, unknown>) => {
-        const who = AGENT_LABELS[String(m.agent_key || "")]?.name;
+        const msgAgentKey = String(m.agent_key || "");
+        const who = AGENT_LABELS[msgAgentKey]?.name;
+        const isOtherAgent = m.direction === "outbound" && Boolean(who) && msgAgentKey !== targetAgent;
         return {
           role: (m.direction === "inbound" ? "user" : "model") as "user" | "model",
-          text:
-            m.direction === "outbound" && who
-              ? `[${who}]: ${String(m.message_text)}`
-              : String(m.message_text),
+          text: isOtherAgent
+            ? `(Pesan sebelumnya dari ${who}): ${String(m.message_text)}`
+            : String(m.message_text),
         };
       });
 

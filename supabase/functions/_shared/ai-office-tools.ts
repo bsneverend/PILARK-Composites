@@ -48,6 +48,7 @@ import {
   odooAccountingOverview,
   odooAuditReimbursements,
   odooDownloadAttachmentBinary,
+  odooFetchBankMandiriReconciliationSnapshot,
   odooManageDraft,
   odooReadRecords,
   odooSearchAttachments,
@@ -5338,112 +5339,101 @@ export const PILARK_TOOLS: Record<string, ToolDeclaration> = {
         }
       }
 
-      // Fetch LIVE Odoo 20 Bank Mandiri Book Balance, Posted GL Lines, Draft Reimbursements & Draft Vendor Bills
-      const [overview, reimAudit, postedLinesRes, draftBillsRes] = await Promise.all([
-        odooAccountingOverview().catch(() => null),
-        odooAuditReimbursements().catch(() => null),
-        odooReadRecords({
-          model: "account.move.line",
-          domain: [["parent_state", "=", "posted"]],
-          fields: ["id", "date", "move_name", "name", "partner_id", "account_id", "debit", "credit", "balance"],
-          limit: 300,
-          order: "date desc, id desc",
-        }).catch(() => ({ ok: false, records: [] })),
-        odooReadRecords({
-          model: "account.move",
-          domain: [["move_type", "=", "in_invoice"], ["state", "=", "draft"]],
-          fields: ["id", "name", "ref", "invoice_date", "partner_id", "amount_total"],
-          limit: 50,
-          order: "invoice_date desc, id desc",
-        }).catch(() => ({ ok: false, records: [] })),
-      ]);
+      // Fetch LIVE Odoo 20 Bank Mandiri Book Balance, Posted + Draft Bank GL Lines, Bank Suspense, Draft Bills & Draft Expenses
+      let odooSnap: Awaited<ReturnType<typeof odooFetchBankMandiriReconciliationSnapshot>>;
+      try {
+        odooSnap = await odooFetchBankMandiriReconciliationSnapshot();
+      } catch (odooErr) {
+        return {
+          ok: false,
+          error: `Gagal menarik data live Bank Mandiri dari Odoo 20: ${odooErr instanceof Error ? odooErr.message : String(odooErr)}`,
+        };
+      }
 
-      const tbAccounts = Array.isArray((overview as any)?.trial_balance_accounts)
-        ? ((overview as any).trial_balance_accounts as Array<Record<string, unknown>>)
-        : [];
-      const mandiriTb =
-        tbAccounts.find((a) => /mandiri/i.test(String(a.account || ""))) ||
-        tbAccounts.find((a) => /^1102|^1110|bank/i.test(String(a.account || "")));
-
-      const allPostedLines = Array.isArray((postedLinesRes as any)?.records)
-        ? ((postedLinesRes as any).records as Array<Record<string, unknown>>)
-        : [];
-      const mandiriGlLines = allPostedLines
-        .filter((ln) => {
-          const acc = Array.isArray(ln.account_id) ? String(ln.account_id[1] || "") : String(ln.account_id || "");
-          return /mandiri/i.test(acc) || (mandiriTb && acc === String(mandiriTb.account || ""));
-        })
-        .map((ln) => ({
-          id: Number(ln.id || 0),
-          date: String(ln.date || ""),
-          move_name: String(ln.move_name || ""),
-          label: String(ln.name || ""),
-          partner: Array.isArray(ln.partner_id) ? String(ln.partner_id[1] || "-") : "-",
-          debit: Number(ln.debit || 0),
-          credit: Number(ln.credit || 0),
-          balance: Number(ln.balance ?? Number(ln.debit || 0) - Number(ln.credit || 0)),
-        }));
-
-      const odooMandiriAccountLabel = mandiriTb ? String(mandiriTb.account || "Bank Mandiri") : "Bank Mandiri (Odoo 20)";
-      const odooBookBalanceIdr = mandiriTb
-        ? Math.round(Number(mandiriTb.balance || 0) * 100) / 100
-        : Math.round(mandiriGlLines.reduce((s, l) => s + l.balance, 0) * 100) / 100;
+      const mandiriGlLines = odooSnap.posted_lines;
+      const draftBankGlLines = odooSnap.draft_lines;
+      const bankSuspenseBalanceIdr = odooSnap.bank_suspense_balance_idr;
+      const odooMandiriAccountLabel = odooSnap.account_label;
+      const odooBookBalanceIdr = odooSnap.posted_balance_idr;
       const latestOdooMandiriDate = mandiriGlLines.length > 0 ? mandiriGlLines[0].date : null;
 
       const kopraBalanceIdr = parsedReport.closingBalance ?? parsedReport.currentBalance ?? parsedReport.availableBalance ?? 0;
       const varianceIdr = Math.round((kopraBalanceIdr - odooBookBalanceIdr) * 100) / 100;
       const isBalanced = Math.abs(varianceIdr) < 1;
 
-      const draftBills = Array.isArray((draftBillsRes as any)?.records)
-        ? ((draftBillsRes as any).records as Array<Record<string, unknown>>)
-        : [];
-      const draftBillsTotal = Math.round(
-        draftBills.reduce((s, b) => s + Number(b.amount_total || 0), 0) * 100,
-      ) / 100;
-
-      const reimSummary = (reimAudit as any)?.summary || {};
-      const draftReimCount = Number(reimSummary.draft_total_count ?? reimSummary.hr_expense_draft_count ?? 0);
-      const draftReimTotal = Math.round(Number(reimSummary.draft_total_idr ?? reimSummary.hr_expense_draft_idr ?? 0) * 100) / 100;
+      const draftBills = { length: odooSnap.draft_bills_count };
+      const draftBillsTotal = odooSnap.draft_bills_total_idr;
+      const draftReimCount = odooSnap.draft_expenses_count;
+      const draftReimTotal = odooSnap.draft_expenses_total_idr;
 
       // Row-by-row matching if Account Statement transactions exist
+      // Matches against Posted 11120004 Bank Mandiri GL first, then Draft Bank lines!
+      const txStatusByIndex = new Map<number, { status: "MATCHED" | "DRAFT_ODOO" | "UNRECORDED"; odooRef?: string }>();
       const matchedTxs: Array<Record<string, unknown>> = [];
+      const draftMatchedTxs: Array<Record<string, unknown>> = [];
       const unrecordedTxs: Array<Record<string, unknown>> = [];
       const usedOdooLineIds = new Set<number>();
+      const usedDraftLineIds = new Set<number>();
 
       if (parsedReport.transactions.length > 0) {
-        for (const tx of parsedReport.transactions) {
+        parsedReport.transactions.forEach((tx, idx) => {
           const txTime = tx.date ? new Date(tx.date).getTime() : NaN;
-          const match = mandiriGlLines.find((gl) => {
+          const matchPosted = mandiriGlLines.find((gl) => {
             if (usedOdooLineIds.has(gl.id)) return false;
             if (Math.abs(gl.balance - tx.amountSigned) > 2) return false;
             if (Number.isFinite(txTime) && gl.date) {
               const diffDays = Math.abs(new Date(gl.date).getTime() - txTime) / 86_400_000;
-              return diffDays <= 7;
+              return diffDays <= 10;
             }
             return true;
           });
-          if (match) {
-            usedOdooLineIds.add(match.id);
+          if (matchPosted) {
+            usedOdooLineIds.add(matchPosted.id);
+            txStatusByIndex.set(idx, { status: "MATCHED", odooRef: matchPosted.move_name });
             matchedTxs.push({
               date: tx.date,
               description: tx.description,
               debit: tx.debit,
               credit: tx.credit,
-              odoo_move: match.move_name,
-              odoo_date: match.date,
-              status: "MATCHED",
+              odoo_move: matchPosted.move_name,
+              odoo_date: matchPosted.date,
+              status: "COCOK (POSTED)",
             });
-          } else {
-            unrecordedTxs.push({
+            return;
+          }
+          const matchDraft = draftBankGlLines.find((gl) => {
+            if (usedDraftLineIds.has(gl.id)) return false;
+            if (Math.abs(Math.abs(gl.balance) - Math.abs(tx.amountSigned)) > 2) return false;
+            if (Number.isFinite(txTime) && gl.date) {
+              const diffDays = Math.abs(new Date(gl.date).getTime() - txTime) / 86_400_000;
+              return diffDays <= 15;
+            }
+            return true;
+          });
+          if (matchDraft) {
+            usedDraftLineIds.add(matchDraft.id);
+            txStatusByIndex.set(idx, { status: "DRAFT_ODOO", odooRef: matchDraft.move_name });
+            draftMatchedTxs.push({
               date: tx.date,
               description: tx.description,
               debit: tx.debit,
               credit: tx.credit,
-              amount_signed: tx.amountSigned,
-              status: "BELUM TERCATAT DI ODOO",
+              odoo_move: matchDraft.move_name,
+              odoo_date: matchDraft.date,
+              status: "DRAFT DI ODOO",
             });
+            return;
           }
-        }
+          txStatusByIndex.set(idx, { status: "UNRECORDED" });
+          unrecordedTxs.push({
+            date: tx.date,
+            description: tx.description,
+            debit: tx.debit,
+            credit: tx.credit,
+            amount_signed: tx.amountSigned,
+            status: "BELUM DI ODOO",
+          });
+        });
       }
 
       // Optional idempotent sync of Account Statement rows into CMS bank_transactions
@@ -5493,38 +5483,38 @@ export const PILARK_TOOLS: Record<string, ToolDeclaration> = {
         }
       }
 
-      // Build PILARK-Standard Executive Reconciliation Notes
+      // Build PILARK-Standard Executive Reconciliation Notes (crisp, scannable, 1-line per point)
       const executiveNotes: string[] = [];
       if (parsedReport.reportKind === "account_balances") {
         executiveNotes.push(
-          `Jenis file Kopra: Balance History / Account Balances (hanya saldo akhir 1 baris per ${parsedReport.reportDate || "-"}, belum memuat rincian transaksi Debit/Credit per baris).`,
+          `Sumber Kopra: Account Balances (saldo akhir per ${parsedReport.reportDate || "-"} tanpa rincian mutasi).`,
         );
       } else {
         executiveNotes.push(
-          `Jenis file Kopra: Account Statement (${parsedReport.transactions.length} baris mutasi — ${matchedTxs.length} cocok di Odoo 20, ${unrecordedTxs.length} belum tercatat/beda tanggal di Odoo 20).`,
+          `Pencocokan Mutasi: ${matchedTxs.length} Posted cocok, ${draftMatchedTxs.length} masih Draft di Odoo, ${unrecordedTxs.length} belum tercatat dari ${parsedReport.transactions.length} baris Kopra.`,
         );
       }
       if (isBalanced) {
         executiveNotes.push(
-          `Saldo real Bank Mandiri di Kopra (${fmtRp(kopraBalanceIdr)}) 100% SESUAI (balanced) dengan saldo buku Odoo 20 (${fmtRp(odooBookBalanceIdr)}).`,
+          `Saldo real Kopra (${fmtRp(kopraBalanceIdr)}) 100% SESUAI dengan buku ${odooMandiriAccountLabel} Odoo 20.`,
         );
       } else if (varianceIdr < 0) {
         executiveNotes.push(
-          `Saldo real Kopra lebih RENDAH ${fmtRp(Math.abs(varianceIdr))} dibanding saldo buku Odoo 20 (${fmtRp(odooBookBalanceIdr)}). Indikasi utama: ada pengeluaran aktual di Bank Mandiri (transfer vendor/reimburse/operasional/biaya admin) setelah cut-off posting Odoo terakhir (${latestOdooMandiriDate || "-"}) yang belum dijurnal/diposting.`,
+          `Saldo Kopra lebih rendah ${fmtRp(Math.abs(varianceIdr))} vs ${odooMandiriAccountLabel} (${fmtRp(odooBookBalanceIdr)}) — indikasi mutasi keluar belum dijurnal di Odoo.`,
         );
       } else {
         executiveNotes.push(
-          `Saldo real Kopra lebih TINGGI ${fmtRp(varianceIdr)} dibanding saldo buku Odoo 20 (${fmtRp(odooBookBalanceIdr)}). Indikasi utama: ada penerimaan dana/pelunasan customer di Bank Mandiri yang belum dicatat sebagai inbound payment di Odoo 20.`,
+          `Saldo Kopra lebih tinggi ${fmtRp(varianceIdr)} vs ${odooMandiriAccountLabel} (${fmtRp(odooBookBalanceIdr)}) — indikasi dana masuk belum dicatat di Odoo.`,
+        );
+      }
+      if (Math.abs(bankSuspenseBalanceIdr) > 0.01) {
+        executiveNotes.push(
+          `Catatan Bank Suspense (11120006): terdapat ${fmtRp(bankSuspenseBalanceIdr)} belum direkonsiliasi di Odoo (total Kas+Suspense = ${fmtRp(odooBookBalanceIdr + bankSuspenseBalanceIdr)}).`,
         );
       }
       if (draftReimCount > 0 || draftBills.length > 0) {
         executiveNotes.push(
-          `Antrean belum posting di Odoo saat ini: ${draftReimCount} Draft Reimbursement (${fmtRp(draftReimTotal)}) dan ${draftBills.length} Draft Vendor Bills (${fmtRp(draftBillsTotal)}) — perlu diverifikasi apakah sebagian sudah dibayar dari Bank Mandiri.`,
-        );
-      }
-      if (parsedReport.reportKind === "account_balances") {
-        executiveNotes.push(
-          `Rekomendasi tindak lanjut: ekspor Report Type "Account Statement" (bukan Account Balances) dari Kopra by Mandiri dalam format .CSV/.XLS agar Clara dapat mencocokkan selisih ${fmtRp(Math.abs(varianceIdr))} baris per baris secara otomatis.`,
+          `Antrean Draft Odoo: ${draftReimCount} Reimbursement (${fmtRp(draftReimTotal)}) dan ${draftBills.length} Vendor Bills (${fmtRp(draftBillsTotal)}).`,
         );
       }
 
@@ -5538,11 +5528,11 @@ export const PILARK_TOOLS: Record<string, ToolDeclaration> = {
           const isStatement = parsedReport.transactions.length > 0;
           const columns = isStatement
             ? [
-                { label: "TANGGAL", widthPct: 14 },
-                { label: "URAIAN MUTASI BANK MANDIRI", widthPct: 40 },
-                { label: "MASUK (CR)", align: "right" as const, widthPct: 15 },
+                { label: "TANGGAL", widthPct: 13 },
+                { label: "URAIAN MUTASI BANK MANDIRI", widthPct: 41 },
+                { label: "MASUK (CR)", align: "right" as const, widthPct: 14 },
                 { label: "KELUAR (DR)", align: "right" as const, widthPct: 15 },
-                { label: "STATUS ODOO 20", align: "center" as const, widthPct: 16 },
+                { label: "STATUS ODOO 20", align: "center" as const, widthPct: 17 },
               ]
             : [
                 { label: "KOMPONEN REKONSILIASI", widthPct: 30 },
@@ -5552,16 +5542,20 @@ export const PILARK_TOOLS: Record<string, ToolDeclaration> = {
               ];
 
           const tableRows: string[][] = isStatement
-            ? parsedReport.transactions.slice(0, 60).map((tx) => {
-                const isMatched = matchedTxs.some(
-                  (m) => m.date === tx.date && m.description === tx.description && Number(m.debit) === tx.debit && Number(m.credit) === tx.credit,
-                );
+            ? parsedReport.transactions.slice(0, 60).map((tx, idx) => {
+                const st = txStatusByIndex.get(idx);
+                const statusLabel =
+                  st?.status === "MATCHED"
+                    ? "COCOK (POSTED)"
+                    : st?.status === "DRAFT_ODOO"
+                    ? "DRAFT DI ODOO"
+                    : "BELUM DI ODOO";
                 return [
                   tx.date || parsedReport!.reportDate || "-",
-                  tx.description.slice(0, 75),
+                  tx.description.slice(0, 72),
                   tx.credit > 0 ? fmtRp(tx.credit) : "-",
                   tx.debit > 0 ? fmtRp(tx.debit) : "-",
-                  isMatched ? "COCOK (ODOO)" : "BELUM DI ODOO",
+                  statusLabel,
                 ];
               })
             : [
@@ -5587,6 +5581,14 @@ export const PILARK_TOOLS: Record<string, ToolDeclaration> = {
                     ? "Real Bank lebih rendah dari Buku Odoo"
                     : "Real Bank lebih tinggi dari Buku Odoo",
                 ],
+                ...(Math.abs(bankSuspenseBalanceIdr) > 0.01
+                  ? [[
+                      "Bank Suspense Account (Odoo)",
+                      "11120006 Bank Suspense Account",
+                      fmtRp(bankSuspenseBalanceIdr),
+                      "Menunggu pencocokan / rekonsiliasi jurnal",
+                    ]]
+                  : []),
                 [
                   "Draft Reimbursement (Belum Posting)",
                   "Odoo HR Expense & MISC",
@@ -5599,7 +5601,7 @@ export const PILARK_TOOLS: Record<string, ToolDeclaration> = {
                   fmtRp(draftBillsTotal),
                   `${draftBills.length} tagihan vendor masih berstatus Draft`,
                 ],
-                ...mandiriGlLines.slice(0, 8).map((gl) => [
+                ...mandiriGlLines.slice(0, 6).map((gl) => [
                   `GL Odoo: ${gl.date} (${gl.move_name})`,
                   gl.partner !== "-" ? gl.partner.slice(0, 32) : "Jurnal Bank Mandiri",
                   fmtRp(gl.balance),
@@ -5616,7 +5618,7 @@ export const PILARK_TOOLS: Record<string, ToolDeclaration> = {
             {
               label: "SALDO BUKU ODOO 20",
               value: fmtRp(odooBookBalanceIdr),
-              sub: `Cut-off GL: ${latestOdooMandiriDate || "-"}`,
+              sub: `11120004 Bank Mandiri · ${mandiriGlLines.length} GL`,
             },
             {
               label: "SELISIH REKONSILIASI",
@@ -5626,7 +5628,9 @@ export const PILARK_TOOLS: Record<string, ToolDeclaration> = {
             {
               label: isStatement ? "HASIL PENCOCOKAN" : "JENIS FILE KOPRA",
               value: isStatement ? `${matchedTxs.length}/${parsedReport.transactions.length} Cocok` : "Account Balances",
-              sub: isStatement ? `${unrecordedTxs.length} belum di Odoo` : "Saldo Akhir 1 Baris (No Tx Detail)",
+              sub: isStatement
+                ? `${unrecordedTxs.length} belum di Odoo${draftMatchedTxs.length > 0 ? ` · ${draftMatchedTxs.length} draft` : ""}`
+                : "Saldo Akhir 1 Baris",
             },
           ];
 
@@ -5643,11 +5647,11 @@ export const PILARK_TOOLS: Record<string, ToolDeclaration> = {
               value: fmtRp(varianceIdr),
               note: isBalanced
                 ? "Saldo kas Bank Mandiri sesuai penuh antara Kopra by Mandiri dan buku besar Odoo 20."
-                : `Terdapat selisih ${fmtRp(Math.abs(varianceIdr))} yang memerlukan verifikasi mutasi Account Statement Kopra terhadap jurnal Odoo 20.`,
+                : `Terdapat selisih ${fmtRp(Math.abs(varianceIdr))} (${unrecordedTxs.length} mutasi belum tercatat di 11120004 Bank Mandiri Odoo 20).`,
             },
             notes: executiveNotes,
             includeSignature: args.include_signature !== false,
-            filenameSlug: `rekonsiliasi-mandiri-kopra-${parsedReport.reportDate || "terbaru"}`,
+            filenameSlug: "rekonsiliasi-mandiri-kopra",
           });
 
           const channel: "executive_private" | "finance_private" =
@@ -5662,7 +5666,7 @@ export const PILARK_TOOLS: Record<string, ToolDeclaration> = {
             filename: rendered.pdfFilename,
             caption: args.caption
               ? String(args.caption)
-              : `Laporan Rekonsiliasi & Telaah Bank Mandiri (Kopra vs Odoo 20) per ${parsedReport.reportDate || "-"} — Saldo Kopra ${fmtRp(kopraBalanceIdr)}, Saldo Odoo ${fmtRp(odooBookBalanceIdr)}, Selisih ${fmtRp(varianceIdr)}.`,
+              : `Laporan Rekonsiliasi & Telaah Bank Mandiri (Kopra vs Odoo 20) per ${parsedReport.reportDate || "-"} — Saldo Kopra ${fmtRp(kopraBalanceIdr)}, Saldo Buku Odoo ${fmtRp(odooBookBalanceIdr)}, Selisih ${fmtRp(varianceIdr)} (${matchedTxs.length}/${parsedReport.transactions.length} mutasi cocok).`,
             channel,
             agentKey: ctx.agentKey || "finance",
           });
@@ -5690,6 +5694,7 @@ export const PILARK_TOOLS: Record<string, ToolDeclaration> = {
           account_no: parsedReport.accountNo,
           account_type: parsedReport.accountType,
           branch: parsedReport.branch,
+          opening_balance_idr: parsedReport.openingBalance,
           closing_balance_idr: kopraBalanceIdr,
           transaction_count: parsedReport.transactions.length,
           total_credit_idr: parsedReport.totalCredit,
@@ -5698,11 +5703,15 @@ export const PILARK_TOOLS: Record<string, ToolDeclaration> = {
         reconciliation: {
           odoo_account: odooMandiriAccountLabel,
           odoo_book_balance_idr: odooBookBalanceIdr,
+          odoo_bank_suspense_idr: bankSuspenseBalanceIdr,
+          odoo_total_bank_plus_suspense_idr: Math.round((odooBookBalanceIdr + bankSuspenseBalanceIdr) * 100) / 100,
           odoo_last_posted_date: latestOdooMandiriDate,
+          odoo_posted_lines_count: mandiriGlLines.length,
           kopra_real_balance_idr: kopraBalanceIdr,
           variance_idr: varianceIdr,
           is_balanced: isBalanced,
           matched_tx_count: matchedTxs.length,
+          draft_matched_tx_count: draftMatchedTxs.length,
           unrecorded_tx_count: unrecordedTxs.length,
           unrecorded_transactions: unrecordedTxs.slice(0, 25),
           odoo_draft_reimbursements: { count: draftReimCount, total_idr: draftReimTotal },
