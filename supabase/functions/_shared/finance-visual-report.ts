@@ -1772,7 +1772,7 @@ export async function generateExecutiveFinanceReport(
     showReceiptAppendixNote: includeReceipts && withReceiptCount > 0,
     ...uiLabels,
   });
-  const previewPngBytes = renderSvgToPng(page1Svg, fontBuffers);
+  const previewPngBytes = renderSvgToPng(page1Svg, fontBuffers, 1080);
 
   // Compile Master Multi-Page A4 PDF via pdf-lib
   const pdfDoc = await PDFDocument.create();
@@ -1789,9 +1789,9 @@ export async function generateExecutiveFinanceReport(
   const firstPage = pdfDoc.addPage([A4_PT_W, A4_PT_H]);
   firstPage.drawImage(p1Img, { x: 0, y: 0, width: A4_PT_W, height: A4_PT_H });
 
-  // Pages 2..3: Pixel-identical SVG->PNG executive template (covers up to 66 items: Mandiri, Draft Reimb, Bills, MISC!)
-  // Pages 4+: Ultra-fast aligned vector fallback (5ms/page, identical 7-column layout & wide zero-overlap ID pill) so 90–250 row reports stay well under Supabase CPU limits.
-  const MAX_SVG_LEDGER_PAGES = 3;
+  // Pages 2+: Ultra-fast aligned native vector pages (5ms/page, zero WASM CPU, razor-sharp text & identical 7-column layout)
+  // Prevents Supabase Edge Function 2s CPU limit (HTTP 546) on 20–250 row reports + merged PDF attachments!
+  const MAX_SVG_LEDGER_PAGES = 1;
   for (let p = 1; p < pagesData.length; p++) {
     const isLast = p === pagesData.length - 1;
     if (p < MAX_SVG_LEDGER_PAGES) {
@@ -2391,7 +2391,7 @@ export async function generateFlexibleCustomPdf(
   const maxPages = Math.min(totalPages, 4);
   for (let i = 0; i < maxPages; i++) {
     const svg = buildPageSvg(i);
-    const png = renderSvgToPng(svg, fontBuffers, i === 0 ? 1280 : 1160);
+    const png = renderSvgToPng(svg, fontBuffers, i === 0 ? 1080 : 960);
     if (i === 0) firstPng = png;
     const embedded = await pdfDoc.embedPng(png);
     const pg = pdfDoc.addPage([A4_PT_W, A4_PT_H]);
