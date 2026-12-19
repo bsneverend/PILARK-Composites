@@ -1273,6 +1273,8 @@
       const sheets = await buildPaginatedA4Sheets(rawDoc);
       state.previewSheets = sheets;
       viewport.innerHTML = '';
+      const availW = Math.max(260, (viewport.clientWidth || window.innerWidth) - 24);
+      const scale = availW < A4_W ? Math.min(1, availW / A4_W) : 1;
       sheets.forEach((sheet, idx) => {
         const wrap = document.createElement('div');
         wrap.className = 'qw-preview-sheet-wrap';
@@ -1280,7 +1282,22 @@
         tag.className = 'qw-preview-page-tag';
         tag.textContent = 'A4 SHEET ' + (idx + 1) + ' OF ' + sheets.length;
         wrap.appendChild(tag);
-        wrap.appendChild(sheet);
+        if (scale < 0.995) {
+          const box = document.createElement('div');
+          box.className = 'qw-preview-scale-box';
+          box.style.width = Math.round(A4_W * scale) + 'px';
+          box.style.height = Math.round(A4_H * scale) + 'px';
+          const inner = document.createElement('div');
+          inner.style.width = A4_W + 'px';
+          inner.style.height = A4_H + 'px';
+          inner.style.transform = 'scale(' + scale.toFixed(4) + ')';
+          inner.style.transformOrigin = 'top left';
+          inner.appendChild(sheet);
+          box.appendChild(inner);
+          wrap.appendChild(box);
+        } else {
+          wrap.appendChild(sheet);
+        }
         viewport.appendChild(wrap);
       });
       if (subEl) {
@@ -1308,12 +1325,18 @@
       btn.disabled = true;
       btn.textContent = 'Generating Hi-Res PDF…';
     }
+    const offscreen = document.createElement('div');
+    offscreen.style.cssText = 'position:fixed;left:-10000px;top:0;width:794px;z-index:-1;pointer-events:none;background:#fff;';
+    document.body.appendChild(offscreen);
     try {
       await ensurePdfLibs();
       const { jsPDF } = window.jspdf;
       const pdf = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4', compress: true });
       for (let i = 0; i < state.previewSheets.length; i++) {
-        const canvas = await window.html2canvas(state.previewSheets[i], {
+        const clone = state.previewSheets[i].cloneNode(true);
+        offscreen.innerHTML = '';
+        offscreen.appendChild(clone);
+        const canvas = await window.html2canvas(clone, {
           scale: 2,
           useCORS: true,
           allowTaint: false,
@@ -1330,6 +1353,7 @@
     } catch (err) {
       alert('PDF export failed: ' + (err?.message || 'Unknown error'));
     } finally {
+      offscreen.remove();
       state.previewBusy = false;
       if (btn) {
         btn.disabled = false;

@@ -1492,13 +1492,159 @@
   #view-odoo-director-dashboard .odoo-grid-2 + .odoo-grid-2{grid-template-columns:1fr}
 }
 @media(max-width:960px){
-  .fin-hero{padding:20px;flex-direction:column;align-items:flex-start}
-  .fin-hero h2{font-size:1.45rem}
+  .fin-hero{
+    padding:18px 20px;
+    gap:14px;
+    border-radius:20px;
+    flex-direction:column;
+    align-items:flex-start;
+  }
+  .fin-hero-main{
+    flex:0 0 auto!important;
+    width:100%;
+    gap:6px;
+  }
+  .fin-hero h2{font-size:1.38rem}
+  .fin-hero p{font-size:.82rem;line-height:1.46}
   #view-general-ledger .ledger-summary-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
   #view-sales .fin-workflow-grid,
   #view-purchase .fin-workflow-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
 }
+@media(max-width:768px){
+  /* Prevent horizontal overflow & right-edge cropping across Quotation studio on iPhone/mobile */
+  #view-sales .quotation-workspace,
+  #view-sales .quotation-editor-panel,
+  #view-sales #quotationForm,
+  #view-sales .fin-sub-section,
+  #view-sales .quotation-items-section,
+  #view-sales .quotation-lines{
+    width:100%!important;
+    max-width:100%!important;
+    min-width:0!important;
+    box-sizing:border-box!important;
+  }
+  #view-sales .quotation-editor-panel .panel-head{
+    padding:16px 14px 14px!important;
+    gap:12px!important;
+  }
+  #view-sales #quotationForm{
+    padding:14px 12px 16px!important;
+  }
+  .fin-sub-section{
+    padding:12px 12px 14px!important;
+    border-radius:14px!important;
+    margin-bottom:12px!important;
+  }
+  #view-sales .quotation-header-grid,
+  #view-sales .quotation-terms-grid,
+  :is(#view-sales,#view-purchase,#view-inventory,#view-transaction-input) .accounting-form-row{
+    grid-template-columns:minmax(0,1fr)!important;
+    gap:10px!important;
+  }
+  #view-sales .quotation-line-head{
+    display:none!important;
+  }
+  #view-sales .quotation-line{
+    display:grid!important;
+    grid-template-columns:repeat(6,minmax(0,1fr))!important;
+    gap:8px!important;
+    padding:10px!important;
+    width:100%!important;
+    max-width:100%!important;
+    min-width:0!important;
+    box-sizing:border-box!important;
+  }
+  #view-sales .quotation-line > *{
+    width:100%!important;
+    min-width:0!important;
+    max-width:100%!important;
+    box-sizing:border-box!important;
+  }
+  #view-sales .quotation-line .q-item-code,
+  #view-sales .quotation-line .q-item-name,
+  #view-sales .quotation-line .q-desc,
+  #view-sales .quotation-line .q-price{
+    grid-column:1 / -1!important;
+  }
+  #view-sales .quotation-line .q-qty{
+    grid-column:1 / 4!important;
+  }
+  #view-sales .quotation-line .q-uom{
+    grid-column:4 / 7!important;
+  }
+  #view-sales .quotation-line .q-price{
+    text-align:left!important;
+  }
+  #view-sales .quotation-line .q-line-total{
+    grid-column:1 / 6!important;
+    text-align:left!important;
+  }
+  #view-sales .quotation-line .q-remove{
+    grid-column:6 / 7!important;
+    justify-self:end!important;
+    width:100%!important;
+    max-width:44px!important;
+    height:42px!important;
+  }
+  #view-sales .quotation-financial-row{
+    display:block!important;
+    width:100%!important;
+    padding-right:0!important;
+    margin:12px 0 2px!important;
+  }
+  #view-sales .quotation-financial-row>.quotation-total-box{
+    width:100%!important;
+    min-width:0!important;
+    max-width:100%!important;
+    padding:14px 16px!important;
+    box-sizing:border-box!important;
+  }
+  #view-sales .quotation-total-box span,
+  #view-sales .quotation-total-box strong{
+    white-space:normal!important;
+    gap:8px!important;
+  }
+  #view-sales .quotation-total-box strong{
+    font-size:.94rem!important;
+  }
+  #view-sales .quotation-total-box strong b{
+    font-size:1.06rem!important;
+  }
+  .fin-save-bar{
+    padding:12px 14px!important;
+    gap:10px!important;
+  }
+  .fin-save-actions{
+    width:100%!important;
+  }
+  .fin-save-actions .primary-btn,
+  .fin-save-actions .fin-preview-btn,
+  .fin-save-actions .accounting-small-btn{
+    flex:1 1 130px;
+  }
+}
 @media(max-width:650px){
+  .fin-hero{
+    padding:15px 16px!important;
+    gap:10px!important;
+    border-radius:16px!important;
+    margin-bottom:12px!important;
+  }
+  .fin-gov-pill,
+  .fin-meta-pill{
+    font-size:.61rem!important;
+    padding:4px 9px!important;
+    letter-spacing:.06em!important;
+  }
+  .fin-hero h2{font-size:1.22rem!important}
+  .fin-hero p{font-size:.76rem!important;line-height:1.42!important}
+  .fin-btn-primary,
+  .fin-btn-ghost{
+    min-height:36px!important;
+    padding:8px 13px!important;
+    font-size:.75rem!important;
+    border-radius:10px!important;
+  }
   #view-odoo-director-dashboard .odoo-kpis{grid-template-columns:1fr}
   #view-general-ledger .ledger-filter-grid{grid-template-columns:1fr}
   #view-sales .fin-workflow-grid,
