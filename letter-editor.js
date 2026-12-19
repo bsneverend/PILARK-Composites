@@ -67,6 +67,8 @@
     previewSheets: [],
     previewBusy: false,
     cdnPromises: {},
+    undoStack: [],
+    redoStack: [],
   };
 
   const $ = (id) => document.getElementById(id);
@@ -545,12 +547,100 @@
     return null;
   }
 
+  function getMarginSnapshot() {
+    const m = clampMargins(state.opts);
+    return { left: m.left, right: m.right, top: m.top, bottom: m.bottom };
+  }
+
+  function sameMargin(a, b) {
+    return a && b && a.left === b.left && a.right === b.right && a.top === b.top && a.bottom === b.bottom;
+  }
+
+  function applyMarginSnapshot(snap) {
+    if (!snap) return;
+    state.opts.marginLeft = snap.left;
+    state.opts.marginRight = snap.right;
+    state.opts.marginTop = snap.top;
+    state.opts.marginBottom = snap.bottom;
+    applyMarginsToUi();
+    syncHiddenBody();
+  }
+
+  function recordMarginHistory(before, after) {
+    if (sameMargin(before, after)) return;
+    state.undoStack.push({ type: 'margin', before, after });
+    if (state.undoStack.length > 60) state.undoStack.shift();
+    state.redoStack.length = 0;
+  }
+
+  function recordTextHistory() {
+    const top = state.undoStack[state.undoStack.length - 1];
+    if (!top || top.type !== 'text') {
+      state.undoStack.push({ type: 'text' });
+      if (state.undoStack.length > 60) state.undoStack.shift();
+    }
+    state.redoStack.length = 0;
+  }
+
+  function performUndo() {
+    const top = state.undoStack[state.undoStack.length - 1];
+    if (top && top.type === 'margin') {
+      state.undoStack.pop();
+      state.redoStack.push(top);
+      applyMarginSnapshot(top.before);
+      return true;
+    }
+    if (top && top.type === 'text') {
+      state.undoStack.pop();
+      state.redoStack.push(top);
+    }
+    restoreSelection();
+    try {
+      document.execCommand('styleWithCSS', false, true);
+    } catch (_) {}
+    document.execCommand('undo', false, null);
+    syncHiddenBody();
+    updateToolbarState();
+    return true;
+  }
+
+  function performRedo() {
+    const top = state.redoStack[state.redoStack.length - 1];
+    if (top && top.type === 'margin') {
+      state.redoStack.pop();
+      state.undoStack.push(top);
+      applyMarginSnapshot(top.after);
+      return true;
+    }
+    if (top && top.type === 'text') {
+      state.redoStack.pop();
+      state.undoStack.push(top);
+    }
+    restoreSelection();
+    try {
+      document.execCommand('styleWithCSS', false, true);
+    } catch (_) {}
+    document.execCommand('redo', false, null);
+    syncHiddenBody();
+    updateToolbarState();
+    return true;
+  }
+
   function execCmd(cmd, value) {
+    if (cmd === 'undo') {
+      performUndo();
+      return;
+    }
+    if (cmd === 'redo') {
+      performRedo();
+      return;
+    }
     restoreSelection();
     try {
       document.execCommand('styleWithCSS', false, true);
     } catch (_) {}
     document.execCommand(cmd, false, value ?? null);
+    recordTextHistory();
     syncHiddenBody();
     updateToolbarState();
   }
@@ -1923,6 +2013,7 @@
     // Editor typing, selection, Tab handling & smart Word paste
     ed.addEventListener('input', () => {
       saveSelection();
+      recordTextHistory();
       syncHiddenBody();
     });
     ed.addEventListener('keyup', () => {
@@ -1985,6 +2076,7 @@
         // Regular paragraph -> insert neat 4-space tab
         if (!e.shiftKey) {
           document.execCommand('insertText', false, '\u00a0\u00a0\u00a0\u00a0');
+          recordTextHistory();
           syncHiddenBody();
         }
       }
@@ -2000,6 +2092,7 @@
         e.preventDefault();
         const clean = sanitizeRichHtml(html);
         document.execCommand('insertHTML', false, clean);
+        recordTextHistory();
         syncHiddenBody();
       } else if (text) {
         e.preventDefault();
@@ -2009,6 +2102,7 @@
         } else {
           document.execCommand('insertText', false, text);
         }
+        recordTextHistory();
         syncHiddenBody();
       }
     });
@@ -2040,6 +2134,31 @@
       if (m && !m.hidden) layoutPreviewModalScale();
     });
     document.addEventListener('keydown', (e) => {
+      // Unified Ctrl+Z / Ctrl+Y / Cmd+Shift+Z for Word Rulers & Letter Editor
+      const mod = e.ctrlKey || e.metaKey;
+      if (mod && !e.altKey) {
+        const key = String(e.key || '').toLowerCase();
+        const isUndo = key === 'z' && !e.shiftKey;
+        const isRedo = key === 'y' || (key === 'z' && e.shiftKey);
+        if (isUndo || isRedo) {
+          const view = $('view-company-letters');
+          const shell = $('lwShell');
+          const isViewActive = Boolean((view && view.classList.contains('active')) || (shell && shell.classList.contains('is-fullscreen')));
+          if (isViewActive) {
+            const active = document.activeElement;
+            const inOtherField = active && active !== ed && !ed.contains(active) && /^(INPUT|TEXTAREA|SELECT)$/.test(active.tagName);
+            const hasMarginAtTop = isUndo
+              ? state.undoStack[state.undoStack.length - 1]?.type === 'margin'
+              : state.redoStack[state.redoStack.length - 1]?.type === 'margin';
+            if (!inOtherField && (hasMarginAtTop || active === ed || ed.contains(active))) {
+              e.preventDefault();
+              if (isUndo) performUndo();
+              else performRedo();
+              return;
+            }
+          }
+        }
+      }
       if (e.key === 'Escape') {
         const pop = $('lwMarginPopover');
         if (pop && !pop.hidden) {
@@ -2212,11 +2331,13 @@
       btn.addEventListener('click', () => {
         const parts = String(btn.dataset.lwMarginPreset || '').split(',').map(Number);
         if (parts.length === 4) {
+          const before = getMarginSnapshot();
           state.opts.marginLeft = parts[0];
           state.opts.marginRight = parts[1];
           state.opts.marginTop = parts[2];
           state.opts.marginBottom = parts[3];
           applyMarginsToUi();
+          recordMarginHistory(before, getMarginSnapshot());
           syncHiddenBody();
         }
         if (pop) pop.hidden = true;
@@ -2224,11 +2345,13 @@
     });
 
     $('lwMarginResetBtn')?.addEventListener('click', () => {
+      const before = getMarginSnapshot();
       state.opts.marginLeft = DEFAULT_OPTS.marginLeft;
       state.opts.marginRight = DEFAULT_OPTS.marginRight;
       state.opts.marginTop = DEFAULT_OPTS.marginTop;
       state.opts.marginBottom = DEFAULT_OPTS.marginBottom;
       applyMarginsToUi();
+      recordMarginHistory(before, getMarginSnapshot());
       syncHiddenBody();
     });
 
@@ -2237,8 +2360,10 @@
       $(id)?.addEventListener('change', (e) => {
         const cm = parseFloat(e.target.value);
         if (!Number.isFinite(cm)) return;
+        const before = getMarginSnapshot();
         state.opts[key] = Math.round(cm * 10);
         applyMarginsToUi();
+        recordMarginHistory(before, getMarginSnapshot());
         syncHiddenBody();
       });
     };
@@ -2254,6 +2379,7 @@
       handle.addEventListener('pointerdown', (e) => {
         e.preventDefault();
         if (pop) pop.hidden = true;
+        const before = getMarginSnapshot();
         handle.setPointerCapture(e.pointerId);
         handle.classList.add('is-dragging');
         const ruler = axis === 'x' ? $('lwRulerH') : $('lwRulerV');
@@ -2314,6 +2440,7 @@
           window.removeEventListener('pointermove', onMove);
           window.removeEventListener('pointerup', onUp);
           window.removeEventListener('pointercancel', onUp);
+          recordMarginHistory(before, getMarginSnapshot());
           syncHiddenBody();
         };
         window.addEventListener('pointermove', onMove);
@@ -2372,6 +2499,8 @@
     init();
     const ed = getEditor();
     if (!ed) return;
+    state.undoStack.length = 0;
+    state.redoStack.length = 0;
     const parsed = parseStoredBody(rawBody);
     applyOptsToUi(parsed.opts);
     ed.innerHTML = parsed.html;
@@ -2393,6 +2522,8 @@
 
   function reset() {
     init();
+    state.undoStack.length = 0;
+    state.redoStack.length = 0;
     applyOptsToUi(DEFAULT_OPTS);
     const ed = getEditor();
     if (ed) ed.innerHTML = '';
