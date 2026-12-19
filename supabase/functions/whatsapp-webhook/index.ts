@@ -4,9 +4,11 @@ import {
   detectExplicitAgentMention,
   downloadMetaWhatsAppMedia,
   findExecutiveByPhone,
+  getExecutiveWaDirectory,
   isFinanceManagerPhone,
   isLikelyReimbursementMessage,
   normalizeWaPhone,
+  sendPrivateExecutiveWhatsApp,
 } from "../_shared/whatsapp.ts";
 
 const VERIFY_TOKEN =
@@ -17,6 +19,212 @@ const corsHeaders = {
   "Access-Control-Allow-Headers": "content-type",
   "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
 };
+
+async function notifyDirectorOfFinanceManagerIdentityChange(
+  db: any,
+  reason: string,
+  detail: string,
+): Promise<void> {
+  const wibNow = new Date().toLocaleString("id-ID", {
+    timeZone: "Asia/Jakarta",
+    dateStyle: "medium",
+    timeStyle: "short",
+  });
+  const plainAlert =
+    `Info Keamanan WhatsApp PILARK (${wibNow} WIB): Terdeteksi perubahan identitas/enkripsi WhatsApp pada akun Finance Manager (Ibu Ayu) — kemungkinan reinstall WA, pindah HP, atau perubahan perangkat (${reason}). ${detail} Mohon konfirmasi langsung ke beliau di luar WhatsApp sebelum lanjut kirim data keuangan sensitif.`;
+
+  // 1. Discreet Telegram alert to Director (if configured)
+  const tgToken = (Deno.env.get("TELEGRAM_BOT_TOKEN") || "").trim();
+  const tgChat = (Deno.env.get("TELEGRAM_DIRECTOR_CHAT_ID") || "").trim();
+  if (tgToken && tgChat) {
+    await fetch(`https://api.telegram.org/bot${tgToken}/sendMessage`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        chat_id: tgChat,
+        text: `🔐 ${plainAlert}`,
+      }),
+    }).catch((e) => console.error("Director Telegram identity alert failed:", e));
+  }
+
+  // 2. Discreet private WhatsApp alert to Director (never sent to Finance Manager)
+  const directors = getExecutiveWaDirectory().filter((m) => m.role_type === "director" && !isFinanceManagerPhone(m.phone));
+  for (const dir of directors) {
+    await sendPrivateExecutiveWhatsApp(db, {
+      waId: dir.phone,
+      agentKey: "coo",
+      message: plainAlert,
+    }).catch((e) => console.error("Director WA identity alert failed:", e));
+  }
+}
+
+async function processFinanceManagerIdentitySignals(db: any, value: any): Promise<void> {
+  // STRICTLY scoped to Finance Manager (Ibu Ayu) ONLY — ignores all other contacts/employees/customers
+  const signals: Array<{
+    waId: string;
+    eventType: "hash_observed" | "user_changed_number" | "delivery_withheld_137000";
+    hash: string | null;
+    detail: string;
+  }> = [];
+
+  for (const c of value.contacts ?? []) {
+    const wa = normalizeWaPhone(c?.wa_id);
+    if (!wa || !isFinanceManagerPhone(wa)) continue;
+    const h = String(c?.identity_key_hash || "").trim();
+    if (h) {
+      signals.push({
+        waId: wa,
+        eventType: "hash_observed",
+        hash: h,
+        detail: "Inbound contact webhook carried identity_key_hash.",
+      });
+    }
+  }
+
+  for (const m of value.messages ?? []) {
+    const wa = normalizeWaPhone(m?.from);
+    if (!wa || !isFinanceManagerPhone(wa)) continue;
+    const msgHash = String(m?.identity?.hash || "").trim();
+    if (msgHash) {
+      signals.push({
+        waId: wa,
+        eventType: "hash_observed",
+        hash: msgHash,
+        detail: "Inbound message identity.hash observed.",
+      });
+    }
+    if (String(m?.type || "") === "system") {
+      const sysType = String(m?.system?.type || "");
+      const sysBody = String(m?.system?.body || "Perubahan nomor/perangkat WhatsApp.");
+      if (sysType === "user_changed_number" || sysType === "customer_changed_number" || /number|identity|security/i.test(sysType)) {
+        signals.push({
+          waId: wa,
+          eventType: "user_changed_number",
+          hash: null,
+          detail: `Meta system event (${sysType}): ${sysBody}`,
+        });
+      }
+    }
+  }
+
+  for (const s of value.statuses ?? []) {
+    const wa = normalizeWaPhone(s?.recipient_id);
+    if (!wa || !isFinanceManagerPhone(wa)) continue;
+    const stHash = String(s?.recipient_identity_key_hash || "").trim();
+    if (stHash) {
+      signals.push({
+        waId: wa,
+        eventType: "hash_observed",
+        hash: stHash,
+        detail: `Status webhook (${String(s?.status || "")}) carried recipient_identity_key_hash.`,
+      });
+    }
+    if (String(s?.status || "") === "failed" && Array.isArray(s?.errors) && s.errors.some((e: any) => Number(e?.code) === 137000)) {
+      signals.push({
+        waId: wa,
+        eventType: "delivery_withheld_137000",
+        hash: null,
+        detail: "Meta withheld outbound delivery with error 137000 (Recipient Identity Key Mismatch).",
+      });
+    }
+  }
+
+  if (signals.length === 0) return;
+
+  const nowIso = new Date().toISOString();
+  for (const sig of signals) {
+    const { data: existing } = await db
+      .from("finance_manager_identity_monitor")
+      .select("*")
+      .eq("wa_id", sig.waId)
+      .maybeSingle();
+
+    if (sig.eventType === "hash_observed" && sig.hash) {
+      if (!existing || !existing.trusted_identity_key_hash) {
+        // Capture initial baseline trusted hash
+        await db.from("finance_manager_identity_monitor").upsert({
+          wa_id: sig.waId,
+          contact_label: "Finance Manager",
+          trusted_identity_key_hash: sig.hash,
+          last_seen_identity_key_hash: sig.hash,
+          status: "trusted",
+          first_captured_at: existing?.first_captured_at || nowIso,
+          last_verified_at: nowIso,
+          updated_at: nowIso,
+        });
+        await db.from("finance_manager_identity_events").insert({
+          wa_id: sig.waId,
+          event_type: "baseline_captured",
+          previous_hash: null,
+          new_hash: sig.hash,
+          detail: sig.detail,
+        });
+      } else if (existing.trusted_identity_key_hash === sig.hash) {
+        await db
+          .from("finance_manager_identity_monitor")
+          .update({
+            last_seen_identity_key_hash: sig.hash,
+            last_verified_at: nowIso,
+            updated_at: nowIso,
+          })
+          .eq("wa_id", sig.waId);
+      } else {
+        // MISMATCH DETECTED! Never overwrite trusted_identity_key_hash automatically!
+        const alreadyAlertedThisHash = existing.last_seen_identity_key_hash === sig.hash && existing.status === "changed_alert";
+        await db
+          .from("finance_manager_identity_monitor")
+          .update({
+            last_seen_identity_key_hash: sig.hash,
+            status: "changed_alert",
+            change_count: Number(existing.change_count || 0) + (alreadyAlertedThisHash ? 0 : 1),
+            last_changed_at: nowIso,
+            last_change_reason: "WhatsApp identity_key_hash berubah (reinstall / pindah perangkat)",
+            updated_at: nowIso,
+          })
+          .eq("wa_id", sig.waId);
+        if (!alreadyAlertedThisHash) {
+          await db.from("finance_manager_identity_events").insert({
+            wa_id: sig.waId,
+            event_type: "identity_key_changed",
+            previous_hash: existing.trusted_identity_key_hash,
+            new_hash: sig.hash,
+            detail: sig.detail,
+          });
+          await notifyDirectorOfFinanceManagerIdentityChange(
+            db,
+            "Kunci enkripsi WhatsApp berubah",
+            "Hash identitas perangkat berbeda dari baseline terpercaya sebelumnya.",
+          );
+        }
+      }
+    } else if (sig.eventType === "user_changed_number" || sig.eventType === "delivery_withheld_137000") {
+      await db.from("finance_manager_identity_monitor").upsert({
+        wa_id: sig.waId,
+        contact_label: "Finance Manager",
+        trusted_identity_key_hash: existing?.trusted_identity_key_hash ?? null,
+        last_seen_identity_key_hash: existing?.last_seen_identity_key_hash ?? null,
+        status: "changed_alert",
+        change_count: Number(existing?.change_count || 0) + 1,
+        first_captured_at: existing?.first_captured_at || nowIso,
+        last_changed_at: nowIso,
+        last_change_reason: sig.detail,
+        updated_at: nowIso,
+      });
+      await db.from("finance_manager_identity_events").insert({
+        wa_id: sig.waId,
+        event_type: sig.eventType,
+        previous_hash: existing?.trusted_identity_key_hash ?? null,
+        new_hash: null,
+        detail: sig.detail,
+      });
+      await notifyDirectorOfFinanceManagerIdentityChange(
+        db,
+        sig.eventType === "user_changed_number" ? "Perubahan nomor WhatsApp" : "Meta error 137000 (Identity Mismatch)",
+        sig.detail,
+      );
+    }
+  }
+}
 
 Deno.serve(async (req: Request) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
@@ -67,11 +275,17 @@ Deno.serve(async (req: Request) => {
         const contacts = value.contacts ?? [];
         const contactByWaId = new Map(contacts.map((c: any) => [String(c.wa_id), c]));
 
+        // Monitor WhatsApp identity/encryption changes EXCLUSIVELY for Finance Manager (Ibu Ayu)
+        await processFinanceManagerIdentitySignals(db, value).catch((e) =>
+          console.error("Finance Manager identity monitor error:", e),
+        );
+
         for (const message of value.messages ?? []) {
           const waId = String(message.from ?? "");
           if (!waId) continue;
 
           const msgType = String(message.type ?? "unknown");
+          if (msgType === "system") continue;
           const text =
             message.text?.body ??
             message.image?.caption ??

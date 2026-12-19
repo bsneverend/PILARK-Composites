@@ -190,6 +190,69 @@ Deno.serve(async (req: Request) => {
       });
     }
 
+    if (action === "set_identity_change_check") {
+      if (!isServiceCall) return jsonResponse({ error: "Forbidden" }, 403);
+      const { apiToken, phoneId, graphVersion } = getWhatsAppConfig();
+      if (!apiToken || !phoneId) {
+        return jsonResponse({ ok: false, error: "WHATSAPP_ACCESS_TOKEN atau WHATSAPP_PHONE_NUMBER_ID belum diatur." }, 400);
+      }
+      const enable = body.enable !== false;
+      const setRes = await fetch(`https://graph.facebook.com/${graphVersion}/${phoneId}/settings`, {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${apiToken}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          user_identity_change: {
+            enable_identity_key_check: enable,
+          },
+        }),
+      });
+      const setJson = await setRes.json().catch(() => ({}));
+      const getRes = await fetch(`https://graph.facebook.com/${graphVersion}/${phoneId}/settings`, {
+        headers: { Authorization: `Bearer ${apiToken}` },
+      });
+      const getJson = await getRes.json().catch(() => ({}));
+      return jsonResponse({
+        ok: setRes.ok && Boolean(setJson?.success !== false),
+        requested_enable: enable,
+        update_result: setJson,
+        current_settings: getJson,
+      });
+    }
+
+    if (action === "adopt_finance_manager_identity") {
+      if (!isServiceCall) return jsonResponse({ error: "Forbidden" }, 403);
+      const { data: rows } = await adminDb
+        .from("finance_manager_identity_monitor")
+        .select("*")
+        .limit(1);
+      const cur = rows?.[0];
+      if (!cur) return jsonResponse({ ok: false, error: "Belum ada record baseline Finance Manager." }, 404);
+      const nextHash = String(body.new_hash || cur.last_seen_identity_key_hash || "").trim();
+      if (!nextHash) return jsonResponse({ ok: false, error: "Belum ada hash baru untuk diadopsi." }, 400);
+      const nowIso = new Date().toISOString();
+      await adminDb
+        .from("finance_manager_identity_monitor")
+        .update({
+          trusted_identity_key_hash: nextHash,
+          status: "trusted",
+          last_verified_at: nowIso,
+          last_change_reason: "Re-verified & adopted by Director",
+          updated_at: nowIso,
+        })
+        .eq("wa_id", cur.wa_id);
+      await adminDb.from("finance_manager_identity_events").insert({
+        wa_id: cur.wa_id,
+        event_type: "baseline_reverified",
+        previous_hash: cur.trusted_identity_key_hash,
+        new_hash: nextHash,
+        detail: "Director verified and adopted new WhatsApp identity key.",
+      });
+      return jsonResponse({ ok: true, status: "trusted" });
+    }
+
     if (action === "update_business_profile") {
       if (!isServiceCall) return jsonResponse({ error: "Forbidden" }, 403);
       const { apiToken, phoneId, graphVersion } = getWhatsAppConfig();
