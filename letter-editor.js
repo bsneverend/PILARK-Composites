@@ -4,6 +4,10 @@
 (function () {
   const A4_W = 794;
   const A4_H = 1123;
+  const A4_MM_W = 210;
+  const A4_MM_H = 297;
+  const PX_PER_MM_X = A4_W / A4_MM_W;
+  const PX_PER_MM_Y = A4_H / A4_MM_H;
   const META_PREFIX = '<!--pilark-letter-meta:';
   const META_SUFFIX = '-->';
 
@@ -13,10 +17,43 @@
     repeatHeader: true,
     pageNumbers: true,
     showLetterheadInEditor: true,
+    showRuler: true,
+    marginLeft: 18,
+    marginRight: 18,
+    marginTop: 12,
+    marginBottom: 20,
     font: 'Arial, Helvetica, sans-serif',
     size: '10.5pt',
     lineHeight: '1.5',
   };
+
+  function clampMargins(opts) {
+    let left = Math.round(Number(opts?.marginLeft ?? DEFAULT_OPTS.marginLeft));
+    let right = Math.round(Number(opts?.marginRight ?? DEFAULT_OPTS.marginRight));
+    let top = Math.round(Number(opts?.marginTop ?? DEFAULT_OPTS.marginTop));
+    let bottom = Math.round(Number(opts?.marginBottom ?? DEFAULT_OPTS.marginBottom));
+    if (!Number.isFinite(left)) left = DEFAULT_OPTS.marginLeft;
+    if (!Number.isFinite(right)) right = DEFAULT_OPTS.marginRight;
+    if (!Number.isFinite(top)) top = DEFAULT_OPTS.marginTop;
+    if (!Number.isFinite(bottom)) bottom = DEFAULT_OPTS.marginBottom;
+    left = Math.max(8, Math.min(65, left));
+    right = Math.max(8, Math.min(65, right));
+    if (A4_MM_W - left - right < 80) {
+      right = Math.max(8, A4_MM_W - 80 - left);
+    }
+    top = Math.max(6, Math.min(60, top));
+    bottom = Math.max(14, Math.min(75, bottom));
+    return {
+      left,
+      right,
+      top,
+      bottom,
+      leftPx: Math.round(left * PX_PER_MM_X),
+      rightPx: Math.round(right * PX_PER_MM_X),
+      topPx: Math.round(top * PX_PER_MM_Y),
+      bottomPx: Math.round(bottom * PX_PER_MM_Y),
+    };
+  }
 
   const state = {
     initialized: false,
@@ -283,11 +320,16 @@
     const cleanHtml = sanitizeRichHtml(html);
     const plain = stripHtmlToText(cleanHtml).trim();
     if (!plain && !/<img\b|<table\b|<hr\b/i.test(cleanHtml)) return '';
+    const m = clampMargins(opts);
     const meta = {
       salutation: opts.salutation !== false,
       closing: opts.closing !== false,
       repeatHeader: opts.repeatHeader !== false,
       pageNumbers: opts.pageNumbers !== false,
+      marginLeft: m.left,
+      marginRight: m.right,
+      marginTop: m.top,
+      marginBottom: m.bottom,
       font: opts.font || DEFAULT_OPTS.font,
       size: opts.size || DEFAULT_OPTS.size,
       lineHeight: opts.lineHeight || DEFAULT_OPTS.lineHeight,
@@ -915,8 +957,13 @@
      EXACT MULTI-PAGE A4 PAGINATOR (Header & Footer on EVERY Page!)
      -------------------------------------------------------------------------- */
   function createEmptyA4Sheet(logoUrl, waveUrl, opts, pageIndex) {
+    const m = clampMargins(opts);
     const sheet = document.createElement('div');
     sheet.className = 'lw-preview-sheet';
+    sheet.style.setProperty('--lw-ml', m.leftPx + 'px');
+    sheet.style.setProperty('--lw-mr', m.rightPx + 'px');
+    sheet.style.setProperty('--lw-mt', m.topPx + 'px');
+    sheet.style.setProperty('--lw-mb', m.bottomPx + 'px');
 
     const showHeader = pageIndex === 0 || opts.repeatHeader !== false;
     const header = document.createElement('div');
@@ -924,7 +971,7 @@
     if (showHeader) {
       header.innerHTML = buildHeaderMarkup(logoUrl);
     } else {
-      header.style.height = '44px';
+      header.style.height = m.topPx + 'px';
     }
 
     const body = document.createElement('div');
@@ -1296,7 +1343,7 @@
   const A4_SHEET_INLINE_CSS = `
     *{box-sizing:border-box}
     .lw-preview-sheet{width:794px;height:1123px;background:#ffffff;color:#171b20;font-family:Arial,Helvetica,sans-serif;display:flex;flex-direction:column;position:relative;overflow:hidden;box-sizing:border-box}
-    .lw-sheet-header{flex:0 0 auto;padding:44px 68px 0}
+    .lw-sheet-header{flex:0 0 auto;padding:var(--lw-mt,45px) var(--lw-mr,68px) 0 var(--lw-ml,68px)}
     .lw-head-bar{display:flex;justify-content:space-between;align-items:center;gap:16px}
     .lw-head-rule{margin-top:11px;height:7px;border-top:2.5px solid #111820;border-bottom:1.5px solid #1668c4;box-sizing:border-box}
     .lw-head-logo{max-width:170px;max-height:46px;object-fit:contain;display:block;flex:none}
@@ -1304,7 +1351,7 @@
     .lw-head-fallback small{display:block;font-size:8px;letter-spacing:4px;margin-top:2px}
     .lw-head-company{text-align:right;font-size:10px;line-height:1.52;color:#171b20}
     .lw-head-company b{font-size:12px;font-weight:700;color:#0d131a}
-    .lw-sheet-body{flex:1 1 auto;padding:18px 68px 10px;overflow:hidden;font-size:10.5pt;line-height:1.5;color:#171b20}
+    .lw-sheet-body{flex:1 1 auto;padding:18px var(--lw-mr,68px) 10px var(--lw-ml,68px);overflow:hidden;font-size:10.5pt;line-height:1.5;color:#171b20}
     .lw-sheet-flow{display:block}
     .lw-sheet-date{text-align:right;margin-bottom:14px;font-size:10.5pt}
     .lw-sheet-meta{font-size:10.5pt;line-height:1.58;margin-bottom:18px}
@@ -1333,10 +1380,10 @@
     .lw-sheet-closing-company{font-weight:700;margin-top:2px}
     .lw-sheet-closing-sign{margin-top:58px;font-weight:700;text-decoration:underline}
     .lw-sheet-closing-pos{margin-top:2px}
-    .lw-sheet-footer{flex:0 0 auto;height:76px;padding:0 0 14px;display:flex;flex-direction:column;justify-content:flex-end;position:relative}
+    .lw-sheet-footer{flex:0 0 auto;min-height:var(--lw-mb,76px);padding:0 0 14px;display:flex;flex-direction:column;justify-content:flex-end;position:relative}
     .lw-sheet-footer-wave{display:block;width:100%;height:38px}
-    .lw-sheet-footer-bar{display:flex;align-items:center;justify-content:center;position:relative;padding:4px 68px 0;font-size:8.5px;color:#5b6772}
-    .lw-sheet-footer-page{position:absolute;right:68px;font-size:8.5px;color:#6b7884;font-weight:600}
+    .lw-sheet-footer-bar{display:flex;align-items:center;justify-content:center;position:relative;padding:4px var(--lw-mr,68px) 0 var(--lw-ml,68px);font-size:8.5px;color:#5b6772}
+    .lw-sheet-footer-page{position:absolute;right:var(--lw-mr,68px);font-size:8.5px;color:#6b7884;font-weight:600}
   `;
 
   async function downloadLetterPdf(letterOverride) {
@@ -1474,6 +1521,10 @@
       <div class="letter-editor-field-head">
         <span class="letter-editor-field-title">Letter Body — Microsoft Word Style A4 Editor</span>
         <div class="letter-editor-field-toggles">
+          <label class="letter-toggle-chip" title="Tampilkan penggaris kanan-kiri dan atas-bawah ala Microsoft Word (bisa digeser untuk atur margin)">
+            <input type="checkbox" id="lwOptRuler" checked>
+            <span>Ruler (cm)</span>
+          </label>
           <label class="letter-toggle-chip" title="Tampilkan Kop Surat, Penerima, dan Tanda Tangan langsung di kertas editor">
             <input type="checkbox" id="lwOptLetterhead" checked>
             <span>Live Kop Surat A4</span>
@@ -1608,26 +1659,73 @@
           <button type="button" class="lw-btn is-danger" data-lw-tbl="del-table">Hapus Tabel</button>
         </div>
 
-        <div class="lw-desk">
-          <div id="lwPaper" class="lw-paper">
-            <div id="lwLiveHead" class="lw-live-head"></div>
-            <div id="lwLiveMetaBlock" class="lw-live-meta-block"></div>
-            <div class="lw-editor-wrap">
-              <div id="lwEditor" class="lw-editor lw-doc-content" contenteditable="true" spellcheck="true"
-                data-placeholder="Ketik isi surat resmi di sini seperti di Microsoft Word — atau klik 'Import .docx' / paste langsung dari Word. Gunakan toolbar di atas untuk Bold, Italic, Tabel, Blok (:), Numbering, Alignment, dan Page Break."></div>
+        <div id="lwDesk" class="lw-desk">
+          <div id="lwRulerStage" class="lw-ruler-stage">
+            <div class="lw-ruler-top-bar">
+              <div class="lw-ruler-top-inner">
+                <div style="position:relative;flex:none">
+                  <button type="button" id="lwRulerCornerBtn" class="lw-ruler-corner" title="Pengaturan Margin A4 (cm) · Klik untuk preset atau ubah angka">cm</button>
+                  <div id="lwMarginPopover" class="lw-margin-popover" hidden>
+                    <div class="lw-margin-pop-head">
+                      <span>Pengaturan Margin A4 (cm)</span>
+                      <button type="button" class="lw-btn" id="lwMarginResetBtn" style="height:24px;font-size:10.5px;padding:0 7px">Reset</button>
+                    </div>
+                    <div class="lw-margin-presets">
+                      <button type="button" class="lw-margin-preset-btn" data-lw-margin-preset="18,18,12,20">PILARK Resmi<small>1.8 · 1.8 · 1.2 · 2.0 cm</small></button>
+                      <button type="button" class="lw-margin-preset-btn" data-lw-margin-preset="25,25,20,25">MS Word Normal<small>2.5 · 2.5 · 2.0 · 2.5 cm</small></button>
+                      <button type="button" class="lw-margin-preset-btn" data-lw-margin-preset="13,13,10,16">Sempit (Narrow)<small>1.3 · 1.3 · 1.0 · 1.6 cm</small></button>
+                      <button type="button" class="lw-margin-preset-btn" data-lw-margin-preset="30,30,20,25">Lebar (Wide)<small>3.0 · 3.0 · 2.0 · 2.5 cm</small></button>
+                    </div>
+                    <div class="lw-margin-inputs">
+                      <label>Kiri (cm)<input type="number" id="lwMarginInLeft" step="0.1" min="0.8" max="6.5" value="1.8"></label>
+                      <label>Kanan (cm)<input type="number" id="lwMarginInRight" step="0.1" min="0.8" max="6.5" value="1.8"></label>
+                      <label>Atas (cm)<input type="number" id="lwMarginInTop" step="0.1" min="0.6" max="6.0" value="1.2"></label>
+                      <label>Bawah (cm)<input type="number" id="lwMarginInBottom" step="0.1" min="1.4" max="7.5" value="2.0"></label>
+                    </div>
+                  </div>
+                </div>
+                <div id="lwRulerH" class="lw-ruler-h" aria-label="Penggaris Horizontal (21 cm)">
+                  <div class="lw-ruler-h-track"></div>
+                  <div id="lwRulerHTicks" class="lw-ruler-h-ticks"></div>
+                  <div id="lwHandleLeft" class="lw-rhandle lw-rhandle-h" title="Geser untuk atur Margin Kiri" role="slider" aria-label="Margin Kiri"></div>
+                  <div id="lwHandleRight" class="lw-rhandle lw-rhandle-h" title="Geser untuk atur Margin Kanan" role="slider" aria-label="Margin Kanan"></div>
+                </div>
+              </div>
             </div>
-            <div id="lwLiveClosing" class="lw-live-closing"></div>
-            <div id="lwLiveFooter" class="lw-live-footer"></div>
+
+            <div class="lw-ruler-body-row">
+              <div id="lwRulerV" class="lw-ruler-v" aria-label="Penggaris Vertikal (29.7 cm)">
+                <div class="lw-ruler-v-track"></div>
+                <div id="lwRulerVTicks" class="lw-ruler-v-ticks"></div>
+                <div id="lwHandleTop" class="lw-rhandle lw-rhandle-v" title="Geser untuk atur Margin Atas" role="slider" aria-label="Margin Atas"></div>
+                <div id="lwHandleBottom" class="lw-rhandle lw-rhandle-v" title="Geser untuk atur Margin Bawah" role="slider" aria-label="Margin Bawah"></div>
+              </div>
+
+              <div id="lwPaper" class="lw-paper">
+                <div id="lwGuideV" class="lw-ruler-guide-v" hidden></div>
+                <div id="lwGuideH" class="lw-ruler-guide-h" hidden></div>
+                <div id="lwLiveHead" class="lw-live-head"></div>
+                <div id="lwLiveMetaBlock" class="lw-live-meta-block"></div>
+                <div class="lw-editor-wrap">
+                  <div id="lwEditor" class="lw-editor lw-doc-content" contenteditable="true" spellcheck="true"
+                    data-placeholder="Ketik isi surat resmi di sini seperti di Microsoft Word — atau klik 'Import .docx' / paste langsung dari Word. Gunakan toolbar di atas untuk Bold, Italic, Tabel, Blok (:), Numbering, Alignment, dan Page Break."></div>
+                </div>
+                <div id="lwLiveClosing" class="lw-live-closing"></div>
+                <div id="lwLiveFooter" class="lw-live-footer"></div>
+              </div>
+            </div>
           </div>
+          <div id="lwRulerTooltip" class="lw-ruler-tooltip" hidden></div>
         </div>
 
         <div class="lw-statusbar">
           <div class="lw-status-left">
             <span id="lwWordCount">0 kata · 0 karakter</span>
             <span id="lwPageEstimate" class="lw-status-pill">Estimasi ~1 halaman A4</span>
+            <button type="button" id="lwMarginStatusBtn" class="lw-status-margin-btn" title="Klik untuk atur atau reset margin kertas A4">Margin: 1.8 · 1.8 · 1.2 · 2.0 cm</button>
           </div>
           <div class="lw-status-right">
-            <span>Tip: Paste langsung dari MS Word otomatis dirapikan · Tekan <b>Tab</b> di tabel untuk pindah/tambah baris</span>
+            <span>Tip: Geser penggaris biru (atas/kiri) untuk atur margin A4 · Tekan <b>Tab</b> di tabel untuk pindah/tambah baris</span>
           </div>
         </div>
       </div>
@@ -1817,6 +1915,10 @@
     bindOpt('lwOptClosing', 'closing', true);
     bindOpt('lwOptRepeatHeader', 'repeatHeader', false);
     bindOpt('lwOptPageNumbers', 'pageNumbers', false);
+    $('lwOptRuler')?.addEventListener('change', (e) => {
+      state.opts.showRuler = Boolean(e.target.checked);
+      applyMarginsToUi();
+    });
 
     // Editor typing, selection, Tab handling & smart Word paste
     ed.addEventListener('input', () => {
@@ -1939,6 +2041,11 @@
     });
     document.addEventListener('keydown', (e) => {
       if (e.key === 'Escape') {
+        const pop = $('lwMarginPopover');
+        if (pop && !pop.hidden) {
+          pop.hidden = true;
+          return;
+        }
         const m = $('letterPreviewModal');
         if (m && !m.hidden) {
           m.hidden = true;
@@ -1954,6 +2061,271 @@
     });
 
     bindTablePicker();
+    bindRulerControls();
+  }
+
+  /* --------------------------------------------------------------------------
+     Microsoft Word-Style Interactive Horizontal & Vertical A4 Rulers
+     -------------------------------------------------------------------------- */
+  function renderRulerTicks(m) {
+    const hTicks = $('lwRulerHTicks');
+    if (hTicks) {
+      let html = '';
+      const step = 2.5; // 0.25 cm increments
+      const rightEdgeMm = A4_MM_W - m.right;
+      // Start from marginLeft outwards left, and from marginLeft rightwards
+      const startK = -Math.floor(m.left / step);
+      const endK = Math.floor((A4_MM_W - m.left) / step);
+      for (let k = startK; k <= endK; k++) {
+        const mm = m.left + k * step;
+        if (mm < 1 || mm > A4_MM_W - 1) continue;
+        const px = mm * PX_PER_MM_X;
+        const absK = Math.abs(k);
+        const isMajor = absK % 4 === 0;
+        const isHalf = !isMajor && absK % 2 === 0;
+        const cls = isMajor ? 'is-major' : isHalf ? 'is-half' : 'is-quarter';
+        html += '<span class="lw-rtick-h ' + cls + '" style="left:' + px.toFixed(1) + 'px"></span>';
+        if (isMajor && absK > 0) {
+          const cmNum = absK / 4;
+          const inMargin = mm < m.left - 0.5 || mm > rightEdgeMm + 0.5;
+          // Avoid overlapping handle triangles at margin edges
+          if (Math.abs(mm - rightEdgeMm) > 3.5 && Math.abs(mm - m.left) > 3.5) {
+            html +=
+              '<span class="lw-rnum-h' +
+              (inMargin ? ' is-margin' : '') +
+              '" style="left:' +
+              px.toFixed(1) +
+              'px">' +
+              cmNum +
+              '</span>';
+          }
+        }
+      }
+      hTicks.innerHTML = html;
+    }
+
+    const vTicks = $('lwRulerVTicks');
+    if (vTicks) {
+      let html = '';
+      const step = 2.5;
+      const bottomEdgeMm = A4_MM_H - m.bottom;
+      const startK = -Math.floor(m.top / step);
+      const endK = Math.floor((A4_MM_H - m.top) / step);
+      for (let k = startK; k <= endK; k++) {
+        const mm = m.top + k * step;
+        if (mm < 1 || mm > A4_MM_H - 1) continue;
+        const px = mm * PX_PER_MM_Y;
+        const absK = Math.abs(k);
+        const isMajor = absK % 4 === 0;
+        const isHalf = !isMajor && absK % 2 === 0;
+        const cls = isMajor ? 'is-major' : isHalf ? 'is-half' : 'is-quarter';
+        html += '<span class="lw-rtick-v ' + cls + '" style="top:' + px.toFixed(1) + 'px"></span>';
+        if (isMajor && absK > 0) {
+          const cmNum = absK / 4;
+          const inMargin = mm < m.top - 0.5 || mm > bottomEdgeMm + 0.5;
+          if (Math.abs(mm - bottomEdgeMm) > 3.5 && Math.abs(mm - m.top) > 3.5) {
+            html +=
+              '<span class="lw-rnum-v' +
+              (inMargin ? ' is-margin' : '') +
+              '" style="top:' +
+              px.toFixed(1) +
+              'px">' +
+              cmNum +
+              '</span>';
+          }
+        }
+      }
+      vTicks.innerHTML = html;
+    }
+  }
+
+  function applyMarginsToUi() {
+    const m = clampMargins(state.opts);
+    state.opts.marginLeft = m.left;
+    state.opts.marginRight = m.right;
+    state.opts.marginTop = m.top;
+    state.opts.marginBottom = m.bottom;
+
+    const shell = $('lwShell');
+    if (shell) {
+      shell.classList.toggle('no-ruler', state.opts.showRuler === false);
+      shell.style.setProperty('--lw-ml', m.leftPx + 'px');
+      shell.style.setProperty('--lw-mr', m.rightPx + 'px');
+      shell.style.setProperty('--lw-mt', m.topPx + 'px');
+      shell.style.setProperty('--lw-mb', m.bottomPx + 'px');
+    }
+
+    const hLeft = $('lwHandleLeft');
+    const hRight = $('lwHandleRight');
+    const hTop = $('lwHandleTop');
+    const hBottom = $('lwHandleBottom');
+    if (hLeft) hLeft.style.left = m.leftPx + 'px';
+    if (hRight) hRight.style.left = A4_W - m.rightPx + 'px';
+    if (hTop) hTop.style.top = m.topPx + 'px';
+    if (hBottom) hBottom.style.top = A4_H - m.bottomPx + 'px';
+
+    const fmtCm = (mm) => (mm / 10).toFixed(1);
+    if ($('lwMarginInLeft')) $('lwMarginInLeft').value = fmtCm(m.left);
+    if ($('lwMarginInRight')) $('lwMarginInRight').value = fmtCm(m.right);
+    if ($('lwMarginInTop')) $('lwMarginInTop').value = fmtCm(m.top);
+    if ($('lwMarginInBottom')) $('lwMarginInBottom').value = fmtCm(m.bottom);
+
+    const statusBtn = $('lwMarginStatusBtn');
+    if (statusBtn) {
+      statusBtn.textContent =
+        'Margin: ' + fmtCm(m.left) + ' · ' + fmtCm(m.right) + ' · ' + fmtCm(m.top) + ' · ' + fmtCm(m.bottom) + ' cm';
+    }
+
+    renderRulerTicks(m);
+  }
+
+  function bindRulerControls() {
+    const pop = $('lwMarginPopover');
+    const cornerBtn = $('lwRulerCornerBtn');
+    const statusBtn = $('lwMarginStatusBtn');
+    const togglePopover = (e) => {
+      e.stopPropagation();
+      if (!pop) return;
+      pop.hidden = !pop.hidden;
+    };
+    cornerBtn?.addEventListener('click', togglePopover);
+    statusBtn?.addEventListener('click', (e) => {
+      e.stopPropagation();
+      if (state.opts.showRuler === false) {
+        state.opts.showRuler = true;
+        if ($('lwOptRuler')) $('lwOptRuler').checked = true;
+        applyMarginsToUi();
+      }
+      if (pop) {
+        pop.hidden = !pop.hidden;
+        if (!pop.hidden) $('lwDesk')?.scrollTo({ top: 0, behavior: 'smooth' });
+      }
+    });
+    document.addEventListener('click', (e) => {
+      if (pop && !pop.hidden && !pop.contains(e.target) && e.target !== cornerBtn && e.target !== statusBtn) {
+        pop.hidden = true;
+      }
+    });
+
+    // Presets
+    document.querySelectorAll('#lwMarginPopover [data-lw-margin-preset]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const parts = String(btn.dataset.lwMarginPreset || '').split(',').map(Number);
+        if (parts.length === 4) {
+          state.opts.marginLeft = parts[0];
+          state.opts.marginRight = parts[1];
+          state.opts.marginTop = parts[2];
+          state.opts.marginBottom = parts[3];
+          applyMarginsToUi();
+          syncHiddenBody();
+        }
+        if (pop) pop.hidden = true;
+      });
+    });
+
+    $('lwMarginResetBtn')?.addEventListener('click', () => {
+      state.opts.marginLeft = DEFAULT_OPTS.marginLeft;
+      state.opts.marginRight = DEFAULT_OPTS.marginRight;
+      state.opts.marginTop = DEFAULT_OPTS.marginTop;
+      state.opts.marginBottom = DEFAULT_OPTS.marginBottom;
+      applyMarginsToUi();
+      syncHiddenBody();
+    });
+
+    // Numeric cm inputs
+    const bindNum = (id, key) => {
+      $(id)?.addEventListener('change', (e) => {
+        const cm = parseFloat(e.target.value);
+        if (!Number.isFinite(cm)) return;
+        state.opts[key] = Math.round(cm * 10);
+        applyMarginsToUi();
+        syncHiddenBody();
+      });
+    };
+    bindNum('lwMarginInLeft', 'marginLeft');
+    bindNum('lwMarginInRight', 'marginRight');
+    bindNum('lwMarginInTop', 'marginTop');
+    bindNum('lwMarginInBottom', 'marginBottom');
+
+    // Interactive Dragging for all 4 handles
+    const setupDrag = (handleId, axis, edge) => {
+      const handle = $(handleId);
+      if (!handle) return;
+      handle.addEventListener('pointerdown', (e) => {
+        e.preventDefault();
+        if (pop) pop.hidden = true;
+        handle.setPointerCapture(e.pointerId);
+        handle.classList.add('is-dragging');
+        const ruler = axis === 'x' ? $('lwRulerH') : $('lwRulerV');
+        const guide = axis === 'x' ? $('lwGuideV') : $('lwGuideH');
+        const tip = $('lwRulerTooltip');
+        if (!ruler) return;
+
+        const rect = ruler.getBoundingClientRect();
+        const labelMap = { left: 'Margin Kiri', right: 'Margin Kanan', top: 'Margin Atas', bottom: 'Margin Bawah' };
+
+        const updateFromEvent = (ev) => {
+          if (axis === 'x') {
+            const relPx = Math.max(0, Math.min(A4_W, ev.clientX - rect.left));
+            if (edge === 'left') {
+              const maxMm = Math.min(65, A4_MM_W - 80 - state.opts.marginRight);
+              const mm = Math.max(8, Math.min(maxMm, Math.round(relPx / PX_PER_MM_X)));
+              state.opts.marginLeft = mm;
+            } else {
+              const maxMm = Math.min(65, A4_MM_W - 80 - state.opts.marginLeft);
+              const mm = Math.max(8, Math.min(maxMm, Math.round((A4_W - relPx) / PX_PER_MM_X)));
+              state.opts.marginRight = mm;
+            }
+          } else {
+            const relPx = Math.max(0, Math.min(A4_H, ev.clientY - rect.top));
+            if (edge === 'top') {
+              const mm = Math.max(6, Math.min(60, Math.round(relPx / PX_PER_MM_Y)));
+              state.opts.marginTop = mm;
+            } else {
+              const mm = Math.max(14, Math.min(75, Math.round((A4_H - relPx) / PX_PER_MM_Y)));
+              state.opts.marginBottom = mm;
+            }
+          }
+          applyMarginsToUi();
+          const m = clampMargins(state.opts);
+          if (guide) {
+            guide.hidden = false;
+            if (axis === 'x') {
+              guide.style.left = (edge === 'left' ? m.leftPx : A4_W - m.rightPx) + 'px';
+            } else {
+              guide.style.top = (edge === 'top' ? m.topPx : A4_H - m.bottomPx) + 'px';
+            }
+          }
+          if (tip) {
+            const mmVal = m[edge];
+            tip.hidden = false;
+            tip.textContent = labelMap[edge] + ': ' + (mmVal / 10).toFixed(1) + ' cm';
+            tip.style.left = Math.min(window.innerWidth - 150, ev.clientX + 14) + 'px';
+            tip.style.top = Math.max(10, ev.clientY - 34) + 'px';
+          }
+        };
+
+        updateFromEvent(e);
+        const onMove = (ev) => updateFromEvent(ev);
+        const onUp = () => {
+          handle.classList.remove('is-dragging');
+          if (guide) guide.hidden = true;
+          if (tip) tip.hidden = true;
+          window.removeEventListener('pointermove', onMove);
+          window.removeEventListener('pointerup', onUp);
+          window.removeEventListener('pointercancel', onUp);
+          syncHiddenBody();
+        };
+        window.addEventListener('pointermove', onMove);
+        window.addEventListener('pointerup', onUp);
+        window.addEventListener('pointercancel', onUp);
+      });
+    };
+
+    setupDrag('lwHandleLeft', 'x', 'left');
+    setupDrag('lwHandleRight', 'x', 'right');
+    setupDrag('lwHandleTop', 'y', 'top');
+    setupDrag('lwHandleBottom', 'y', 'bottom');
   }
 
   /* --------------------------------------------------------------------------
@@ -1969,6 +2341,7 @@
     mount.innerHTML = buildEditorMarkup();
     state.initialized = true;
     bindEditorEvents();
+    applyMarginsToUi();
     syncLivePaperHeaderFooter();
     ensureLogoDataUrl().then(() => syncLivePaperHeaderFooter()).catch(() => {});
     // Keep live letter number synced after RPC fills #letterNo
@@ -1977,6 +2350,7 @@
 
   function applyOptsToUi(opts) {
     state.opts = { ...DEFAULT_OPTS, ...(opts || {}) };
+    if ($('lwOptRuler')) $('lwOptRuler').checked = state.opts.showRuler !== false;
     if ($('lwOptLetterhead')) $('lwOptLetterhead').checked = state.opts.showLetterheadInEditor !== false;
     if ($('lwOptSalutation')) $('lwOptSalutation').checked = state.opts.salutation !== false;
     if ($('lwOptClosing')) $('lwOptClosing').checked = state.opts.closing !== false;
@@ -1991,6 +2365,7 @@
       ed.style.fontSize = state.opts.size || DEFAULT_OPTS.size;
       ed.style.lineHeight = state.opts.lineHeight || DEFAULT_OPTS.lineHeight;
     }
+    applyMarginsToUi();
   }
 
   function setValue(rawBody) {

@@ -384,27 +384,491 @@
   accent-color: #09639f;
 }
 
-/* Word Desk & A4 Paper Canvas */
+/* Word Desk, Interactive Rulers & A4 Paper Canvas */
 .lw-desk {
-  padding: 22px 16px 28px;
+  padding: 0;
   overflow: auto;
-  max-height: 760px;
+  max-height: 780px;
   display: flex;
   flex-direction: column;
-  align-items: center;
+  align-items: stretch;
   background: #dde6ee;
+  position: relative;
 }
 
 .lw-shell.is-fullscreen .lw-desk {
   flex: 1 1 auto;
   max-height: none;
-  padding: 28px 20px 44px;
+}
+
+.lw-ruler-stage {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  min-width: max-content;
+  width: 100%;
+  padding: 0 18px 28px 0;
+  box-sizing: border-box;
+  position: relative;
+}
+
+/* Sticky Top Horizontal Ruler Bar */
+.lw-ruler-top-bar {
+  position: sticky;
+  top: 0;
+  z-index: 9;
+  width: 100%;
+  display: flex;
+  justify-content: center;
+  background: #eaf0f5;
+  border-bottom: 1px solid #c6d5e1;
+  box-shadow: 0 2px 6px rgba(10, 32, 49, 0.05);
+  padding-right: 18px;
+  box-sizing: border-box;
+}
+
+.lw-ruler-top-inner {
+  display: flex;
+  align-items: stretch;
+  width: 822px; /* 28px vertical ruler + 794px A4 paper */
+  flex: none;
+}
+
+.lw-ruler-corner {
+  width: 28px;
+  height: 26px;
+  flex: none;
+  background: #e2ebf2;
+  border-right: 1px solid #c5d4e0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+  color: #355166;
+  cursor: pointer;
+  user-select: none;
+  padding: 0;
+  border-top: 0;
+  border-left: 0;
+  border-bottom: 0;
+  position: relative;
+  transition: background 0.14s ease, color 0.14s ease;
+}
+
+.lw-ruler-corner:hover {
+  background: #d3e4f1;
+  color: #074f82;
+}
+
+/* Horizontal Ruler (794px = 21.0 cm) */
+.lw-ruler-h {
+  position: relative;
+  width: 794px;
+  height: 26px;
+  flex: none;
+  background: #cddae5;
+  user-select: none;
+  overflow: visible;
+}
+
+.lw-ruler-h-track {
+  position: absolute;
+  top: 4px;
+  bottom: 3px;
+  left: var(--lw-ml, 68px);
+  right: var(--lw-mr, 68px);
+  background: #ffffff;
+  border-top: 1px solid #b6c8d6;
+  border-bottom: 1px solid #b6c8d6;
+  box-sizing: border-box;
+}
+
+.lw-ruler-h-ticks {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.lw-rtick-h {
+  position: absolute;
+  bottom: 3px;
+  width: 1px;
+  background: #6c8293;
+  transform: translateX(-0.5px);
+}
+
+.lw-rtick-h.is-major {
+  height: 9px;
+  background: #3d5669;
+}
+
+.lw-rtick-h.is-half {
+  height: 6px;
+  background: #677e90;
+}
+
+.lw-rtick-h.is-quarter {
+  height: 3.5px;
+  background: #8ea3b3;
+}
+
+.lw-rnum-h {
+  position: absolute;
+  top: 4px;
+  transform: translateX(-50%);
+  font-size: 9px;
+  font-weight: 700;
+  line-height: 1;
+  color: #2e485c;
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+}
+
+.lw-rnum-h.is-margin {
+  color: #5b7284;
+}
+
+/* Main Workspace Row: Vertical Ruler + A4 Paper */
+.lw-ruler-body-row {
+  display: flex;
+  align-items: flex-start;
+  width: 822px; /* 28px vertical ruler + 794px A4 paper */
+  padding-top: 16px;
+  position: relative;
+}
+
+/* Vertical Ruler (Left of A4 Paper, 1123px = 29.7 cm) */
+.lw-ruler-v {
+  position: relative;
+  width: 28px;
+  min-height: 1123px;
+  align-self: stretch;
+  flex: none;
+  background: #cddae5;
+  border-right: 1px solid #c2d2de;
+  border-radius: 2px 0 0 2px;
+  user-select: none;
+  overflow: visible;
+  box-shadow: inset -1px 0 0 rgba(255, 255, 255, 0.35);
+}
+
+.lw-ruler-v-track {
+  position: absolute;
+  left: 4px;
+  right: 3px;
+  top: var(--lw-mt, 45px);
+  height: calc(1123px - var(--lw-mt, 45px) - var(--lw-mb, 76px));
+  background: #ffffff;
+  border-left: 1px solid #b6c8d6;
+  border-right: 1px solid #b6c8d6;
+  box-sizing: border-box;
+}
+
+.lw-ruler-v-ticks {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.lw-rtick-v {
+  position: absolute;
+  right: 3px;
+  height: 1px;
+  background: #6c8293;
+  transform: translateY(-0.5px);
+}
+
+.lw-rtick-v.is-major {
+  width: 8px;
+  background: #3d5669;
+}
+
+.lw-rtick-v.is-half {
+  width: 5.5px;
+  background: #677e90;
+}
+
+.lw-rtick-v.is-quarter {
+  width: 3px;
+  background: #8ea3b3;
+}
+
+.lw-rnum-v {
+  position: absolute;
+  left: 4px;
+  transform: translateY(-50%);
+  font-size: 8.5px;
+  font-weight: 700;
+  line-height: 1;
+  color: #2e485c;
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+}
+
+.lw-rnum-v.is-margin {
+  color: #5b7284;
+}
+
+/* Draggable Word-Style Margin Handles */
+.lw-rhandle {
+  position: absolute;
+  z-index: 5;
+  touch-action: none;
+}
+
+.lw-rhandle-h {
+  top: 0;
+  bottom: 0;
+  width: 14px;
+  transform: translateX(-50%);
+  cursor: ew-resize;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-end;
+}
+
+.lw-rhandle-h::before {
+  content: "";
+  width: 0;
+  height: 0;
+  border-left: 5px solid transparent;
+  border-right: 5px solid transparent;
+  border-bottom: 7px solid #09639f;
+  margin-bottom: 1px;
+  filter: drop-shadow(0 1px 1px rgba(7, 25, 40, 0.25));
+  transition: transform 0.12s ease, border-bottom-color 0.12s ease;
+}
+
+.lw-rhandle-h::after {
+  content: "";
+  width: 10px;
+  height: 4px;
+  background: #09639f;
+  border-radius: 1px;
+  margin-bottom: 1px;
+  transition: background 0.12s ease;
+}
+
+.lw-rhandle-h:hover::before,
+.lw-rhandle-h.is-dragging::before {
+  border-bottom-color: #0ea5e9;
+  transform: scale(1.12);
+}
+
+.lw-rhandle-h:hover::after,
+.lw-rhandle-h.is-dragging::after {
+  background: #0ea5e9;
+}
+
+.lw-rhandle-v {
+  left: 0;
+  right: 0;
+  height: 14px;
+  transform: translateY(-50%);
+  cursor: ns-resize;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+}
+
+.lw-rhandle-v::before {
+  content: "";
+  width: 12px;
+  height: 4px;
+  background: #09639f;
+  border-radius: 2px;
+  margin-right: 2px;
+  box-shadow: 0 1px 2px rgba(7, 25, 40, 0.25);
+  transition: background 0.12s ease, transform 0.12s ease;
+}
+
+.lw-rhandle-v:hover::before,
+.lw-rhandle-v.is-dragging::before {
+  background: #0ea5e9;
+  transform: scaleY(1.3);
+}
+
+/* Precision Dashed Alignment Guide Lines while dragging */
+.lw-ruler-guide-v,
+.lw-ruler-guide-h {
+  position: absolute;
+  pointer-events: none;
+  z-index: 25;
+}
+
+.lw-ruler-guide-v {
+  top: 0;
+  bottom: 0;
+  width: 0;
+  border-left: 1.5px dashed #08a6e8;
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.45);
+}
+
+.lw-ruler-guide-h {
+  left: 0;
+  right: 0;
+  height: 0;
+  border-top: 1.5px dashed #08a6e8;
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.45);
+}
+
+.lw-ruler-guide-v[hidden],
+.lw-ruler-guide-h[hidden] {
+  display: none !important;
+}
+
+/* Floating Live Margin Readout Tooltip during Drag */
+.lw-ruler-tooltip {
+  position: fixed;
+  z-index: 10400;
+  padding: 5px 10px;
+  border-radius: 8px;
+  background: #07121a;
+  color: #fff;
+  border: 1px solid rgba(56, 189, 248, 0.45);
+  box-shadow: 0 8px 22px rgba(5, 16, 24, 0.28);
+  font-family: "Space Grotesk", Inter, sans-serif;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  pointer-events: none;
+  white-space: nowrap;
+}
+
+.lw-ruler-tooltip[hidden] {
+  display: none !important;
+}
+
+/* Margin Setup Popover (accessible from corner "cm" or status bar) */
+.lw-margin-popover {
+  position: absolute;
+  top: 28px;
+  left: 0;
+  z-index: 35;
+  width: 268px;
+  background: #fff;
+  border: 1px solid #c9d9e5;
+  border-radius: 12px;
+  padding: 12px 13px;
+  box-shadow: 0 16px 40px rgba(7, 22, 34, 0.18);
+  color: #162a38;
+  text-align: left;
+}
+
+.lw-margin-popover[hidden] {
+  display: none !important;
+}
+
+.lw-margin-pop-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 10px;
+  font-size: 11.5px;
+  font-weight: 800;
+  color: #0c2231;
+}
+
+.lw-margin-presets {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+  margin-bottom: 10px;
+}
+
+.lw-margin-preset-btn {
+  border: 1px solid #d4e2eb;
+  background: #f6fafd;
+  color: #173042;
+  border-radius: 8px;
+  padding: 6px 8px;
+  font: 700 10.5px/1.25 Inter, sans-serif;
+  text-align: left;
+  cursor: pointer;
+  transition: border-color 0.12s ease, background 0.12s ease;
+}
+
+.lw-margin-preset-btn small {
+  display: block;
+  font-weight: 500;
+  color: #607787;
+  font-size: 9.5px;
+  margin-top: 2px;
+}
+
+.lw-margin-preset-btn:hover {
+  border-color: #08a6e8;
+  background: #ebf7fe;
+}
+
+.lw-margin-inputs {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+.lw-margin-inputs label {
+  display: flex !important;
+  flex-direction: column !important;
+  gap: 3px !important;
+  font-size: 10px !important;
+  font-weight: 700 !important;
+  color: #536b7b !important;
+  text-transform: uppercase !important;
+  letter-spacing: 0.04em !important;
+}
+
+.lw-margin-inputs input[type="number"] {
+  height: 30px !important;
+  padding: 0 8px !important;
+  border: 1px solid #cad9e4 !important;
+  border-radius: 7px !important;
+  font-size: 12px !important;
+  font-weight: 700 !important;
+  color: #07121a !important;
+  background: #fff !important;
+}
+
+.lw-status-margin-btn {
+  appearance: none;
+  border: 1px solid #cfe0ec;
+  background: #fff;
+  color: #173549;
+  border-radius: 999px;
+  padding: 2px 9px;
+  font: 700 10.5px/1.4 Inter, sans-serif;
+  cursor: pointer;
+  transition: border-color 0.14s ease, background 0.14s ease, color 0.14s ease;
+}
+
+.lw-status-margin-btn:hover {
+  border-color: #08a6e8;
+  color: #0369a1;
+  background: #f0f9ff;
+}
+
+/* Hide rulers cleanly when toggled off */
+.lw-shell.no-ruler .lw-ruler-top-bar,
+.lw-shell.no-ruler .lw-ruler-v {
+  display: none !important;
+}
+
+.lw-shell.no-ruler .lw-ruler-body-row {
+  width: 794px;
+  padding-top: 20px;
+}
+
+.lw-shell.no-ruler .lw-ruler-stage {
+  padding: 0 16px 28px;
 }
 
 .lw-paper {
   width: 794px;
   max-width: 100%;
-  min-height: 980px;
+  min-height: 1123px;
   background: #ffffff;
   box-shadow: 0 10px 32px rgba(9, 29, 46, 0.16), 0 1px 4px rgba(9, 29, 46, 0.08);
   border-radius: 2px;
@@ -415,9 +879,9 @@
   position: relative;
 }
 
-/* Live Letterhead Preview inside Editor */
+/* Live Letterhead Preview inside Editor (respects ruler margin variables!) */
 .lw-live-head {
-  padding: 48px 68px 0;
+  padding: var(--lw-mt, 45px) var(--lw-mr, 68px) 0 var(--lw-ml, 68px);
   user-select: none;
 }
 
@@ -477,7 +941,7 @@
 }
 
 .lw-live-meta-block {
-  padding: 18px 68px 0;
+  padding: 18px var(--lw-mr, 68px) 0 var(--lw-ml, 68px);
   font-size: 10.5pt;
   line-height: 1.55;
   color: #171b20;
@@ -522,12 +986,12 @@
 
 /* Editable Rich Document Area */
 .lw-editor-wrap {
-  padding: 6px 68px 10px;
+  padding: 6px var(--lw-mr, 68px) 10px var(--lw-ml, 68px);
   flex: 1 1 auto;
 }
 
 .lw-paper.no-letterhead .lw-editor-wrap {
-  padding-top: 32px;
+  padding-top: var(--lw-mt, 45px);
 }
 
 .lw-editor {
@@ -702,7 +1166,7 @@
 
 /* Live Closing & Footer inside Editor */
 .lw-live-closing {
-  padding: 14px 68px 18px;
+  padding: 14px var(--lw-mr, 68px) 18px var(--lw-ml, 68px);
   font-size: 10.5pt;
   line-height: 1.5;
   color: #171b20;
@@ -730,8 +1194,13 @@
 
 .lw-live-footer {
   margin-top: auto;
+  min-height: var(--lw-mb, 76px);
   padding: 8px 0 14px;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
   text-align: center;
+  box-sizing: border-box;
   user-select: none;
 }
 
@@ -904,12 +1373,12 @@
 
 .lw-sheet-header {
   flex: 0 0 auto;
-  padding: 44px 68px 0;
+  padding: var(--lw-mt, 45px) var(--lw-mr, 68px) 0 var(--lw-ml, 68px);
 }
 
 .lw-sheet-body {
   flex: 1 1 auto;
-  padding: 18px 68px 10px;
+  padding: 18px var(--lw-mr, 68px) 10px var(--lw-ml, 68px);
   overflow: hidden;
   font-size: 10.5pt;
   line-height: 1.5;
@@ -918,7 +1387,7 @@
 
 .lw-sheet-footer {
   flex: 0 0 auto;
-  height: 76px;
+  min-height: var(--lw-mb, 76px);
   padding: 0 0 14px;
   display: flex;
   flex-direction: column;
@@ -937,14 +1406,14 @@
   align-items: center;
   justify-content: center;
   position: relative;
-  padding: 4px 68px 0;
+  padding: 4px var(--lw-mr, 68px) 0 var(--lw-ml, 68px);
   font-size: 8.5px;
   color: #5b6772;
 }
 
 .lw-sheet-footer-page {
   position: absolute;
-  right: 68px;
+  right: var(--lw-mr, 68px);
   font-size: 8.5px;
   color: #6b7884;
   font-weight: 600;
