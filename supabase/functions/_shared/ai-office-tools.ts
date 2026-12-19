@@ -5089,7 +5089,7 @@ export const PILARK_TOOLS: Record<string, ToolDeclaration> = {
   finance_sync_mandiri_zoho_mail: {
     name: "finance_sync_mandiri_zoho_mail",
     description:
-      "BANK MANDIRI KOPRA RECONCILIATION & PILARK PDF ENGINE (MANAGEMENT / FINANCE MANAGER ONLY): Reads Bank Mandiri Kopra reports (.xls/.xlsx/.csv) directly from PILARK's connected Zoho Mail (sales@pilarkomposit.com) OR reconciles Kopra data received via WhatsApp (source_mode='manual_data'), cross-checks closing balance and row-by-row mutations against LIVE Odoo 20 Bank Mandiri General Ledger + open Draft Bills/Reimbursements, optionally syncs Account Statement mutations into CMS bank_transactions, and can IMMEDIATELY send an official PILARK-standard Executive Bank Mandiri Reconciliation PDF to WhatsApp (send_pdf=true).",
+      "BANK MANDIRI KOPRA RECONCILIATION & PILARK PDF ENGINE (MANAGEMENT / FINANCE MANAGER ONLY): Reads Bank Mandiri Kopra reports (.xls/.xlsx/.csv) directly from PILARK's dedicated private Finance Zoho Mail (finance@pilarkomposit.com) OR reconciles Kopra data received via WhatsApp (source_mode='manual_data'), cross-checks closing balance and row-by-row mutations against LIVE Odoo 20 Bank Mandiri General Ledger + open Draft Bills/Reimbursements, optionally syncs Account Statement mutations into CMS bank_transactions, and can IMMEDIATELY send an official PILARK-standard Executive Bank Mandiri Reconciliation PDF to WhatsApp (send_pdf=true).",
     cms_module: "finance",
     parameters: {
       type: "OBJECT",
@@ -5234,8 +5234,8 @@ export const PILARK_TOOLS: Record<string, ToolDeclaration> = {
           rawRowsPreview: [],
         };
       } else {
-        // Default: Zoho Mail live fetch from connected mailbox (sales@pilarkomposit.com)
-        const sessRes = await getZohoMailSession(ctx.adminDb);
+        // Default: Zoho Mail live fetch — prioritizes dedicated private finance@pilarkomposit.com mailbox
+        const sessRes = await getZohoMailSession(ctx.adminDb, "finance@pilarkomposit.com");
         if (!sessRes.ok || !sessRes.session) {
           return {
             ok: false,

@@ -55,19 +55,22 @@ export async function getZohoMailSession(
   adminDb: SupabaseClient,
   preferredEmail?: string | null,
 ): Promise<{ ok: boolean; session?: ZohoMailSession; error?: string }> {
-  let query = adminDb
+  const { data: allRows, error } = await adminDb
     .from("zoho_mail_oauth_tokens")
     .select("*")
-    .order("updated_at", { ascending: false })
-    .limit(5);
-  if (preferredEmail) {
-    query = query.ilike("mailbox_email", preferredEmail.trim());
-  }
-  const { data: rows, error } = await query;
-  if (error || !rows || rows.length === 0) {
+    .order("id", { ascending: true })
+    .limit(10);
+  if (error || !allRows || allRows.length === 0) {
     return { ok: false, error: "Belum ada akun Zoho Mail yang terhubung di zoho_mail_oauth_tokens." };
   }
-  const row = rows[0] as Record<string, unknown>;
+  const preferredNorm = preferredEmail ? preferredEmail.trim().toLowerCase() : "";
+  const row = (
+    (preferredNorm
+      ? allRows.find((r: Record<string, unknown>) => String(r.mailbox_email || "").toLowerCase() === preferredNorm)
+      : null) ||
+    allRows.find((r: Record<string, unknown>) => /finance/i.test(String(r.mailbox_email || ""))) ||
+    allRows[0]
+  ) as Record<string, unknown>;
   const mailboxEmail = String(row.mailbox_email || "");
   const apiDomain = String(row.api_domain || "https://www.zohoapis.com");
   const mailBase = zohoMailBaseFromApiDomain(apiDomain);
