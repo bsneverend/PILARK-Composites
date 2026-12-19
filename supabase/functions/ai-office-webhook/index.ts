@@ -581,6 +581,7 @@ Deno.serve(async (req: Request) => {
     };
 
     if (channel === "finance_private_wa" && (record.message_text || record.media_id)) {
+      const finMgrPhone = getFinanceManagerConfig().phone;
       const [{ data: recentPriv }, { data: pendingConfs }, resolvedMedia] = await Promise.all([
         adminDb
           .from("finance_whatsapp_private_messages")
@@ -592,6 +593,7 @@ Deno.serve(async (req: Request) => {
           .from("finance_odoo_private_confirmations")
           .select("confirmation_code, model, action_type, record_ids, summary_text, created_at")
           .eq("status", "pending")
+          .eq("requested_by_wa_id", finMgrPhone)
           .gt("expires_at", new Date().toISOString())
           .order("created_at", { ascending: false })
           .limit(5),
@@ -646,7 +648,7 @@ Deno.serve(async (req: Request) => {
           `• Untuk pertanyaan gambaran umum Odoo, saldo kas/bank/CoA, daftar semua jurnal, atau posisi AR/AP/GL → WAJIB panggil odoo_accounting_overview terlebih dulu!\n` +
           `• Untuk SETIAP pertanyaan jumlah/total/status reimbursement atau perbandingan Excel vs Odoo → WAJIB panggil odoo_audit_reimbursements terlebih dulu (100% akurat lintas hr.expense DAN jurnal MISC tanpa double-count). DILARANG menjumlahkan manual dari baris odoo_read_records yang terpotong (is_truncated=true)!\n` +
           `• LAPORAN PDF EKSEKUTIF LINTAS SELURUH ODOO: Jika ${managerName} meminta daftar/rekap/PDF/laporan/lampiran dari bagian MANA PUN di Odoo, LANGSUNG eksekusi finance_send_executive_report_wa (format="pdf", include_receipts=true bila diminta lampiran bukti! JANGAN kirim ringkasan gambar halaman 1 kecuali diminta khusus gambar/PNG) dengan report_type yang PERSIS sesuai:\n` +
-          `  - bank_outflows (KHUSUS pengeluaran/dana keluar dari rekening bank/kas seperti Bank Mandiri — WAJIB isi account_query="Mandiri" bila menyebut Mandiri!) | bank_mutations (mutasi lengkap dana masuk & keluar rekening bank + saldo akhir, isi account_query="Mandiri")\n` +
+          `  - bank_mutations (WAJIB untuk rekap TOTAL SALDO / SISA SALDO REKENING + mutasi masuk/keluar + lampiran bukti pengeluaran! Isi account_query="Mandiri", include_receipts=true bila diminta lampiran, JANGAN isi search_query/date_from kecuali diminta filter khusus!) | bank_outflows (HANYA bila diminta khusus daftar pengeluaran saja tanpa dana masuk)\n` +
           `  - draft_reimbursements | misc_reimbursements (khusus MISC non-expense + bukti transfer) | all_reimbursements (gabungan hr.expense + MISC)\n` +
           `  - draft_bills | all_bills (semua Vendor Bills & Receipts AP) | customer_invoices (semua Customer Invoices AR)\n` +
           `  - journal_entries (semua jurnal MISC/Bank/Cash/dll, isi journal_code mis. "MISC") | general_ledger (Buku Besar account.move.line, isi account_query / journal_code) | trial_balance (Neraca Saldo per CoA) | payments (semua pembayaran kas/bank) | custom_odoo_query (tabel Odoo apa pun mis. purchase.order / sale.order).\n` +
@@ -820,12 +822,13 @@ Deno.serve(async (req: Request) => {
           .from("finance_odoo_private_confirmations")
           .select("confirmation_code, model, action_type, record_ids, summary_text, created_at")
           .eq("status", "pending")
+          .eq("requested_by_wa_id", waId)
           .gt("expires_at", new Date().toISOString())
           .order("created_at", { ascending: false })
           .limit(5);
         if (pendingConfs && pendingConfs.length > 0) {
           pendingOdooNote =
-            `\nPermintaan aksi sensitif Odoo yang sedang menunggu konfirmasi: ${JSON.stringify(pendingConfs)}. ` +
+            `\nPermintaan aksi sensitif Odoo yang sedang menunggu konfirmasi dari ${execMember.short_name}: ${JSON.stringify(pendingConfs)}. ` +
             `Jika ${execMember.short_name} baru saja membalas menyetujui (mis. "oke", "ya", "setuju", "lanjut", "jalanin"), langsung eksekusi pakai confirmation_code yang sesuai tanpa meminta mengetik ulang kodenya. Jika menolak/membatalkan, pakai cancel_confirmation_code.`;
         }
       }
@@ -866,7 +869,7 @@ Deno.serve(async (req: Request) => {
           `1. Anda menguasai 100% isi Odoo PILARK: seluruh Jurnal (MISC, BILL, INV, Bank, Cash), Buku Besar / General Ledger (account.move.line), Trial Balance / Neraca Saldo, Vendor Bills (AP), Customer Invoices (AR), Payments, Reimbursements (hr.expense & MISC), PO/SO, dan seluruh lampiran (ir.attachment). Untuk gambaran menyeluruh akuntansi/jurnal/saldo CoA, panggil odoo_accounting_overview!\n` +
           `2. Untuk SETIAP pertanyaan jumlah/total/selisih Excel reimbursement, WAJIB panggil odoo_audit_reimbursements TERLEBIH DULU (menghitung akurat lintas hr.expense DAN jurnal MISC tanpa double-count). DILARANG menjumlahkan manual dari array odoo_read_records yang terpotong!\n` +
           `3. Jika ${execMember.short_name} meminta daftar/rekap/PDF/laporan/lampiran dari BAGIAN MANA PUN di Odoo, LANGSUNG eksekusi finance_send_executive_report_wa (WAJIB format="pdf"; jika diminta TANPA kotak tanda tangan / TTD atau murni rekap, set include_signature=false!; set include_receipts=true bila butuh lampiran bukti!) dengan report_type yang PERSIS cocok:\n` +
-          `   • bank_outflows (WAJIB untuk rekap PENGELUARAN / dana keluar dari rekening bank seperti Bank Mandiri — isi account_query="Mandiri"!) | bank_mutations (mutasi lengkap dana masuk & keluar rekening bank + saldo akhir — isi account_query="Mandiri")\n` +
+          `   • bank_mutations (WAJIB untuk rekap TOTAL SALDO / SISA SALDO REKENING BANK + mutasi masuk/keluar + lampiran bukti pengeluaran! Isi account_query="Mandiri", include_receipts=true bila diminta lampiran, JANGAN isi search_query/date_from kecuali diminta filter khusus!) | bank_outflows (HANYA bila diminta khusus daftar pengeluaran saja tanpa dana masuk)\n` +
           `   • draft_reimbursements | misc_reimbursements (khusus MISC non-hr.expense + bukti transfer) | all_reimbursements (gabungan hr.expense + MISC)\n` +
           `   • draft_bills | all_bills (semua Vendor Bills & Receipts AP) | customer_invoices (semua Customer Invoices AR)\n` +
           `   • journal_entries (semua jurnal MISC/Bank/Cash/dll, isi journal_code mis. "MISC") | general_ledger (Buku Besar account.move.line, isi account_query/journal_code) | trial_balance (Neraca Saldo per CoA) | payments (semua pembayaran kas/bank) | custom_odoo_query (tabel Odoo mana pun mis. purchase.order/sale.order).\n` +

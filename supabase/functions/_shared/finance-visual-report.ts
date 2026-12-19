@@ -958,6 +958,7 @@ export async function generateExecutiveFinanceReport(
   let partyPluralUnit = "Karyawan";
   let subtitleLead = "Rincian resmi pengajuan pengeluaran langsung dari Odoo 20 ERP";
   let overrideGrandTotal: number | null = null;
+  let bankEndingBalanceIdr: number | null = null;
   let customSummarySuffix = "";
 
   if (opts.reportType === "draft_bills" || opts.reportType === "all_bills") {
@@ -1207,6 +1208,7 @@ export async function generateExecutiveFinanceReport(
       }
     }
     const endingBalance = Math.round((totalIn - totalOut) * 100) / 100;
+    bankEndingBalanceIdr = endingBalance;
     const filteredLines = isOutflowsOnly
       ? (rawLines as any[]).filter((l) => Number(l.credit || 0) > 0)
       : (rawLines as any[]);
@@ -1680,6 +1682,10 @@ export async function generateExecutiveFinanceReport(
     opts.reportType === "draft_reimbursements" ||
     opts.reportType === "misc_reimbursements" ||
     opts.reportType === "all_reimbursements";
+  const partyKpiValue =
+    isBankOutflow && bankEndingBalanceIdr !== null
+      ? formatIdr(bankEndingBalanceIdr)
+      : partySummary;
   const uiLabels = {
     countKpiLabel: isReimbRpt
       ? "TOTAL PENGAJUAN"
@@ -1706,6 +1712,8 @@ export async function generateExecutiveFinanceReport(
       : "PIHAK / AKUN",
     partyKpiLabel: isReimbRpt
       ? "PENGAJU & PERIODE"
+      : isBankOutflow && bankEndingBalanceIdr !== null
+      ? "SISA SALDO REKENING (ODOO)"
       : isBankOutflow || isBankMut
       ? "REKENING & PERIODE"
       : "LINGKUP & PERIODE",
@@ -1757,7 +1765,7 @@ export async function generateExecutiveFinanceReport(
     allItemsCount: ledgerItems.length,
     grandTotal,
     withReceiptCount,
-    partySummary,
+    partySummary: partyKpiValue,
     periodSummary,
     categories,
     includeSignOffOnThisPage: allowSignature && totalLedgerPages === 1 && pagesData[0].items.length <= 14,

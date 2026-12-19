@@ -1673,7 +1673,7 @@ export const PILARK_TOOLS: Record<string, ToolDeclaration> = {
   finance_send_executive_report_wa: {
     name: "finance_send_executive_report_wa",
     description:
-      "FULL-ODOO EXECUTIVE ACCOUNTING PDF & HD PNG GENERATOR: Pulls LIVE data + real Odoo attachments from ANY part of Odoo 20 Accounting & ERP and sends an ultra-premium Big-4/CFO-grade HD visual PNG + multi-page A4 PDF directly into the current private Management / Finance Manager WhatsApp chat! Supports ALL 13 report types: 'bank_outflows' (STRICTLY Pengeluaran/Dana Keluar dari rekening bank/kas seperti Bank Mandiri — set account_query='Mandiri'!), 'bank_mutations' (Mutasi lengkap dana masuk & keluar rekening bank/kas + saldo akhir — set account_query='Mandiri'!), 'draft_reimbursements', 'misc_reimbursements' (ERF MISC non-hr.expense + receipts + transfer PDF), 'all_reimbursements' (unified hr.expense + non-duplicate MISC), 'draft_bills', 'all_bills' (ALL Vendor Bills & Receipts AP across draft/posted/paid), 'customer_invoices' (ALL Customer Invoices AR), 'journal_entries' (ALL account.move journals: MISC, Bank, Cash, Purchase, Sales — filterable by journal_code!), 'general_ledger' (TRUE Buku Besar account.move.line filterable by account_query / journal_code / partner!), 'trial_balance' (Neraca Saldo aggregated per CoA account!), 'payments' (ALL Bank/Cash Inbound & Outbound Payments), and 'custom_odoo_query' (ANY Odoo model e.g. purchase.order, sale.order, stock.picking, etc. with custom_domain!). NEVER pass 'finance_snapshot' here.",
+      "FULL-ODOO EXECUTIVE ACCOUNTING PDF GENERATOR: Pulls LIVE data + real Odoo attachments from ANY part of Odoo 20 Accounting & ERP and sends an ultra-premium Big-4/CFO-grade multi-page A4 PDF directly into the current private Management / Finance Manager WhatsApp chat! Supports ALL 13 report types: 'bank_mutations' (WAJIB untuk rekap TOTAL SALDO / SISA SALDO REKENING BANK + seluruh mutasi masuk/keluar + lampiran bukti pengeluaran! Isi account_query='Mandiri', include_receipts=true, JANGAN isi search_query/date_from kecuali diminta filter khusus!), 'bank_outflows' (HANYA untuk daftar pengeluaran saja tanpa dana masuk — isi account_query='Mandiri'), 'draft_reimbursements', 'misc_reimbursements' (ERF MISC non-hr.expense + receipts + transfer PDF), 'all_reimbursements' (unified hr.expense + non-duplicate MISC), 'draft_bills', 'all_bills' (ALL Vendor Bills & Receipts AP across draft/posted/paid), 'customer_invoices' (ALL Customer Invoices AR), 'journal_entries' (ALL account.move journals: MISC, Bank, Cash, Purchase, Sales — filterable by journal_code!), 'general_ledger' (TRUE Buku Besar account.move.line filterable by account_query / journal_code / partner!), 'trial_balance' (Neraca Saldo aggregated per CoA account!), 'payments' (ALL Bank/Cash Inbound & Outbound Payments), and 'custom_odoo_query' (ANY Odoo model e.g. purchase.order, sale.order, stock.picking, etc. with custom_domain!). NEVER pass 'finance_snapshot' here.",
     cms_module: "finance",
     parameters: {
       type: "OBJECT",
@@ -1682,8 +1682,8 @@ export const PILARK_TOOLS: Record<string, ToolDeclaration> = {
         report_type: {
           type: "STRING",
           enum: [
-            "bank_outflows",
             "bank_mutations",
+            "bank_outflows",
             "draft_reimbursements",
             "misc_reimbursements",
             "all_reimbursements",
@@ -1697,7 +1697,7 @@ export const PILARK_TOOLS: Record<string, ToolDeclaration> = {
             "custom_odoo_query",
           ],
           description:
-            "Choose exact Odoo report scope: 'bank_outflows' (pengeluaran rekening bank mis. Mandiri), 'bank_mutations' (mutasi lengkap masuk & keluar bank), 'draft_reimbursements', 'misc_reimbursements', 'all_reimbursements', 'draft_bills', 'all_bills', 'customer_invoices', 'journal_entries', 'general_ledger', 'trial_balance', 'payments', or 'custom_odoo_query'.",
+            "Choose exact Odoo report scope: 'bank_mutations' (WAJIB bila minta rekap total saldo / sisa saldo rekening + mutasi + lampiran pengeluaran!), 'bank_outflows' (khusus daftar pengeluaran bank saja), 'draft_reimbursements', 'misc_reimbursements', 'all_reimbursements', 'draft_bills', 'all_bills', 'customer_invoices', 'journal_entries', 'general_ledger', 'trial_balance', 'payments', or 'custom_odoo_query'.",
         },
         employee_name: {
           type: "STRING",
@@ -1825,6 +1825,16 @@ export const PILARK_TOOLS: Record<string, ToolDeclaration> = {
         includeSignature,
       });
 
+      if (rendered.itemCount === 0) {
+        return {
+          ok: false,
+          actual_report_type: reportType,
+          item_count: 0,
+          error:
+            `Laporan "${reportType}" menghasilkan 0 item (kosong) — pengiriman PDF DIBATALKAN otomatis agar tidak mengirim PDF kosong ke WhatsApp! Ulangi pemanggilan TANPA filter search_query/date_from/date_to/state_filter yang terlalu sempit (mis. untuk mutasi & saldo Bank Mandiri cukup report_type="bank_mutations", account_query="Mandiri", include_receipts=true).`,
+        };
+      }
+
       const channel =
         ctx.agentKey === "finance" && targetPhone === getFinanceManagerConfig().phone
           ? "finance_private"
@@ -1853,10 +1863,12 @@ export const PILARK_TOOLS: Record<string, ToolDeclaration> = {
       }
 
       if (deliveryFmt === "pdf" || deliveryFmt === "both") {
-        const appendixSuffix =
-          includeReceipts && (rendered.receiptPagesAdded > 0 || rendered.mergedPdfPagesAdded > 0)
-            ? ` (lengkap dengan ${rendered.receiptPagesAdded} halaman lampiran struk foto${rendered.mergedPdfPagesAdded > 0 ? ` + ${rendered.mergedPdfPagesAdded} halaman lampiran PDF asli` : ""})`
-            : "";
+        const attParts: string[] = [];
+        if (rendered.receiptPagesAdded > 0) attParts.push(`${rendered.receiptPagesAdded} halaman lampiran struk foto`);
+        if (rendered.mergedPdfPagesAdded > 0) attParts.push(`${rendered.mergedPdfPagesAdded} halaman lampiran PDF asli`);
+        const appendixSuffix = includeReceipts && attParts.length > 0
+          ? ` (lengkap dengan ${attParts.join(" + ")})`
+          : "";
         pdfResult = await sendWhatsAppFileMedia(ctx.adminDb, {
           waPhone: targetPhone,
           fileBytes: rendered.pdfBytes,
@@ -2703,6 +2715,7 @@ export const PILARK_TOOLS: Record<string, ToolDeclaration> = {
             vals: { method_name: methodName || null, vals },
             summary_text: summary,
             status: "pending",
+            requested_by_wa_id: normalizeWaPhone(ctx.executiveWaPhone || getFinanceManagerConfig().phone || "") || null,
           });
           if (insErr) return { ok: false, error: `Gagal membuat kode konfirmasi: ${insErr.message}` };
           return {
