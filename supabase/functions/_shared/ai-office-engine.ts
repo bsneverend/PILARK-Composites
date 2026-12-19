@@ -728,11 +728,13 @@ OPERATIONAL & HUMAN-FIRST COMMUNICATION STANDARD (PILARK COMPOSITES):
     const exhaustedModels = new Set<string>();
     const maxSteps = depth > 0 ? 4 : 7;
     let antiBluffRetried = false;
+    let forceToolCallNextStep = false;
     const rawUserInstr = String(opts.instruction || "");
-    const userAskedRuleOrQueue =
+    const userAskedAction =
       !isExternalCustomerChannel &&
-      (/\b(approval|antrean|antrian|queue)\b/i.test(rawUserInstr) ||
-        /\b(stop dulu|jangan lagi|mulai sekarang|tolong catat|ingat ya|ubah aturan|hentikan email|stop email|stop fokus)\b/i.test(rawUserInstr));
+      /\b(hapus|delete|buang|bersihkan|hilangkan|ubah|edit|update|ganti|buat|bikin|tambahkan|cari|carikan|cek|periksa|lihat|list|daftar|kirim|upload|unggah|approval|antrean|antrian|queue|jadwal|schedule|pause|stop|hentikan|jangan lagi|mulai sekarang|tolong catat|ingat ya|sambungkan|konektor|api)\b/i.test(
+        rawUserInstr,
+      );
 
     for (let step = 0; step < maxSteps; step++) {
       const payload: Record<string, unknown> = {
@@ -742,6 +744,10 @@ OPERATIONAL & HUMAN-FIRST COMMUNICATION STANDARD (PILARK COMPOSITES):
       };
       if (activeDeclarations.length > 0) {
         payload.tools = [{ functionDeclarations: activeDeclarations }];
+        if (forceToolCallNextStep) {
+          payload.tool_config = { function_calling_config: { mode: "ANY" } };
+          forceToolCallNextStep = false;
+        }
       }
 
       const { data } = await callGeminiWithFallback(geminiApiKey, geminiModels, payload, exhaustedModels);
@@ -758,30 +764,37 @@ OPERATIONAL & HUMAN-FIRST COMMUNICATION STANDARD (PILARK COMPOSITES):
           .join("")
           .trim();
 
+        const substantiveToolsCount = toolTrace.filter(
+          (t) => t.tool !== "agent_save_memory" && t.tool !== "agent_forget_memory",
+        ).length;
+
         const looksLikeBluff =
-          /(sudah saya (catat|simpan|stop|hentikan|hapus|bersihkan|kosongkan|batalkan|ubah|perbarui|kirim|proses|selesaikan|input|unggah|upload)|instruksi.*(saya terima|dicatat|disimpan)|sebentar ya .*(saya|langsung)|coba saya (cek|bersihkan|hapus|proses|kirim))/i.test(
+          /(sudah saya (catat|simpan|stop|hentikan|hapus|bersihkan|kosongkan|batalkan|ubah|perbarui|kirim|proses|selesaikan|input|unggah|upload|bereskan|eksekusi)|instruksi.*(saya terima|dicatat|disimpan)|(lagi|sedang|sebentar|coba|segera|langsung).{0,28}(saya )?(cek|periksa|bersihkan|beresin|bereskan|hapus|eksekusi|proses|kirim|selesaikan)|saya (langsung |segera |akan )?(cek|periksa|bersihkan|beresin|bereskan|hapus|eksekusi|proses|selesaikan)|sekarang juga|langsung eksekusi)/i.test(
             candidateText,
           );
 
-        if (
+        const missedMemoryOnly =
           toolTrace.length === 0 &&
+          /\b(stop dulu|jangan lagi|mulai sekarang|tolong catat|ingat ya|ubah aturan)\b/i.test(rawUserInstr);
+
+        if (
           !antiBluffRetried &&
           activeDeclarations.length > 0 &&
           step < maxSteps - 1 &&
-          (looksLikeBluff || userAskedRuleOrQueue)
+          (missedMemoryOnly || (substantiveToolsCount === 0 && (looksLikeBluff || userAskedAction)))
         ) {
           antiBluffRetried = true;
+          forceToolCallNextStep = true;
           contents.push({ role: "model", parts });
           contents.push({
             role: "user",
             parts: [
               {
                 text:
-                  "PERINGATAN SISTEM ANTI-BOHONG: Jawaban di atas DITOLAK karena kamu BELUM memanggil SATU PUN tool nyata! " +
-                  "DILARANG keras mengaku 'sudah dicatat/disimpan/dihapus/dibersihkan' atau 'sebentar saya selesaikan' tanpa eksekusi tool. " +
-                  "PANGGIL TOOL NYATA SEKARANG di giliran ini: gunakan agent_save_memory untuk menyimpan instruksi stop/aturan baru ke database, " +
-                  "atau office_manage_approvals untuk mengecek/menghapus Approval Queue, atau tool read/write terkait lainnya. " +
-                  "Hanya jika benar-benar tidak ada tool yang sesuai, baru akui dengan jujur dalam 1 kalimat singkat.",
+                  "PERINGATAN KERAS SISTEM ANTI-BOHONG: Jawaban di atas DITOLAK karena kamu BELUM menjalankan tool aksi nyata (menyimpan ke memori SAJA tidak menghapus/mengubah data!). " +
+                  "DILARANG KERAS menulis 'lagi saya cek', 'sebentar', 'langsung saya eksekusi', atau 'sudah saya bersihkan'. " +
+                  "PANGGIL TOOL NYATA SEKARANG di giliran ini: gunakan office_universal_cms_bridge(action='read', table_name=...) lalu action='propose_write' (insert/update/delete) untuk baca/ubah/hapus data CRM/CMS, " +
+                  "office_manage_approvals untuk Approval Queue, office_manage_schedules untuk jadwal, office_external_connector untuk API luar, pilark_web_search untuk riset web, atau tool spesifik divisimu!",
               },
             ],
           });

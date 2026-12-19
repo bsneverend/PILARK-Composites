@@ -6273,23 +6273,23 @@ export const PILARK_TOOLS: Record<string, ToolDeclaration> = {
   office_universal_cms_bridge: {
     name: "office_universal_cms_bridge",
     description:
-      "UNIVERSAL PILARK CMS DATABASE BRIDGE (MANAGEMENT ONLY): Read ANY non-secret business table in PILARK Supabase CMS (even without a dedicated tool!) and propose INSERT/UPDATE writes with mandatory Management approval before execution.",
+      "UNIVERSAL PILARK CMS DATABASE BRIDGE (MANAGEMENT ONLY): Read, insert, update, or DELETE rows in ANY non-secret business table in PILARK Supabase CMS (e.g. sales_opportunities, sales_projects, sales_accounts, sales_activities, products, site_content, social_posts). To delete or edit a CRM prospect/project/record: FIRST call action='read' to find its exact UUID id, THEN call action='propose_write' with write_op='delete' (or 'update') and match_id='<id>'. Direct single-row CRM/CMS commands from Director/Management execute immediately; financial tables require approval first.",
     cms_module: "office",
     parameters: {
       type: "OBJECT",
       required: ["action"],
       properties: {
         action: { type: "STRING", enum: ["list_tables", "read", "propose_write"] },
-        table_name: { type: "STRING", description: "Business table name (e.g. 'sales_accounts', 'products', 'employee_whatsapp_directory')." },
+        table_name: { type: "STRING", description: "Business table name (e.g. 'sales_opportunities', 'sales_projects', 'sales_accounts', 'products')." },
         select_columns: { type: "STRING", description: "Columns to select for read (default '*')." },
-        filters_json: { type: "STRING", description: "Optional JSON array of filters: [{\"column\":\"status\",\"op\":\"eq\",\"value\":\"draft\"}]." },
+        filters_json: { type: "STRING", description: "Optional JSON array of filters: [{\"column\":\"opportunity_name\",\"op\":\"ilike\",\"value\":\"%test%\"}]." },
         order_by: { type: "STRING", description: "Optional column to sort by." },
         order_asc: { type: "BOOLEAN" },
         limit: { type: "INTEGER", description: "Max rows to read (default 20, max 40)." },
-        write_op: { type: "STRING", enum: ["insert", "update"], description: "For propose_write: 'insert' or 'update'." },
-        match_id: { type: "STRING", description: "Required for write_op='update': target row ID/UUID." },
-        record_json: { type: "STRING", description: "JSON object of column values to insert or update." },
-        summary: { type: "STRING", description: "Clear Indonesian explanation of what this write does for Management approval." },
+        write_op: { type: "STRING", enum: ["insert", "update", "delete"], description: "For propose_write: 'insert', 'update', or 'delete'." },
+        match_id: { type: "STRING", description: "Required for write_op='update' or 'delete': exact target row UUID id." },
+        record_json: { type: "STRING", description: "JSON object of column values to insert or update (not needed for delete)." },
+        summary: { type: "STRING", description: "Clear Indonesian explanation of what this write/delete does." },
       },
     },
     execute: async (args, ctx) => {
@@ -6301,6 +6301,11 @@ export const PILARK_TOOLS: Record<string, ToolDeclaration> = {
         taskId: ctx.taskId ?? null,
         callerWaPhone: ctx.executiveWaPhone || "",
         executiveName: ctx.executiveName,
+        isDirectManagementCommand: Boolean(
+          ctx.triggerSource !== "heartbeat" &&
+            ctx.triggerSource !== "delegation" &&
+            ctx.triggerSource !== "finance_private_daily",
+        ),
       });
     },
   },

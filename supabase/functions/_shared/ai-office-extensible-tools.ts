@@ -27,7 +27,10 @@ const BLOCKED_TABLE_PATTERNS = [
 
 const KNOWN_BUSINESS_TABLES = [
   "sales_accounts",
+  "sales_projects",
   "sales_opportunities",
+  "sales_prospect_candidates",
+  "sales_project_contacts",
   "sales_quotations",
   "sales_quotation_lines",
   "sales_orders",
@@ -58,6 +61,20 @@ const KNOWN_BUSINESS_TABLES = [
   "ai_office_agent_memories",
   "ai_office_custom_connectors",
 ];
+
+const DIRECT_MANAGEMENT_OPERATIONAL_TABLES = new Set([
+  "sales_accounts",
+  "sales_projects",
+  "sales_opportunities",
+  "sales_prospect_candidates",
+  "sales_project_contacts",
+  "sales_activities",
+  "products",
+  "site_content",
+  "social_posts",
+  "research_schedule_items",
+  "research_activity_notes",
+]);
 
 function decodeHtmlEntities(s: string): string {
   return String(s || "")
@@ -303,7 +320,13 @@ function isPermittedCmsTable(tableName: string): { ok: boolean; error?: string }
 export async function runOfficeUniversalCmsBridge(
   adminDb: SupabaseClient,
   args: Record<string, unknown>,
-  ctxMeta: { agentKey: string; taskId: string | null; callerWaPhone: string; executiveName?: string },
+  ctxMeta: {
+    agentKey: string;
+    taskId: string | null;
+    callerWaPhone: string;
+    executiveName?: string;
+    isDirectManagementCommand?: boolean;
+  },
 ): Promise<Record<string, unknown>> {
   const action = String(args.action || "list_tables").trim().toLowerCase();
 
@@ -352,36 +375,55 @@ export async function runOfficeUniversalCmsBridge(
 
   if (action === "propose_write") {
     const op = String(args.write_op || "insert").trim().toLowerCase();
-    if (!["insert", "update"].includes(op)) {
-      return { ok: false, error: "write_op harus 'insert' atau 'update'." };
+    if (!["insert", "update", "delete"].includes(op)) {
+      return { ok: false, error: "write_op harus 'insert', 'update', atau 'delete'." };
     }
     let recordData: Record<string, unknown> = {};
-    try {
-      recordData = typeof args.record_json === "string" ? JSON.parse(args.record_json) : (args.record_json as Record<string, unknown>);
-      if (!recordData || typeof recordData !== "object" || Array.isArray(recordData)) {
-        return { ok: false, error: "record_json harus berupa JSON object valid." };
+    if (op !== "delete") {
+      try {
+        recordData = typeof args.record_json === "string" ? JSON.parse(args.record_json) : (args.record_json as Record<string, unknown>);
+        if (!recordData || typeof recordData !== "object" || Array.isArray(recordData)) {
+          return { ok: false, error: "record_json harus berupa JSON object valid." };
+        }
+      } catch {
+        return { ok: false, error: "record_json bukan JSON object valid." };
       }
-    } catch {
-      return { ok: false, error: "record_json bukan JSON object valid." };
     }
     const matchId = args.match_id ? String(args.match_id).trim() : "";
-    if (op === "update" && !matchId) {
-      return { ok: false, error: "Untuk write_op='update', match_id (UUID/ID baris) wajib diisi agar tidak mengubah seluruh tabel." };
+    if ((op === "update" || op === "delete") && !matchId) {
+      return {
+        ok: false,
+        error: `Untuk write_op='${op}', match_id (UUID/ID baris) wajib diisi agar tidak mengubah/menghapus seluruh tabel. Panggil action='read' dulu untuk mendapatkan id barisnya.`,
+      };
     }
 
-    // Execute immediately ONLY when invoked via Management approval flow!
-    if (args._approved_execution === true) {
+    const allowDirectExec =
+      args._approved_execution === true ||
+      (ctxMeta.isDirectManagementCommand === true && DIRECT_MANAGEMENT_OPERATIONAL_TABLES.has(tableName));
+
+    if (allowDirectExec) {
       if (op === "insert") {
         const { data, error } = await adminDb.from(tableName).insert(recordData).select("*").maybeSingle();
         if (error) return { ok: false, error: error.message };
         return { ok: true, executed: true, write_op: "insert", table_name: tableName, row: data };
       }
-      const { data, error } = await adminDb.from(tableName).update(recordData).eq("id", matchId).select("*").maybeSingle();
+      if (op === "update") {
+        const { data, error } = await adminDb.from(tableName).update(recordData).eq("id", matchId).select("*").maybeSingle();
+        if (error) return { ok: false, error: error.message };
+        if (!data) return { ok: false, error: `Baris id="${matchId}" tidak ditemukan di tabel ${tableName}.` };
+        return { ok: true, executed: true, write_op: "update", table_name: tableName, row: data };
+      }
+      // op === "delete" (strictly single-row by exact matchId)
+      if (tableName === "sales_opportunities") {
+        await adminDb.from("sales_activities").delete().eq("opportunity_id", matchId);
+      }
+      const { data, error } = await adminDb.from(tableName).delete().eq("id", matchId).select("*").maybeSingle();
       if (error) return { ok: false, error: error.message };
-      return { ok: true, executed: true, write_op: "update", table_name: tableName, row: data };
+      if (!data) return { ok: false, error: `Baris id="${matchId}" tidak ditemukan di tabel ${tableName}.` };
+      return { ok: true, executed: true, write_op: "delete", table_name: tableName, deleted_row: data };
     }
 
-    // Otherwise queue transparent Management approval!
+    // Financial/sensitive tables or background runs queue transparent Management approval!
     const summary = String(args.summary || `${op.toUpperCase()} data pada tabel CMS "${tableName}"`).slice(0, 280);
     const reqWa = normalizeWaPhone(ctxMeta.callerWaPhone) || null;
     const { data: apRow, error: apErr } = await adminDb

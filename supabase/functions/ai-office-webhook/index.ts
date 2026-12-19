@@ -427,6 +427,23 @@ Deno.serve(async (req: Request) => {
       });
     }
 
+    if (channel === "qa_agent_eval" && isValidServiceBearer) {
+      const res = await runAgentTask({
+        agentKey: String(body?.agent_key || "sales"),
+        instruction: String(body?.instruction || ""),
+        taskTitle: "QA Live Tool Verification",
+        triggerSource: "command",
+        priority: "urgent",
+        privateMode: true,
+        executiveIsManagement: true,
+        executiveName: "Director",
+      });
+      return new Response(JSON.stringify(res), {
+        status: res.ok ? 200 : 500,
+        headers: { ...corsHeaders, "Content-Type": "application/json" },
+      });
+    }
+
     if (channel === "render_universal_report_preview") {
       const { generateUniversalExecutiveReport } = await import("../_shared/executive-visual-reports.ts");
       const rendered = await generateUniversalExecutiveReport(adminDb, {
