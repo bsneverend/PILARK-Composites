@@ -224,7 +224,7 @@ Deno.serve(async (req: Request) => {
 
     if (action === "adopt_finance_manager_identity") {
       if (!isServiceCall) return jsonResponse({ error: "Forbidden" }, 403);
-      const { data: rows } = await adminDb
+      const { data: rows } = await db
         .from("finance_manager_identity_monitor")
         .select("*")
         .limit(1);
@@ -233,7 +233,7 @@ Deno.serve(async (req: Request) => {
       const nextHash = String(body.new_hash || cur.last_seen_identity_key_hash || "").trim();
       if (!nextHash) return jsonResponse({ ok: false, error: "Belum ada hash baru untuk diadopsi." }, 400);
       const nowIso = new Date().toISOString();
-      await adminDb
+      await db
         .from("finance_manager_identity_monitor")
         .update({
           trusted_identity_key_hash: nextHash,
@@ -243,7 +243,7 @@ Deno.serve(async (req: Request) => {
           updated_at: nowIso,
         })
         .eq("wa_id", cur.wa_id);
-      await adminDb.from("finance_manager_identity_events").insert({
+      await db.from("finance_manager_identity_events").insert({
         wa_id: cur.wa_id,
         event_type: "baseline_reverified",
         previous_hash: cur.trusted_identity_key_hash,
