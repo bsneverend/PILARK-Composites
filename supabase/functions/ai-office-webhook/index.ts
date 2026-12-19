@@ -54,13 +54,23 @@ function tryInstantFastPathRoute(message: string, currentAgent: string, allowedA
   if (!allowedAgents.includes(currentAgent)) return null;
   const s = message.trim().toLowerCase();
   if (!s) return currentAgent;
-  // Detect obvious cross-division keywords so we don't accidentally stick on wrong agent
+
+  // 1. Short conversational follow-ups / confirmations / reactions (no explicit agent name!)
+  // MUST ALWAYS stay locked to currentAgent (e.g. "Ga bisa?", "Masih ada tuh", "Oke lanjut", "Coba kirim")!
+  if (
+    /^(oke|ok|ya|iya|sip|siap|lanjut|setuju|gas|batal|tidak|gak|ga|nggak|engga|belum|blm|masih|sudah|udh|makasih|terima kasih|thanks|halo|hai|pagi|siang|sore|malam|coba|cek|detail|kirim|ulang|revisi|betul|bener|mana|kenapa|kok|gimana|bagaimana)\b/i.test(s) &&
+    s.length <= 48
+  ) {
+    return currentAgent;
+  }
+
+  // Detect clear, unambiguous cross-division keywords (NEVER match Indonesian words like "ga" = "tidak"!)
   const hasFinanceKw = /\b(odoo|mandiri|kopra|reimburse|reimbursement|prf|payment request|invoice|bill|jurnal|saldo|mutasi|kas|bank|neraca|ledger|rekon|rekonsiliasi|transfer|bukti bayar|struk|expense|utang|piutang)\b/i.test(s);
-  const hasRdKw = /\b(gantt|wbs|timetable|jadwal riset|riset|research|lab|uji|pengujian|katalog|resin|frp|grp|gfrp|filament|pultrusion)\b/i.test(s);
+  const hasRdKw = /\b(gantt|wbs|timetable|jadwal riset|riset|research|pengujian|katalog|resin|frp|grp|gfrp|filament|pultrusion)\b/i.test(s);
   const hasSalesKw = /\b(prospek|crm|pipeline|quotation|penawaran|sales order|klien|deal|penjualan)\b/i.test(s);
-  const hasOpsKw = /\b(stok|gudang|inventory|purchase order|\bpo\b|rfq|supplier|pengadaan|hpp)\b/i.test(s);
-  const hasSocialKw = /\b(instagram|\big\b|tiktok|linkedin|medsos|social media|konten|branding|caption|carousel)\b/i.test(s);
-  const hasAdminKw = /\b(surat resmi|nomor surat|document register|hr|ga|administrasi)\b/i.test(s);
+  const hasOpsKw = /\b(stok|gudang|inventory|purchase order|rfq|supplier|pengadaan|hpp)\b/i.test(s);
+  const hasSocialKw = /\b(instagram|tiktok|linkedin|medsos|social media|konten|branding|caption|carousel)\b/i.test(s);
+  const hasAdminKw = /\b(surat resmi|nomor surat|document register|general affairs|hr\/ga|hrd|administrasi)\b/i.test(s);
   const hasCsKw = /\b(live chat|whatsapp center|komplain customer|chat customer|calon pembeli)\b/i.test(s);
   const kwHits = [
     hasFinanceKw ? "finance" : null,
@@ -72,21 +82,17 @@ function tryInstantFastPathRoute(message: string, currentAgent: string, allowedA
     hasCsKw ? "cs" : null,
   ].filter(Boolean) as string[];
 
-  // 1. Short natural follow-up / confirmation / greeting with NO other division keyword -> instant 0ms keep currentAgent!
-  if (
-    kwHits.length === 0 &&
-    (s.length <= 28 ||
-      /^(oke|ok|ya|iya|sip|siap|lanjut|setuju|gas|batal|tidak|gak|ga|makasih|terima kasih|thanks|halo|hai|pagi|siang|sore|malam|coba|cek|detail|kirim|ulang|revisi|betul|bener|mana|kenapa|kok)\b/i.test(s))
-  ) {
+  // 2. Short message with NO clear cross-division keyword -> instant 0ms keep currentAgent!
+  if (kwHits.length === 0 && s.length <= 40) {
     return currentAgent;
-  }
-  // 2. Single unambiguous domain keyword match -> instant 0ms route without LLM!
-  if (kwHits.length === 1 && allowedAgents.includes(kwHits[0])) {
-    return kwHits[0];
   }
   // 3. Message clearly matches currentAgent's own keywords -> instant 0ms keep currentAgent!
   if (kwHits.includes(currentAgent)) {
     return currentAgent;
+  }
+  // 4. Single unambiguous domain keyword match -> instant 0ms route without LLM!
+  if (kwHits.length === 1 && allowedAgents.includes(kwHits[0])) {
+    return kwHits[0];
   }
   return null;
 }

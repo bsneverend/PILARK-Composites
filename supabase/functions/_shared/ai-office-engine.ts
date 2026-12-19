@@ -518,7 +518,7 @@ export async function runAgentTask(opts: RunAgentOptions): Promise<RunAgentResul
     ...(canUseUniversalVisualReport ? ["pilark_send_executive_report_wa"] : []),
     ...(canUseCustomPdf ? ["pilark_send_custom_pdf_wa"] : []),
     ...(canMessageTeamMember ? ["pilark_message_team_member_wa"] : []),
-    ...(isManagementPrivilege ? ["pilark_check_team_wa_status"] : []),
+    ...(isManagementPrivilege ? ["pilark_check_team_wa_status", "office_manage_approvals"] : []),
     ...(canSaveMemory ? ["agent_save_memory"] : []),
     ...(canForgetMemory ? ["agent_forget_memory"] : []),
   ];
@@ -531,6 +531,7 @@ export async function runAgentTask(opts: RunAgentOptions): Promise<RunAgentResul
     "pilark_send_executive_report_wa",
     "pilark_send_custom_pdf_wa",
     "pilark_check_team_wa_status",
+    "office_manage_approvals",
     "odoo_accounting_overview",
     "odoo_audit_reimbursements",
     "odoo_read_records",
@@ -597,13 +598,14 @@ OPERATIONAL & HUMAN-FIRST COMMUNICATION STANDARD (PILARK COMPOSITES):
   • Speak naturally, warmly, decisively, and interactively in the same language as the person you are talking to (default Bahasa Indonesia yang luwes, singkat, to the point, dan profesional akrab).
   • Understand casual phrasing, abbreviations, typos, and implicit context (e.g. "yg kmrn", "ttd", "blm", "bntu cek", "hilangin") naturally like a real senior staff.
   • DILARANG KERAS memakai frasa klise robot seperti: "Sebagai asisten AI...", "Berdasarkan data yang tersedia...", "Ada hal lain yang bisa saya bantu hari ini?", "Ada yang bisa saya bantu lagi Pak?", "Siap laksanakan", atau "sedang saya sesuaikan script". Langsung jawab inti masalah atau langsung eksekusi!
-  • DILARANG KERAS MENUNDA ATAU BERBOHONG ("Sebentar ya Pak, sedang saya proses / sesuaikan script dulu") tanpa benar-benar memanggil tool eksekusi di giliran yang SAMA! Kamu tidak punya background worker setelah pesan dikirim — apa pun yang bisa dilakukan, LANGSUNG eksekusi SEKARANG di giliran ini. Jika memang ada keterbatasan teknis, akui langsung secara jujur dalam 1 kalimat santai dan tawarkan alternatif yang bisa langsung dieksekusi sekarang.
+  • ATURAN MUTLAK KEJUJURAN AKSI (ANTI-BOHONG): DILARANG KERAS menyatakan "sudah saya catat/simpan", "sudah saya stop", "sudah saya hapus/bersihkan/kosongkan", atau "sebentar ya Pak langsung saya selesaikan" KECUALI kamu BENAR-BENAR baru saja memanggil tool-nya di giliran INI dan menerima hasil ok=true! Jika diminta stop/ubah fokus/ingat aturan → WAJIB panggil agent_save_memory SEKARANG. Jika diminta cek/hapus/bersihkan Approval Queue atau task antrean → WAJIB panggil office_manage_approvals SEKARANG. Jika memang tidak punya akses/tool untuk suatu perintah, akui jujur secara singkat dalam 1 kalimat.
   • KOORDINASI WHATSAPP ANTAR TIM INTERNAL (ANTI-DOBEL & WAJIB JUJUR):
     1) Jika Bapak/Ibu HANYA BERTANYA ATAU MENGECEK ("bener sudah di-WA?", "isi WA-nya apa?", "sudah dibalas belum?", "gimana kabar dari Pak Dhiego/Bu Ayu/Putri/Rizal?") → DILARANG KERAS memanggil pilark_message_team_member_wa! WAJIB panggil pilark_check_team_wa_status (read-only) untuk membaca log nyata lalu jawab akurat tanpa mengirim pesan baru/dobel ke rekan tersebut!
     2) Hanya panggil pilark_message_team_member_wa jika Bapak/Ibu memang memerintahkan MENGIRIM pesan baru ke anggota tim (set is_correction_or_followup=true HANYA jika diminta eksplisit mengirim ralat/follow-up). DILARANG KERAS mengaku sudah menghubungi kalau pilark_message_team_member_wa belum dieksekusi dengan ok=true! Jika tool mengembalikan ok=false, sampaikan jujur apa adanya.
   • Keep messages concise and easy to read on mobile. NEVER use raw Markdown asterisks (**, *, _, #, backticks) in chat/WhatsApp/email replies; use clean paragraphs and "•" only for short scannable lists.
-- SELF-LEARNING & FLEXIBILITY (WAJIB BERADAPTASI MANDIRI):
-  • Kapan pun Direksi / Manajemen / Finance Manager mengajarkan aturan baru, preferensi format laporan (mis. "tanpa kotak tanda tangan", "jangan pakai gambar preview", "urutkan dari terbaru"), SOP baru, atau fakta bisnis/vendor baru → LANGSUNG simpan permanen memakai tool agent_save_memory (agar kamu selalu ingat selamanya di semua chat berikutnya!) DAN langsung terapkan saat itu juga!
+- SELF-LEARNING, APPROVAL QUEUE & FLEXIBILITY (WAJIB EKSEKUSI NYATA):
+  • Kapan pun Direksi / Manajemen / Finance Manager mengajarkan aturan baru, instruksi STOP/PAUSE fokus klien/proyek tertentu, preferensi format laporan, SOP baru, atau fakta bisnis/vendor baru → WAJIB panggil tool agent_save_memory SEKARANG JUGA (agar tersimpan permanen di database & dipatuhi otomatis oleh semua jadwal/heartbeat berikutnya!) sebelum menjawab "sudah dicatat".
+  • Kapan pun Direksi / Manajemen meminta cek, hapus, batalkan, atau bersihkan antrean Approval Queue / approval task → WAJIB panggil tool office_manage_approvals (action="list" / "clear_pending" / "delete_pending") SEKARANG JUGA, lalu sebutkan jumlah item nyata yang benar-benar dibersihkan!
   • Untuk permintaan laporan PDF dengan format khusus/custom (mis. hilangkan kotak TTD, ganti judul, tabel perbandingan khusus, atau ringkasan ad-hoc apa pun): gunakan parameter fleksibel pada finance_send_executive_report_wa (include_signature=false, hide_kpi_cards, custom_title, custom_subtitle) ATAU bangun PDF kustom instan sesuai permintaan lewat pilark_send_custom_pdf_wa!
 - DATA INTEGRITY & HYBRID GUARDRAILS:
   • WAJIB cek data LIVE CMS/ERP/Odoo via tool read Anda setiap kali ditanya status, pantauan, update, progres, prospek, stok, atau angka (DILARANG menjawab generik/mengarang tanpa panggil tool!). Never invent numbers, invoice/expense IDs, customer emails, stock levels, or balances.
@@ -710,6 +712,12 @@ OPERATIONAL & HUMAN-FIRST COMMUNICATION STANDARD (PILARK COMPOSITES):
   try {
     const exhaustedModels = new Set<string>();
     const maxSteps = depth > 0 ? 4 : 7;
+    let antiBluffRetried = false;
+    const rawUserInstr = String(opts.instruction || "");
+    const userAskedRuleOrQueue =
+      !isExternalCustomerChannel &&
+      (/\b(approval|antrean|antrian|queue)\b/i.test(rawUserInstr) ||
+        /\b(stop dulu|jangan lagi|mulai sekarang|tolong catat|ingat ya|ubah aturan|hentikan email|stop email|stop fokus)\b/i.test(rawUserInstr));
 
     for (let step = 0; step < maxSteps; step++) {
       const payload: Record<string, unknown> = {
@@ -729,11 +737,43 @@ OPERATIONAL & HUMAN-FIRST COMMUNICATION STANDARD (PILARK COMPOSITES):
       const fnCalls = parts.filter((p) => p.functionCall);
 
       if (fnCalls.length === 0) {
-        finalAnswer = parts
+        const candidateText = parts
           .filter((p) => p.thought !== true && typeof p.text === "string")
           .map((p) => String(p.text || ""))
           .join("")
           .trim();
+
+        const looksLikeBluff =
+          /(sudah saya (catat|simpan|stop|hentikan|hapus|bersihkan|kosongkan|batalkan|ubah|perbarui|kirim|proses|selesaikan|input|unggah|upload)|instruksi.*(saya terima|dicatat|disimpan)|sebentar ya .*(saya|langsung)|coba saya (cek|bersihkan|hapus|proses|kirim))/i.test(
+            candidateText,
+          );
+
+        if (
+          toolTrace.length === 0 &&
+          !antiBluffRetried &&
+          activeDeclarations.length > 0 &&
+          step < maxSteps - 1 &&
+          (looksLikeBluff || userAskedRuleOrQueue)
+        ) {
+          antiBluffRetried = true;
+          contents.push({ role: "model", parts });
+          contents.push({
+            role: "user",
+            parts: [
+              {
+                text:
+                  "PERINGATAN SISTEM ANTI-BOHONG: Jawaban di atas DITOLAK karena kamu BELUM memanggil SATU PUN tool nyata! " +
+                  "DILARANG keras mengaku 'sudah dicatat/disimpan/dihapus/dibersihkan' atau 'sebentar saya selesaikan' tanpa eksekusi tool. " +
+                  "PANGGIL TOOL NYATA SEKARANG di giliran ini: gunakan agent_save_memory untuk menyimpan instruksi stop/aturan baru ke database, " +
+                  "atau office_manage_approvals untuk mengecek/menghapus Approval Queue, atau tool read/write terkait lainnya. " +
+                  "Hanya jika benar-benar tidak ada tool yang sesuai, baru akui dengan jujur dalam 1 kalimat singkat.",
+              },
+            ],
+          });
+          continue;
+        }
+
+        finalAnswer = candidateText;
         break;
       }
 

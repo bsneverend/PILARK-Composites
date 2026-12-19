@@ -5964,4 +5964,168 @@ export const PILARK_TOOLS: Record<string, ToolDeclaration> = {
       });
     },
   },
+
+  office_manage_approvals: {
+    name: "office_manage_approvals",
+    description:
+      "LIVE APPROVAL QUEUE & TASK MANAGER (MANAGEMENT ONLY): List, clear/reject/delete pending items in the Virtual Office Approval Queue (ai_office_approvals) and optionally cancel queued background tasks (ai_office_tasks). Use IMMEDIATELY whenever Director or Management asks to check, remove, clear, cancel, or clean up your approval tasks or queue (e.g. 'hapus approval task punya kamu', 'bersihkan antrean approval', 'cek approval queue'). NEVER claim you cleared approvals without calling this tool first!",
+    cms_module: "office",
+    parameters: {
+      type: "OBJECT",
+      required: ["action"],
+      properties: {
+        action: {
+          type: "STRING",
+          enum: ["list", "clear_pending", "delete_pending"],
+          description:
+            "'list' shows pending approvals; 'clear_pending' marks matching pending approvals as rejected/cancelled so they disappear from the Approval Queue immediately; 'delete_pending' permanently removes matching pending approvals from ai_office_approvals.",
+        },
+        scope: {
+          type: "STRING",
+          enum: ["self", "all"],
+          description: "'self' (default) targets only YOUR own agent_key approvals; 'all' targets pending approvals across all 8 AI agents (only when Management asks to clear everyone's queue).",
+        },
+        approval_id: {
+          type: "STRING",
+          description: "Optional specific approval UUID to target.",
+        },
+        keyword_filter: {
+          type: "STRING",
+          description: "Optional keyword filter matching action_title, action_summary, recipient email, or subject (e.g. 'kamal', 'adhi'). Omit to target ALL pending approvals in scope.",
+        },
+        also_cancel_queued_tasks: {
+          type: "BOOLEAN",
+          description: "If true, also cancels matching 'queued' or 'awaiting_approval' rows in ai_office_tasks.",
+        },
+        reason: {
+          type: "STRING",
+          description: "Short audit note explaining why Management cleared/cancelled these approvals.",
+        },
+      },
+    },
+    execute: async (args, ctx) => {
+      if (!isManagementCaller(ctx)) {
+        return {
+          ok: false,
+          error: "Pengelolaan Approval Queue Virtual Office hanya diizinkan untuk Direksi dan Manajemen PILARK.",
+        };
+      }
+      const action = String(args.action || "list").trim().toLowerCase();
+      const targetScope = String(args.scope || "self").trim().toLowerCase();
+      const approvalId = args.approval_id ? String(args.approval_id).trim() : "";
+      const kw = args.keyword_filter ? String(args.keyword_filter).trim().toLowerCase() : "";
+      const reason = String(args.reason || `Dibersihkan oleh ${ctx.executiveName || "Manajemen"} via WhatsApp`).slice(0, 300);
+
+      let q = ctx.adminDb
+        .from("ai_office_approvals")
+        .select("id, agent_key, task_id, tool_name, action_title, action_summary, risk_level, tool_args, status, created_at")
+        .eq("status", "pending")
+        .order("created_at", { ascending: false })
+        .limit(50);
+
+      if (approvalId) {
+        q = q.eq("id", approvalId);
+      } else if (targetScope !== "all") {
+        q = q.eq("agent_key", ctx.agentKey || "coo");
+      }
+
+      const { data: rows, error } = await q;
+      if (error) return { ok: false, error: error.message };
+
+      const matched = (rows || []).filter((r: any) => {
+        if (!kw) return true;
+        const hay = JSON.stringify({
+          title: r.action_title,
+          summary: r.action_summary,
+          tool: r.tool_name,
+          args: r.tool_args,
+        }).toLowerCase();
+        return hay.includes(kw);
+      });
+
+      if (action === "list") {
+        return {
+          ok: true,
+          pending_count: matched.length,
+          agent_scope: targetScope === "all" ? "all" : (ctx.agentKey || "coo"),
+          approvals: matched.map((r: any) => ({
+            id: r.id,
+            agent_key: r.agent_key,
+            action_title: r.action_title,
+            tool_name: r.tool_name,
+            to: r.tool_args?.to || null,
+            subject: r.tool_args?.subject || null,
+            created_at: r.created_at,
+          })),
+        };
+      }
+
+      if (matched.length === 0) {
+        return {
+          ok: true,
+          cleared_count: 0,
+          message: "Tidak ada item pending yang cocok di Approval Queue (sudah bersih).",
+        };
+      }
+
+      const ids = matched.map((r: any) => r.id);
+      const taskIds = matched.map((r: any) => r.task_id).filter(Boolean);
+
+      if (action === "delete_pending") {
+        const { error: delErr } = await ctx.adminDb
+          .from("ai_office_approvals")
+          .delete()
+          .in("id", ids)
+          .eq("status", "pending");
+        if (delErr) return { ok: false, error: delErr.message };
+      } else {
+        const { error: updErr } = await ctx.adminDb
+          .from("ai_office_approvals")
+          .update({
+            status: "rejected",
+            decision_note: reason,
+            decided_at: new Date().toISOString(),
+            updated_at: new Date().toISOString(),
+          })
+          .in("id", ids)
+          .eq("status", "pending");
+        if (updErr) return { ok: false, error: updErr.message };
+      }
+
+      let cancelledTasksCount = 0;
+      if (args.also_cancel_queued_tasks === true || taskIds.length > 0) {
+        let tq = ctx.adminDb
+          .from("ai_office_tasks")
+          .update({
+            status: "cancelled",
+            result_summary: reason,
+            completed_at: new Date().toISOString(),
+            updated_at: new Date().toISOString(),
+          })
+          .in("status", ["queued", "awaiting_approval"]);
+        if (args.also_cancel_queued_tasks === true) {
+          if (targetScope !== "all") tq = tq.eq("agent_key", ctx.agentKey || "coo");
+        } else {
+          tq = tq.in("id", taskIds);
+        }
+        const { data: tCancelled } = await tq.select("id");
+        cancelledTasksCount = Array.isArray(tCancelled) ? tCancelled.length : 0;
+      }
+
+      return {
+        ok: true,
+        action_executed: action,
+        cleared_count: ids.length,
+        cancelled_tasks_count: cancelledTasksCount,
+        cleared_items: matched.map((r: any) => ({
+          id: r.id,
+          agent_key: r.agent_key,
+          action_title: r.action_title,
+          to: r.tool_args?.to || null,
+          subject: r.tool_args?.subject || null,
+        })),
+      };
+    },
+  },
 };
+
