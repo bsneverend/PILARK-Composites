@@ -30,6 +30,7 @@ import {
 import { generateResearchVisualReportPng } from "./research-visual-report.ts";
 import {
   generateExecutiveFinanceReport,
+  generateFlexibleCustomPdf,
   VALID_FINANCE_REPORT_TYPES,
   type FinanceExecutiveReportType,
 } from "./finance-visual-report.ts";
@@ -1401,7 +1402,15 @@ export const PILARK_TOOLS: Record<string, ToolDeclaration> = {
         },
         custom_title: {
           type: "STRING",
-          description: "Only for report_type='custom_odoo_query': human-readable Indonesian report title.",
+          description: "Optional custom Indonesian report title (works for ANY report_type!).",
+        },
+        custom_subtitle: {
+          type: "STRING",
+          description: "Optional custom Indonesian report subtitle (works for ANY report_type!).",
+        },
+        include_signature: {
+          type: "BOOLEAN",
+          description: "Default true (shows Clara / Ibu Ayu / Direktur sign-off boxes at bottom). Set FALSE whenever the user asks for a pure/clean recap WITHOUT tanda tangan (TTD) or without management names!",
         },
         format: {
           type: "STRING",
@@ -1443,6 +1452,7 @@ export const PILARK_TOOLS: Record<string, ToolDeclaration> = {
         : "pdf";
       const includeReceipts = args.include_receipts === true;
       const includeMisc = args.include_misc === false ? false : true;
+      const includeSignature = args.include_signature === false ? false : true;
       let parsedCustomDomain: unknown[] | null = null;
       if (args.custom_domain_json) {
         try {
@@ -1468,6 +1478,8 @@ export const PILARK_TOOLS: Record<string, ToolDeclaration> = {
         customModel: args.custom_model ? String(args.custom_model) : null,
         customDomain: parsedCustomDomain,
         customTitle: args.custom_title ? String(args.custom_title) : null,
+        customSubtitle: args.custom_subtitle ? String(args.custom_subtitle) : null,
+        includeSignature,
       });
 
       const channel =
@@ -3971,6 +3983,198 @@ export const PILARK_TOOLS: Record<string, ToolDeclaration> = {
       const { data, error } = await ctx.adminDb.from("social_brand_config").update(patch).eq("id", "default").select("*").single();
       if (error) return { ok: false, error: error.message };
       return { ok: true, config: data };
+    },
+  },
+
+  agent_save_memory: {
+    name: "agent_save_memory",
+    description:
+      "SELF-LEARNING PERSISTENT MEMORY: Immediately save a new SOP, management preference, formatting instruction (e.g. 'PDF rekap bank untuk Pak Bagus tanpa kotak tanda tangan'), vendor/client fact, or correction taught by Management/Directors so you AUTOMATICALLY remember and apply it in every future conversation without ever needing developer code changes!",
+    cms_module: "office",
+    parameters: {
+      type: "OBJECT",
+      required: ["memory_key", "content"],
+      properties: {
+        memory_key: {
+          type: "STRING",
+          description: "Short snake_case key identifying the rule (e.g. 'bank_recap_no_signature', 'vendor_harsa_payment_term'). Reusing an existing key updates that rule.",
+        },
+        content: {
+          type: "STRING",
+          description: "Clear, actionable rule/preference/fact in Indonesian or English that you must follow automatically in future chats.",
+        },
+        category: {
+          type: "STRING",
+          enum: ["preference", "sop", "report_format", "fact", "correction"],
+          description: "Category of learned knowledge (default 'preference').",
+        },
+        scope: {
+          type: "STRING",
+          enum: ["agent", "company"],
+          description: "'agent' applies to you; 'company' shares this rule across all 8 PILARK AI employees (use 'company' when Director sets a company-wide rule).",
+        },
+      },
+    },
+    execute: async (args, ctx) => {
+      const memKey = String(args.memory_key || "").trim().toLowerCase().replace(/[^a-z0-9_]+/g, "_").slice(0, 64);
+      const content = String(args.content || "").trim();
+      if (!memKey || !content) return { ok: false, error: "memory_key dan content wajib diisi." };
+      const category = ["preference", "sop", "report_format", "fact", "correction"].includes(String(args.category || ""))
+        ? String(args.category)
+        : "preference";
+      const scope = args.scope === "company" ? "company" : "agent";
+      const agentKey = ctx.agentKey || "coo";
+      const taughtBy = ctx.executiveName || ctx.researchTeamMember?.name || "Management PILARK";
+      const { data, error } = await ctx.adminDb
+        .from("ai_office_agent_memories")
+        .upsert(
+          {
+            agent_key: agentKey,
+            scope,
+            category,
+            memory_key: memKey,
+            content,
+            taught_by: taughtBy,
+            is_active: true,
+            updated_at: new Date().toISOString(),
+          },
+          { onConflict: "agent_key,memory_key" },
+        )
+        .select("memory_key, category, scope, content, updated_at")
+        .single();
+      if (error) return { ok: false, error: error.message };
+      return { ok: true, saved: data };
+    },
+  },
+
+  agent_forget_memory: {
+    name: "agent_forget_memory",
+    description: "Deactivate/remove an outdated learned rule or preference from your persistent memory when Management cancels or changes it.",
+    cms_module: "office",
+    parameters: {
+      type: "OBJECT",
+      required: ["memory_key"],
+      properties: {
+        memory_key: { type: "STRING", description: "The memory_key to deactivate." },
+      },
+    },
+    execute: async (args, ctx) => {
+      const memKey = String(args.memory_key || "").trim().toLowerCase();
+      if (!memKey) return { ok: false, error: "memory_key wajib diisi." };
+      const { error } = await ctx.adminDb
+        .from("ai_office_agent_memories")
+        .update({ is_active: false, updated_at: new Date().toISOString() })
+        .eq("agent_key", ctx.agentKey || "coo")
+        .eq("memory_key", memKey);
+      if (error) return { ok: false, error: error.message };
+      return { ok: true, forgotten: memKey };
+    },
+  },
+
+  pilark_send_custom_pdf_wa: {
+    name: "pilark_send_custom_pdf_wa",
+    description:
+      "FLEXIBLE CUSTOM EXECUTIVE PDF BUILDER (ALL 8 DIVISIONS): Build and IMMEDIATELY send a clean, PILARK-branded multi-page A4 PDF with ANY custom title, subtitle, columns, rows, KPI cards, summary total bar, executive notes, and optional signature block (include_signature defaults to FALSE for pure clean recaps!) directly into the current WhatsApp chat. Use this whenever Management requests a custom table, comparison report, ad-hoc summary, or custom PDF format not covered by a rigid preset!",
+    cms_module: "office",
+    parameters: {
+      type: "OBJECT",
+      required: ["title", "columns_json", "rows_json"],
+      properties: {
+        title: { type: "STRING", description: "Clear Indonesian report title." },
+        subtitle: { type: "STRING", description: "Optional subtitle (period, scope, currency)." },
+        kicker: { type: "STRING", description: "Optional uppercase section header kicker." },
+        columns_json: {
+          type: "STRING",
+          description: "JSON array of 2–7 column definitions: [{\"label\":\"TANGGAL\",\"widthPct\":14},{\"label\":\"URAIAN\",\"widthPct\":56},{\"label\":\"NOMINAL\",\"align\":\"right\",\"widthPct\":30}].",
+        },
+        rows_json: {
+          type: "STRING",
+          description: "JSON array of string arrays matching columns_json order: [[\"03 Des 2026\",\"Pembayaran Konsultan\",\"Rp 20.000.175\"], ...].",
+        },
+        kpis_json: {
+          type: "STRING",
+          description: "Optional JSON array of up to 4 KPI cards: [{\"label\":\"TOTAL KELUAR\",\"value\":\"Rp 96.208.594\",\"sub\":\"20 transaksi\"}].",
+        },
+        summary_label: { type: "STRING", description: "Optional navy Grand Total bar label (e.g. 'TOTAL PENGELUARAN')." },
+        summary_value: { type: "STRING", description: "Optional navy Grand Total bar value (e.g. 'Rp 96.208.594,02')." },
+        summary_note: { type: "STRING", description: "Optional subtitle under the Grand Total bar." },
+        notes_json: { type: "STRING", description: "Optional JSON array of concise executive bullet notes." },
+        include_signature: {
+          type: "BOOLEAN",
+          description: "Default FALSE (pure clean recap without TTD boxes). Set true ONLY if Management explicitly asks for a signature block.",
+        },
+        filename_slug: { type: "STRING", description: "Short slug for PDF filename e.g. 'rekap-mandiri-bersih'." },
+        caption: { type: "STRING", description: "Warm, concise plain-text Indonesian caption (no Markdown)." },
+      },
+    },
+    execute: async (args, ctx) => {
+      const targetPhone = ctx.executiveWaPhone || ctx.researchTeamMember?.phone || "";
+      if (!ctx.privateMode || !targetPhone) {
+        return { ok: false, error: "Pengiriman PDF kustom hanya diizinkan pada chat WhatsApp internal PILARK yang terotorisasi." };
+      }
+      let columns: Array<{ label: string; align?: "left" | "right" | "center"; widthPct?: number }> = [];
+      let rows: string[][] = [];
+      let kpis: Array<{ label: string; value: string; sub?: string }> = [];
+      let notes: string[] = [];
+      try {
+        columns = JSON.parse(String(args.columns_json || "[]"));
+        rows = JSON.parse(String(args.rows_json || "[]"));
+        if (args.kpis_json) kpis = JSON.parse(String(args.kpis_json));
+        if (args.notes_json) notes = JSON.parse(String(args.notes_json));
+      } catch (e) {
+        return { ok: false, error: `Invalid JSON in columns_json/rows_json/kpis_json/notes_json: ${String(e)}` };
+      }
+      if (!Array.isArray(columns) || columns.length === 0 || !Array.isArray(rows)) {
+        return { ok: false, error: "columns_json dan rows_json harus berupa array valid." };
+      }
+
+      const rendered = await generateFlexibleCustomPdf(ctx.adminDb, {
+        title: String(args.title || "Laporan Khusus PILARK"),
+        subtitle: args.subtitle ? String(args.subtitle) : null,
+        kicker: args.kicker ? String(args.kicker) : null,
+        divisionLabel: ctx.agentKey === "finance" ? "Finance & Accounting Control Division" : "PILARK Executive Office",
+        columns,
+        rows,
+        kpis,
+        summaryFooter: args.summary_label
+          ? {
+              label: String(args.summary_label),
+              value: String(args.summary_value || ""),
+              note: args.summary_note ? String(args.summary_note) : undefined,
+            }
+          : null,
+        notes,
+        includeSignature: args.include_signature === true,
+        filenameSlug: args.filename_slug ? String(args.filename_slug) : null,
+      });
+
+      const channel: "executive_private" | "finance_private" | "research_team" = ctx.researchTeamMember?.phone
+        ? "research_team"
+        : ctx.agentKey === "finance" && targetPhone === getFinanceManagerConfig().phone
+        ? "finance_private"
+        : "executive_private";
+
+      const sendRes = await sendWhatsAppFileMedia(ctx.adminDb, {
+        waPhone: targetPhone,
+        fileBytes: rendered.pdfBytes,
+        mimeType: "application/pdf",
+        filename: rendered.pdfFilename,
+        caption: args.caption ? String(args.caption) : `${args.title} (${rows.length} baris).`,
+        channel,
+        agentKey: ctx.agentKey || "finance",
+        teamMemberId: ctx.researchTeamMember?.id ?? null,
+        memberName: ctx.researchTeamMember?.name,
+        memberRole: ctx.researchTeamMember?.role ?? null,
+      });
+
+      return {
+        ok: Boolean(sendRes.ok),
+        pdf_filename: rendered.pdfFilename,
+        page_count: rendered.pageCount,
+        row_count: rows.length,
+        include_signature: args.include_signature === true,
+        error: sendRes.ok ? null : (sendRes.error || "Gagal mengirim PDF kustom."),
+      };
     },
   },
 };

@@ -325,6 +325,8 @@ Deno.serve(async (req: Request) => {
         customModel: body?.custom_model ? String(body.custom_model) : null,
         customDomain: Array.isArray(body?.custom_domain) ? body.custom_domain : null,
         customTitle: body?.custom_title ? String(body.custom_title) : null,
+        customSubtitle: body?.custom_subtitle ? String(body.custom_subtitle) : null,
+        includeSignature: body?.include_signature === false ? false : true,
       });
       const wantPdf = String(body?.output || "png").toLowerCase() === "pdf";
       return new Response(wantPdf ? rendered.pdfBytes : rendered.previewPngBytes, {
@@ -587,6 +589,7 @@ Deno.serve(async (req: Request) => {
             t.tool === "finance_send_executive_report_wa" ||
             t.tool === "prf_send_official_pdf_wa" ||
             t.tool === "pilark_send_executive_report_wa" ||
+            t.tool === "pilark_send_custom_pdf_wa" ||
             t.tool === "odoo_send_attachment_wa") &&
           t.status === "executed",
       );
@@ -748,12 +751,13 @@ Deno.serve(async (req: Request) => {
         ? `\nKONTROL PENUH SELURUH ODOO 20 ACCOUNTING & LEDGER (WAJIB AKURAT 100% — ZERO BLIND SPOTS):\n` +
           `1. Anda menguasai 100% isi Odoo PILARK: seluruh Jurnal (MISC, BILL, INV, Bank, Cash), Buku Besar / General Ledger (account.move.line), Trial Balance / Neraca Saldo, Vendor Bills (AP), Customer Invoices (AR), Payments, Reimbursements (hr.expense & MISC), PO/SO, dan seluruh lampiran (ir.attachment). Untuk gambaran menyeluruh akuntansi/jurnal/saldo CoA, panggil odoo_accounting_overview!\n` +
           `2. Untuk SETIAP pertanyaan jumlah/total/selisih Excel reimbursement, WAJIB panggil odoo_audit_reimbursements TERLEBIH DULU (menghitung akurat lintas hr.expense DAN jurnal MISC tanpa double-count). DILARANG menjumlahkan manual dari array odoo_read_records yang terpotong!\n` +
-          `3. Jika ${execMember.short_name} meminta daftar/rekap/PDF/laporan/lampiran dari BAGIAN MANA PUN di Odoo, LANGSUNG eksekusi finance_send_executive_report_wa (WAJIB format="pdf" agar terkirim 1 file PDF A4 lengkap tanpa gambar ringkasan halaman 1 terpisah — hanya pakai format="image" jika diminta eksplisit gambar/PNG; set include_receipts=true bila butuh lampiran bukti!) dengan report_type yang PERSIS cocok:\n` +
+          `3. Jika ${execMember.short_name} meminta daftar/rekap/PDF/laporan/lampiran dari BAGIAN MANA PUN di Odoo, LANGSUNG eksekusi finance_send_executive_report_wa (WAJIB format="pdf"; jika diminta TANPA kotak tanda tangan / TTD atau murni rekap, set include_signature=false!; set include_receipts=true bila butuh lampiran bukti!) dengan report_type yang PERSIS cocok:\n` +
           `   • bank_outflows (WAJIB untuk rekap PENGELUARAN / dana keluar dari rekening bank seperti Bank Mandiri — isi account_query="Mandiri"!) | bank_mutations (mutasi lengkap dana masuk & keluar rekening bank + saldo akhir — isi account_query="Mandiri")\n` +
           `   • draft_reimbursements | misc_reimbursements (khusus MISC non-hr.expense + bukti transfer) | all_reimbursements (gabungan hr.expense + MISC)\n` +
           `   • draft_bills | all_bills (semua Vendor Bills & Receipts AP) | customer_invoices (semua Customer Invoices AR)\n` +
           `   • journal_entries (semua jurnal MISC/Bank/Cash/dll, isi journal_code mis. "MISC") | general_ledger (Buku Besar account.move.line, isi account_query/journal_code) | trial_balance (Neraca Saldo per CoA) | payments (semua pembayaran kas/bank) | custom_odoo_query (tabel Odoo mana pun mis. purchase.order/sale.order).\n` +
-          `   ATURAN KERAS: DILARANG mengirim draft_reimbursements untuk pertanyaan pengeluaran rekening bank, DILARANG passing "finance_snapshot" ke finance_send_executive_report_wa, dan caption WAJIB 100% cocok dengan report_type yang dipanggil! DILARANG KERAS menulis "sudah saya siapkan/kirimkan" jika tool belum benar-benar dieksekusi dengan ok=true!\n` +
+          `   • Untuk format tabel PDF kustom bebas (perbandingan bulanan, ringkasan kategori, kolom custom, tanpa TTD, dll.), pakai pilark_send_custom_pdf_wa!\n` +
+          `   ATURAN KERAS: DILARANG mengirim draft_reimbursements untuk pertanyaan pengeluaran rekening bank, DILARANG passing "finance_snapshot" ke finance_send_executive_report_wa, dan caption WAJIB 100% cocok dengan report_type yang dipanggil! DILARANG KERAS menulis "sudah saya siapkan/kirimkan" atau "sebentar sedang saya sesuaikan script" jika tool belum dieksekusi dengan ok=true!\n` +
           `4. PEMBUATAN PAYMENT REQUEST FORM (PRF) RESMI PILARK: Kapan pun ${execMember.short_name} meminta dibuatkan / dicek / dikirimkan PDF Payment Request Form (PRF) — baik berbasis PO (DP/Pelunasan) maupun Non-PO (tagihan/jasa/invoice langsung) — gunakan prf_list_and_search, prf_create_or_update_draft (otomatis mendapat nomor urut resmi Document Register PRF.XXX.DDMM.YY bersama QL/PO/Surat & langsung masuk CMS Expense Center + Document Register!), lalu LANGSUNG kirim PDF resminya via prf_send_official_pdf_wa(format="pdf")! Untuk ubah status ke Approved/Paid, pakai prf_update_status hanya saat diminta eksplisit.`
         : "";
       const mediaNote = spreadsheetText
@@ -781,7 +785,7 @@ Deno.serve(async (req: Request) => {
             : "") +
           `Periksa data live CMS/ERP/Odoo menggunakan tools Anda sebelum menjawab pertanyaan angka/status agar 100% akurat (jangan mengarang data).${pendingOdooNote}${universalVisualReportTip}${rdVisualTip}${odooAttachmentTip}${financeReportTip}\n` +
           `${rosterTip}\n` +
-          `WAJIB kirim balasan 1 kali saja via tool executive_send_private_wa (kecuali kamu sudah mengirim file/laporan/gambar lengkap dengan caption jelas via pilark_send_executive_report_wa, finance_send_executive_report_wa, prf_send_official_pdf_wa, odoo_send_attachment_wa, atau research_send_visual_report_wa dan tidak perlu pesan teks tambahan).`,
+          `WAJIB kirim balasan 1 kali saja via tool executive_send_private_wa (kecuali kamu sudah mengirim file/laporan/gambar lengkap dengan caption jelas via pilark_send_executive_report_wa, pilark_send_custom_pdf_wa, finance_send_executive_report_wa, prf_send_official_pdf_wa, odoo_send_attachment_wa, atau research_send_visual_report_wa dan tidak perlu pesan teks tambahan).`,
       });
 
       // Safety net: if model answered directly without calling a WA delivery tool, deliver its reply cleanly
@@ -789,6 +793,7 @@ Deno.serve(async (req: Request) => {
         (t) =>
           (t.tool === "executive_send_private_wa" ||
             t.tool === "pilark_send_executive_report_wa" ||
+            t.tool === "pilark_send_custom_pdf_wa" ||
             t.tool === "research_send_visual_report_wa" ||
             t.tool === "finance_send_executive_report_wa" ||
             t.tool === "prf_send_official_pdf_wa" ||

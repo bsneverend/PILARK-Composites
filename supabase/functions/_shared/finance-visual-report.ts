@@ -552,6 +552,7 @@ function drawVectorFinanceContinuationPage(opts: {
   showReceiptAppendixNote: boolean;
   partyColHeader?: string;
   grandTotalLabel?: string;
+  includeSignOff?: boolean;
 }) {
   const {
     pdfDoc,
@@ -571,6 +572,7 @@ function drawVectorFinanceContinuationPage(opts: {
     showReceiptAppendixNote,
     partyColHeader = "PENGAJU",
     grandTotalLabel = "GRAND TOTAL PENGAJUAN",
+    includeSignOff = true,
   } = opts;
 
   const page = pdfDoc.addPage([A4_PT_W, A4_PT_H]);
@@ -742,9 +744,9 @@ function drawVectorFinanceContinuationPage(opts: {
       color: rgb(1, 1, 1),
     });
 
-    // Formal 3-column Sign-Off block if vertical space permits (>= 110pt above footer)
+    // Formal 3-column Sign-Off block if requested and vertical space permits (>= 110pt above footer)
     const sigTop = gtTop - gtH - 16;
-    if (sigTop >= 115) {
+    if (includeSignOff && sigTop >= 115) {
       const sigH = 74;
       const boxW = (tw - 16) / 3;
       const signers = [
@@ -932,6 +934,8 @@ export async function generateExecutiveFinanceReport(
     customModel?: string | null;
     customDomain?: unknown[] | null;
     customTitle?: string | null;
+    customSubtitle?: string | null;
+    includeSignature?: boolean;
   },
 ): Promise<FinanceReportResult> {
   const { dateLabel, refDate } = getJakartaMeta();
@@ -1659,7 +1663,13 @@ export async function generateExecutiveFinanceReport(
     .sort((a, b) => Math.abs(b.total) - Math.abs(a.total));
 
   const docRef = `PILARK/FIN/${docRefPrefix}/${refDate}`;
-  const subtitle = `${subtitleLead} · Lingkup: ${partySummary} · Periode: ${periodSummary} · Mata Uang: IDR`;
+  if (opts.customTitle && String(opts.customTitle).trim()) {
+    reportTitle = String(opts.customTitle).trim();
+  }
+  const subtitle = opts.customSubtitle && String(opts.customSubtitle).trim()
+    ? String(opts.customSubtitle).trim()
+    : `${subtitleLead} · Lingkup: ${partySummary} · Periode: ${periodSummary} · Mata Uang: IDR`;
+  const allowSignature = opts.includeSignature !== false;
 
   // Report-aware executive labels (so Bank/Bills/GL reports never say "PENGAJUAN")
   const isBankOutflow = opts.reportType === "bank_outflows";
@@ -1750,7 +1760,7 @@ export async function generateExecutiveFinanceReport(
     partySummary,
     periodSummary,
     categories,
-    includeSignOffOnThisPage: totalLedgerPages === 1 && pagesData[0].items.length <= 14,
+    includeSignOffOnThisPage: allowSignature && totalLedgerPages === 1 && pagesData[0].items.length <= 14,
     showReceiptAppendixNote: includeReceipts && withReceiptCount > 0,
     ...uiLabels,
   });
@@ -1795,7 +1805,7 @@ export async function generateExecutiveFinanceReport(
         partySummary,
         periodSummary,
         categories,
-        includeSignOffOnThisPage: isLast && pagesData[p].items.length <= 21,
+        includeSignOffOnThisPage: allowSignature && isLast && pagesData[p].items.length <= 21,
         showReceiptAppendixNote: includeReceipts && withReceiptCount > 0,
         ...uiLabels,
       });
@@ -1822,6 +1832,7 @@ export async function generateExecutiveFinanceReport(
         showReceiptAppendixNote: includeReceipts && withReceiptCount > 0,
         partyColHeader: uiLabels.partyColHeader,
         grandTotalLabel: uiLabels.grandTotalLabel,
+        includeSignOff: allowSignature,
       });
     }
   }
@@ -2125,3 +2136,271 @@ export async function generateExecutiveFinanceReport(
       `${reportTitle} (${ledgerItems.length} baris, total ${formatIdr(grandTotal)}${customSummarySuffix}${withReceiptCount > 0 ? `, ${withReceiptCount}/${ledgerItems.length} ada lampiran` : ""}).`,
   };
 }
+
+export interface FlexibleCustomPdfOptions {
+  title: string;
+  subtitle?: string | null;
+  kicker?: string | null;
+  divisionLabel?: string | null;
+  columns: Array<{ label: string; align?: "left" | "right" | "center"; widthPct?: number }>;
+  rows: string[][];
+  kpis?: Array<{ label: string; value: string; sub?: string }>;
+  summaryFooter?: { label: string; value: string; note?: string } | null;
+  notes?: string[];
+  includeSignature?: boolean;
+  signers?: Array<{ role: string; name: string; title: string }>;
+  filenameSlug?: string | null;
+}
+
+export async function generateFlexibleCustomPdf(
+  adminDb: SupabaseClient,
+  opts: FlexibleCustomPdfOptions,
+): Promise<{ pdfBytes: Uint8Array; previewPngBytes: Uint8Array; pdfFilename: string; pageCount: number }> {
+  const { dateLabel, refDate } = getJakartaMeta();
+  const fontBuffers = await ensureResvgAndFonts(adminDb);
+  const title = String(opts.title || "Laporan Khusus PILARK Composites").trim();
+  const subtitle = String(opts.subtitle || `Disusun langsung dari data live ERP & CMS PILARK · ${dateLabel}`).trim();
+  const kicker = String(opts.kicker || "PILARK COMPOSITES · CUSTOM EXECUTIVE REPORT").toUpperCase().trim();
+  const division = String(opts.divisionLabel || "Executive Control Division").trim();
+  const docRef = `PILARK/CUSTOM/${refDate}`;
+
+  const colsRaw = Array.isArray(opts.columns) && opts.columns.length > 0
+    ? opts.columns.slice(0, 7)
+    : [{ label: "ITEM" }, { label: "KETERANGAN" }, { label: "NILAI", align: "right" as const }];
+  const totalPct = colsRaw.reduce((s, c) => s + (Number(c.widthPct) > 0 ? Number(c.widthPct) : 0), 0);
+  const defaultPct = totalPct > 0 ? 0 : 100 / colsRaw.length;
+  const cols = colsRaw.map((c) => {
+    const pct = totalPct > 0 ? ((Number(c.widthPct) || 10) / totalPct) * 100 : defaultPct;
+    return {
+      label: String(c.label || "").toUpperCase(),
+      align: (c.align === "right" || c.align === "center" ? c.align : "left") as "left" | "right" | "center",
+      pct,
+    };
+  });
+
+  const rows = Array.isArray(opts.rows)
+    ? opts.rows.map((r) => (Array.isArray(r) ? r.map((cell) => String(cell ?? "")) : [String(r ?? "")]))
+    : [];
+  const kpis = Array.isArray(opts.kpis) ? opts.kpis.slice(0, 4) : [];
+  const notes = Array.isArray(opts.notes) ? opts.notes.map((n) => String(n || "").trim()).filter(Boolean).slice(0, 8) : [];
+  const includeSignature = opts.includeSignature === true;
+  const signers = Array.isArray(opts.signers) && opts.signers.length > 0
+    ? opts.signers.slice(0, 3)
+    : [
+        { role: "DISIAPKAN OLEH", name: "Clara", title: "Finance Controller · PILARK Composites" },
+        { role: "DIPERIKSA OLEH", name: "Ibu Ayu", title: "Finance Manager · PILARK Composites" },
+        { role: "DISETUJUI OLEH", name: "Direktur", title: "PT Panca Integra Laguna Reksa" },
+      ];
+
+  const hasKpis = kpis.length > 0;
+  const firstPageCap = hasKpis ? 19 : 22;
+  const contPageCap = 25;
+  const pages: Array<{ rows: string[][]; startIdx: number }> = [];
+  if (rows.length === 0) {
+    pages.push({ rows: [], startIdx: 0 });
+  } else {
+    pages.push({ rows: rows.slice(0, firstPageCap), startIdx: 0 });
+    let idx = firstPageCap;
+    while (idx < rows.length) {
+      pages.push({ rows: rows.slice(idx, idx + contPageCap), startIdx: idx });
+      idx += contPageCap;
+    }
+  }
+
+  const totalPages = pages.length;
+  const tableX = 70;
+  const tableW = PAGE_W - 140; // 1514
+  const colRects: Array<{ x: number; w: number; label: string; align: "left" | "right" | "center" }> = [];
+  let cxAcc = tableX;
+  cols.forEach((c, i) => {
+    const w = i === cols.length - 1 ? tableX + tableW - cxAcc : Math.round((c.pct / 100) * tableW);
+    colRects.push({ x: cxAcc, w, label: c.label, align: c.align });
+    cxAcc += w;
+  });
+
+  const buildPageSvg = (pageIdx: number): string => {
+    const isFirst = pageIdx === 0;
+    const isLast = pageIdx === totalPages - 1;
+    const pageRows = pages[pageIdx].rows;
+    const p: string[] = [
+      `<svg xmlns="http://www.w3.org/2000/svg" width="${PAGE_W}" height="${PAGE_H}" viewBox="0 0 ${PAGE_W} ${PAGE_H}">`,
+      `<defs>
+        <linearGradient id="navyGrad" x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0%" stop-color="#071625"/><stop offset="55%" stop-color="#0D253E"/><stop offset="100%" stop-color="#113152"/>
+        </linearGradient>
+        <linearGradient id="goldRule" x1="0" y1="0" x2="1" y2="0">
+          <stop offset="0%" stop-color="#B08B42"/><stop offset="50%" stop-color="#DEC07C"/><stop offset="100%" stop-color="#08A6E8"/>
+        </linearGradient>
+      </defs>`,
+      `<rect width="${PAGE_W}" height="${PAGE_H}" fill="#FFFFFF"/>`,
+    ];
+
+    let curY = 0;
+    if (isFirst) {
+      p.push(
+        `<rect x="0" y="0" width="${PAGE_W}" height="196" fill="url(#navyGrad)"/>`,
+        `<rect x="0" y="196" width="${PAGE_W}" height="5" fill="url(#goldRule)"/>`,
+        renderPilarkEmblemSvg(70, 52, 92),
+        `<text x="186" y="80" font-family="Liberation Sans" font-size="16" font-weight="700" letter-spacing="3.2" fill="#D4B36A">PT PANCA INTEGRA LAGUNA REKSA</text>`,
+        `<text x="186" y="120" font-family="Liberation Sans" font-size="35" font-weight="700" fill="#FFFFFF">PILARK COMPOSITES</text>`,
+        `<text x="186" y="148" font-family="Liberation Sans" font-size="15.5" font-weight="400" fill="#9BC0DC">${escXml(division)}  ·  Executive Custom Report</text>`,
+        `<text x="1584" y="84" text-anchor="end" font-family="Liberation Sans" font-size="15" font-weight="700" fill="#FFFFFF">Ref: ${escXml(docRef)}</text>`,
+        `<text x="1584" y="110" text-anchor="end" font-family="Liberation Sans" font-size="14" font-weight="400" fill="#B5D0E6">Dicetak: ${escXml(dateLabel)}</text>`,
+        `<text x="1584" y="136" text-anchor="end" font-family="Liberation Sans" font-size="13" font-weight="700" fill="#38BDF8">● LIVE DATA PILARK ERP/CMS</text>`,
+        `<text x="70" y="246" font-family="Liberation Sans" font-size="13.5" font-weight="700" letter-spacing="2.2" fill="#A68238">${escXml(kicker)}</text>`,
+        `<text x="70" y="290" font-family="Liberation Sans" font-size="32" font-weight="700" fill="#0A1E33">${escXml(trunc(title, 66))}</text>`,
+        `<text x="70" y="320" font-family="Liberation Sans" font-size="15" font-weight="400" fill="#52667A">${escXml(trunc(subtitle, 150))}</text>`,
+        `<line x1="70" y1="340" x2="${PAGE_W - 70}" y2="340" stroke="#E2E8F0" stroke-width="1.5"/>`,
+      );
+      curY = 362;
+
+      if (hasKpis) {
+        const gap = 20;
+        const cardW = Math.floor((tableW - gap * (kpis.length - 1)) / kpis.length);
+        const accents = ["#0B2540", "#08A6E8", "#10B981", "#C5A25D"];
+        kpis.forEach((k, idx) => {
+          const kx = tableX + idx * (cardW + gap);
+          p.push(
+            `<rect x="${kx}" y="${curY}" width="${cardW}" height="118" rx="12" fill="#FFFFFF" stroke="#DCE5EF" stroke-width="1.4"/>`,
+            `<rect x="${kx}" y="${curY}" width="${cardW}" height="6" rx="3" fill="${accents[idx % accents.length]}"/>`,
+            `<text x="${kx + 20}" y="${curY + 32}" font-family="Liberation Sans" font-size="12" font-weight="700" letter-spacing="1.3" fill="#64748B">${escXml(trunc(k.label.toUpperCase(), 26))}</text>`,
+            `<text x="${kx + 20}" y="${curY + 74}" font-family="Liberation Sans" font-size="${String(k.value).length > 18 ? 21 : 26}" font-weight="700" fill="#0B1F33">${escXml(trunc(k.value, 28))}</text>`,
+            `<text x="${kx + 20}" y="${curY + 100}" font-family="Liberation Sans" font-size="13" font-weight="400" fill="#5A6E82">${escXml(trunc(k.sub || "", 34))}</text>`,
+          );
+        });
+        curY += 140;
+      }
+    } else {
+      p.push(
+        `<rect x="0" y="0" width="${PAGE_W}" height="132" fill="url(#navyGrad)"/>`,
+        `<rect x="0" y="132" width="${PAGE_W}" height="4" fill="url(#goldRule)"/>`,
+        renderPilarkEmblemSvg(70, 30, 72),
+        `<text x="160" y="56" font-family="Liberation Sans" font-size="13" font-weight="700" letter-spacing="2.2" fill="#D4B36A">PILARK COMPOSITES  ·  LANJUTAN LAPORAN</text>`,
+        `<text x="160" y="92" font-family="Liberation Sans" font-size="24" font-weight="700" fill="#FFFFFF">${escXml(trunc(title, 58))}</text>`,
+        `<text x="1584" y="60" text-anchor="end" font-family="Liberation Sans" font-size="14" font-weight="700" fill="#FFFFFF">Ref: ${escXml(docRef)}</text>`,
+        `<text x="1584" y="88" text-anchor="end" font-family="Liberation Sans" font-size="13" font-weight="400" fill="#B5D0E6">Halaman ${pageIdx + 1} dari ${totalPages} · ${escXml(dateLabel)}</text>`,
+      );
+      curY = 164;
+    }
+
+    // Table Header
+    const tableTop = curY;
+    const headH = 48;
+    const rowH = 62;
+    p.push(
+      `<rect x="${tableX}" y="${tableTop}" width="${tableW}" height="${headH}" rx="10" fill="#0B2239"/>`,
+      `<rect x="${tableX}" y="${tableTop + headH - 10}" width="${tableW}" height="10" fill="#0B2239"/>`,
+    );
+    colRects.forEach((col, ci) => {
+      const anchor = col.align === "right" ? "end" : col.align === "center" ? "middle" : "start";
+      const tx = col.align === "right" ? col.x + col.w - 16 : col.align === "center" ? col.x + col.w / 2 : col.x + 16;
+      const fill = ci === colRects.length - 1 && col.align === "right" ? "#E6C983" : "#E2E8F0";
+      p.push(
+        `<text x="${tx}" y="${tableTop + 30}" text-anchor="${anchor}" font-family="Liberation Sans" font-size="12.5" font-weight="700" letter-spacing="0.9" fill="${fill}">${escXml(trunc(col.label, Math.max(8, Math.floor(col.w / 11))))}</text>`,
+      );
+    });
+    curY = tableTop + headH;
+
+    pageRows.forEach((r, ri) => {
+      const bg = ri % 2 === 0 ? "#FFFFFF" : "#F8FAFC";
+      p.push(
+        `<rect x="${tableX}" y="${curY}" width="${tableW}" height="${rowH}" fill="${bg}"/>`,
+        `<line x1="${tableX}" y1="${curY + rowH}" x2="${tableX + tableW}" y2="${curY + rowH}" stroke="#E5ECF3" stroke-width="1"/>`,
+      );
+      colRects.forEach((col, ci) => {
+        const val = String(r[ci] ?? "");
+        const anchor = col.align === "right" ? "end" : col.align === "center" ? "middle" : "start";
+        const tx = col.align === "right" ? col.x + col.w - 16 : col.align === "center" ? col.x + col.w / 2 : col.x + 16;
+        const maxChars = Math.max(10, Math.floor((col.w - 26) / 8.8));
+        const isBold = ci === 0 || (ci === colRects.length - 1 && col.align === "right");
+        p.push(
+          `<text x="${tx}" y="${curY + 37}" text-anchor="${anchor}" font-family="Liberation Sans" font-size="14.5" font-weight="${isBold ? "700" : "400"}" fill="${isBold ? "#0A1E33" : "#1E3347"}">${escXml(trunc(val, maxChars))}</text>`,
+        );
+      });
+      curY += rowH;
+    });
+
+    p.push(`<rect x="${tableX}" y="${tableTop}" width="${tableW}" height="${curY - tableTop}" rx="10" fill="none" stroke="#CBD8E6" stroke-width="1.3"/>`);
+
+    if (isLast && opts.summaryFooter && opts.summaryFooter.label) {
+      const gtY = curY + 14;
+      p.push(
+        `<rect x="${tableX}" y="${gtY}" width="${tableW}" height="70" rx="10" fill="url(#navyGrad)"/>`,
+        `<rect x="${tableX}" y="${gtY}" width="8" height="70" rx="4" fill="#C5A25D"/>`,
+        `<text x="${tableX + 26}" y="${gtY + 30}" font-family="Liberation Sans" font-size="12.5" font-weight="700" letter-spacing="1.5" fill="#E6C983">${escXml(opts.summaryFooter.label.toUpperCase())}</text>`,
+        `<text x="${tableX + 26}" y="${gtY + 52}" font-family="Liberation Sans" font-size="13.5" font-weight="400" fill="#A9C6DE">${escXml(trunc(opts.summaryFooter.note || `${rows.length} baris data`, 96))}</text>`,
+        `<text x="${tableX + tableW - 22}" y="${gtY + 46}" text-anchor="end" font-family="Liberation Sans" font-size="26" font-weight="700" fill="#FFFFFF">${escXml(opts.summaryFooter.value)}</text>`,
+      );
+      curY = gtY + 70;
+    }
+
+    if (isLast && notes.length > 0 && curY + 48 + notes.length * 24 < PAGE_H - 110) {
+      const ny = curY + 16;
+      const nh = 38 + notes.length * 24;
+      p.push(
+        `<rect x="${tableX}" y="${ny}" width="${tableW}" height="${nh}" rx="10" fill="#F8FAFC" stroke="#DCE5EF" stroke-width="1.2"/>`,
+        `<text x="${tableX + 22}" y="${ny + 24}" font-family="Liberation Sans" font-size="11.5" font-weight="700" letter-spacing="1.3" fill="#475569">CATATAN EKSEKUTIF</text>`,
+      );
+      notes.forEach((n, i) => {
+        p.push(
+          `<text x="${tableX + 22}" y="${ny + 48 + i * 24}" font-family="Liberation Sans" font-size="13.5" font-weight="400" fill="#1E3347">• ${escXml(trunc(n, 130))}</text>`,
+        );
+      });
+      curY = ny + nh;
+    }
+
+    if (isLast && includeSignature && curY + 210 < PAGE_H - 96) {
+      const sigY = Math.max(curY + 24, PAGE_H - 310);
+      const boxW = Math.floor((tableW - 20 * (signers.length - 1)) / signers.length);
+      signers.forEach((s, i) => {
+        const sx = tableX + i * (boxW + 20);
+        p.push(
+          `<rect x="${sx}" y="${sigY}" width="${boxW}" height="186" rx="10" fill="#FAFCFE" stroke="#DCE5EF" stroke-width="1.2"/>`,
+          `<text x="${sx + 20}" y="${sigY + 28}" font-family="Liberation Sans" font-size="11" font-weight="700" letter-spacing="1.2" fill="#64748B">${escXml(s.role)}</text>`,
+          `<line x1="${sx + 20}" y1="${sigY + 124}" x2="${sx + boxW - 20}" y2="${sigY + 124}" stroke="#94A3B8" stroke-width="1.2" stroke-dasharray="4 4"/>`,
+          `<text x="${sx + 20}" y="${sigY + 150}" font-family="Liberation Sans" font-size="15.5" font-weight="700" fill="#0B1F33">${escXml(s.name)}</text>`,
+          `<text x="${sx + 20}" y="${sigY + 171}" font-family="Liberation Sans" font-size="12.5" font-weight="400" fill="#64748B">${escXml(s.title)}</text>`,
+        );
+      });
+    }
+
+    p.push(
+      `<line x1="70" y1="${PAGE_H - 84}" x2="${PAGE_W - 70}" y2="${PAGE_H - 84}" stroke="#DCE5EF" stroke-width="1.4"/>`,
+      `<text x="70" y="${PAGE_H - 52}" font-family="Liberation Sans" font-size="13" font-weight="700" fill="#334155">PT Panca Integra Laguna Reksa (PILARK Composites)</text>`,
+      `<text x="70" y="${PAGE_H - 32}" font-family="Liberation Sans" font-size="12" font-weight="400" fill="#7B8EA3">Dokumen Internal PILARK · Disusun Otomatis dari Data Live</text>`,
+      `<text x="${PAGE_W - 70}" y="${PAGE_H - 44}" text-anchor="end" font-family="Liberation Sans" font-size="13.5" font-weight="700" fill="#0B2239">Halaman ${pageIdx + 1} dari ${totalPages}</text>`,
+      `</svg>`,
+    );
+    return p.join("\n");
+  };
+
+  const pdfDoc = await PDFDocument.create();
+  pdfDoc.setTitle(title);
+  pdfDoc.setAuthor("PT Panca Integra Laguna Reksa (PILARK Composites)");
+  pdfDoc.setCreator("PILARK Composites Custom Executive PDF Engine");
+
+  let firstPng: Uint8Array | null = null;
+  const maxPages = Math.min(totalPages, 4);
+  for (let i = 0; i < maxPages; i++) {
+    const svg = buildPageSvg(i);
+    const png = renderSvgToPng(svg, fontBuffers, i === 0 ? 1280 : 1160);
+    if (i === 0) firstPng = png;
+    const embedded = await pdfDoc.embedPng(png);
+    const pg = pdfDoc.addPage([A4_PT_W, A4_PT_H]);
+    pg.drawImage(embedded, { x: 0, y: 0, width: A4_PT_W, height: A4_PT_H });
+  }
+
+  const pdfBytes = await pdfDoc.save();
+  const slug = String(opts.filenameSlug || title)
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-|-$/g, "")
+    .slice(0, 32) || "report";
+  return {
+    pdfBytes,
+    previewPngBytes: firstPng || new Uint8Array(),
+    pdfFilename: `PILARK-${slug}-${refDate}.pdf`,
+    pageCount: maxPages,
+  };
+}
+

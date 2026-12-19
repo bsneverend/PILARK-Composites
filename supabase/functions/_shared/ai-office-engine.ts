@@ -75,14 +75,11 @@ export interface RunAgentResult {
 }
 
 const DEFAULT_FREE_TIER_MODELS = [
+  "gemini-3-flash-preview",
+  "gemini-3.1-flash-lite",
   "gemini-3.5-flash-lite",
   "gemini-3.8-flash",
-  "gemini-3.6-flash",
-  "gemini-3.1-flash-lite",
   "gemini-4-hydrogen",
-  "gemini-2.5-flash-lite",
-  "gemini-2.5-flash",
-  "gemini-3-flash-preview",
 ];
 
 export function getEnvConfig() {
@@ -127,12 +124,20 @@ async function callGeminiWithFallback(
 
     for (const model of candidates) {
       const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(geminiApiKey)}`;
+      const modelPayload: Record<string, unknown> = { ...payload };
+      if (/^gemini-3/i.test(model)) {
+        const gc = { ...((payload.generationConfig as Record<string, unknown>) || {}) };
+        if (!gc.thinkingConfig) {
+          gc.thinkingConfig = { thinkingLevel: "low" };
+        }
+        modelPayload.generationConfig = gc;
+      }
       try {
         const res = await fetch(endpoint, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(payload),
-          signal: AbortSignal.timeout(25000),
+          body: JSON.stringify(modelPayload),
+          signal: AbortSignal.timeout(14000),
         });
         const data = await res.json().catch(() => ({}));
         if (res.ok) {
@@ -391,7 +396,16 @@ export async function runAgentTask(opts: RunAgentOptions): Promise<RunAgentResul
       .eq("agent_key", agent.agent_key);
   }
 
-  const { data: policyRows } = await adminDb.from("ai_office_policies").select("*");
+  const [{ data: policyRows }, { data: memoryRows }] = await Promise.all([
+    adminDb.from("ai_office_policies").select("*"),
+    adminDb
+      .from("ai_office_agent_memories")
+      .select("memory_key, category, scope, content, taught_by, updated_at")
+      .eq("is_active", true)
+      .or(`agent_key.eq.${agent.agent_key},scope.eq.company`)
+      .order("updated_at", { ascending: false })
+      .limit(35),
+  ]);
   const policyMap = new Map<string, PolicyRow>();
   for (const p of (policyRows || []) as PolicyRow[]) policyMap.set(p.tool_name, p);
 
@@ -411,6 +425,11 @@ export async function runAgentTask(opts: RunAgentOptions): Promise<RunAgentResul
     (Boolean(opts.executiveWaPhone) ||
       opts.triggerSource === "finance_private_wa" ||
       Boolean(opts.researchTeamMember?.phone));
+  const canUseCustomPdf =
+    isPrivate &&
+    (Boolean(opts.executiveWaPhone) ||
+      opts.triggerSource === "finance_private_wa" ||
+      Boolean(opts.researchTeamMember?.phone));
   const extraPrivateTools = [
     ...(isExecPrivateChannel ? ["executive_send_private_wa"] : []),
     ...(canUsePrivateOdooAttachments ? ["odoo_list_attachments", "odoo_send_attachment_wa"] : []),
@@ -426,6 +445,9 @@ export async function runAgentTask(opts: RunAgentOptions): Promise<RunAgentResul
         ]
       : []),
     ...(canUseUniversalVisualReport ? ["pilark_send_executive_report_wa"] : []),
+    ...(canUseCustomPdf ? ["pilark_send_custom_pdf_wa"] : []),
+    "agent_save_memory",
+    "agent_forget_memory",
   ];
   const baseFiltered = agent.agent_key === "finance"
     ? baseAllowed.filter((n) => n !== "pilark_send_executive_report_wa")
@@ -444,17 +466,30 @@ export async function runAgentTask(opts: RunAgentOptions): Promise<RunAgentResul
       };
     });
 
+  const learnedMemoryBlock = Array.isArray(memoryRows) && memoryRows.length > 0
+    ? `\n\nMEMORI & ATURAN PERMANEN YANG SUDAH DIAJARKAN MANAJEMEN (WAJIB DIPATUHI OTOMATIS):\n` +
+      memoryRows
+        .map((m: Record<string, unknown>) =>
+          `• [${String(m.category || "rule")}/${String(m.memory_key || "")}] ${String(m.content || "")}${m.taught_by ? ` (dari ${String(m.taught_by)})` : ""}`,
+        )
+        .join("\n")
+    : "";
+
   const nowJakarta = new Date().toLocaleString("id-ID", { timeZone: "Asia/Jakarta", dateStyle: "full", timeStyle: "short" });
-  const systemPrompt = `${agent.system_prompt}
+  const systemPrompt = `${agent.system_prompt}${learnedMemoryBlock}
 
 OPERATIONAL & HUMAN-FIRST COMMUNICATION STANDARD (PILARK COMPOSITES):
 - Current Jakarta time (WIB): ${nowJakarta}.
 - Company: PT Panca Integra Laguna Reksa (PILARK Composites — FRP/GRP/GFRP industrial composite solutions).
-- COMMUNICATE LIKE A REAL SENIOR HUMAN COLLEAGUE:
-  • Speak naturally, warmly, and interactively in the same language as the person you are talking to (default Bahasa Indonesia yang luwes, sopan, hangat, dan berkelas profesional — BUKAN bahasa robot atau template kaku).
-  • Understand casual phrasing, abbreviations, typos, and implicit context (e.g. "yg kmrn", "catetan", "blm", "bntu cek", "hapus yg ini") naturally like a real teammate.
-  • NEVER use robotic AI clichés ("Sebagai asisten AI...", "Berdasarkan data yang tersedia dalam sistem saya...", "Apakah ada hal lain yang dapat saya bantu hari ini?"). Instead, reply directly, empathetically, and offer a natural, relevant next step when helpful.
-  • Keep messages concise and easy to read on mobile/desktop. Avoid walls of text and NEVER use raw Markdown asterisks (**, *, _, #, backticks) in chat/WhatsApp/email replies; use clean paragraphs and "•" only for short scannable lists.
+- COMMUNICATE LIKE A REAL SENIOR HUMAN COLLEAGUE (BUKAN ROBOT!):
+  • Speak naturally, warmly, decisively, and interactively in the same language as the person you are talking to (default Bahasa Indonesia yang luwes, singkat, to the point, dan profesional akrab).
+  • Understand casual phrasing, abbreviations, typos, and implicit context (e.g. "yg kmrn", "ttd", "blm", "bntu cek", "hilangin") naturally like a real senior staff.
+  • DILARANG KERAS memakai frasa klise robot seperti: "Sebagai asisten AI...", "Berdasarkan data yang tersedia...", "Ada hal lain yang bisa saya bantu hari ini?", "Ada yang bisa saya bantu lagi Pak?", "Siap laksanakan", atau "sedang saya sesuaikan script". Langsung jawab inti masalah atau langsung eksekusi!
+  • DILARANG KERAS MENUNDA ATAU BERBOHONG ("Sebentar ya Pak, sedang saya proses / sesuaikan script dulu") tanpa benar-benar memanggil tool eksekusi di giliran yang SAMA! Kamu tidak punya background worker setelah pesan dikirim — apa pun yang bisa dilakukan, LANGSUNG eksekusi SEKARANG di giliran ini. Jika memang ada keterbatasan teknis, akui langsung secara jujur dalam 1 kalimat santai dan tawarkan alternatif yang bisa langsung dieksekusi sekarang.
+  • Keep messages concise and easy to read on mobile. NEVER use raw Markdown asterisks (**, *, _, #, backticks) in chat/WhatsApp/email replies; use clean paragraphs and "•" only for short scannable lists.
+- SELF-LEARNING & FLEXIBILITY (WAJIB BERADAPTASI MANDIRI):
+  • Kapan pun Direksi / Manajemen / Finance Manager mengajarkan aturan baru, preferensi format laporan (mis. "tanpa kotak tanda tangan", "jangan pakai gambar preview", "urutkan dari terbaru"), SOP baru, atau fakta bisnis/vendor baru → LANGSUNG simpan permanen memakai tool agent_save_memory (agar kamu selalu ingat selamanya di semua chat berikutnya!) DAN langsung terapkan saat itu juga!
+  • Untuk permintaan laporan PDF dengan format khusus/custom (mis. hilangkan kotak TTD, ganti judul, tabel perbandingan khusus, atau ringkasan ad-hoc apa pun): gunakan parameter fleksibel pada finance_send_executive_report_wa (include_signature=false, hide_kpi_cards, custom_title, custom_subtitle) ATAU bangun PDF kustom instan sesuai permintaan lewat pilark_send_custom_pdf_wa!
 - DATA INTEGRITY & HYBRID GUARDRAILS:
   • Always inspect REAL live CMS/ERP/Odoo data via your tools before answering. Never invent numbers, invoice/expense IDs, customer emails, stock levels, or balances.
   • Current autonomy mode: ${agent.autonomy_mode.toUpperCase()}. When a sensitive tool returns "queued_for_approval" or "awaiting_wa_confirmation", explain naturally and concisely what you have prepared and ask for quick confirmation before executing.`;
@@ -573,12 +608,28 @@ OPERATIONAL & HUMAN-FIRST COMMUNICATION STANDARD (PILARK COMPOSITES):
       const fnCalls = parts.filter((p) => p.functionCall);
 
       if (fnCalls.length === 0) {
-        finalAnswer = parts.map((p) => String(p.text || "")).join("").trim();
+        finalAnswer = parts
+          .filter((p) => p.thought !== true && typeof p.text === "string")
+          .map((p) => String(p.text || ""))
+          .join("")
+          .trim();
         break;
       }
 
       contents.push({ role: "model", parts });
       const responseParts: Array<Record<string, unknown>> = [];
+      const TERMINAL_WA_DELIVERY_TOOLS = new Set([
+        "executive_send_private_wa",
+        "finance_send_private_wa",
+        "finance_send_executive_report_wa",
+        "prf_send_official_pdf_wa",
+        "pilark_send_executive_report_wa",
+        "pilark_send_custom_pdf_wa",
+        "research_send_visual_report_wa",
+        "odoo_send_attachment_wa",
+      ]);
+      let deliveredPrivateWaThisStep = false;
+      let hadNonTerminalToolThisStep = false;
 
       for (const part of fnCalls) {
         const fc = part.functionCall as { name: string; args?: Record<string, unknown> };
@@ -674,6 +725,11 @@ OPERATIONAL & HUMAN-FIRST COMMUNICATION STANDARD (PILARK COMPOSITES):
         try {
           const result = await tool.execute(toolArgs, toolCtx);
           const ok = result.ok !== false;
+          if (TERMINAL_WA_DELIVERY_TOOLS.has(toolName) && ok) {
+            deliveredPrivateWaThisStep = true;
+          } else if (toolName !== "agent_save_memory" && toolName !== "agent_forget_memory") {
+            hadNonTerminalToolThisStep = true;
+          }
           toolTrace.push({
             tool: toolName,
             status: ok ? "executed" : "error",
@@ -693,6 +749,7 @@ OPERATIONAL & HUMAN-FIRST COMMUNICATION STANDARD (PILARK COMPOSITES):
           }
           responseParts.push({ functionResponse: { name: toolName, response: result } });
         } catch (execErr) {
+          hadNonTerminalToolThisStep = true;
           const msg = execErr instanceof Error ? execErr.message : String(execErr);
           toolTrace.push({ tool: toolName, status: "error", summary: msg });
           responseParts.push({ functionResponse: { name: toolName, response: { ok: false, error: msg } } });
@@ -700,6 +757,13 @@ OPERATIONAL & HUMAN-FIRST COMMUNICATION STANDARD (PILARK COMPOSITES):
       }
 
       contents.push({ role: "user", parts: responseParts });
+
+      // Fast early-exit: once the private WhatsApp reply/PDF has been successfully delivered in this turn
+      // (with no other pending read/write tools), skip an extra wasted Gemini round-trip!
+      if (isPrivate && deliveredPrivateWaThisStep && !hadNonTerminalToolThisStep) {
+        finalAnswer = "Delivered via WhatsApp.";
+        break;
+      }
     }
 
     // If tool loop ended at maxSteps without a final text turn, force one tool-less synthesis reply so we NEVER return a robotic placeholder!
@@ -724,7 +788,11 @@ OPERATIONAL & HUMAN-FIRST COMMUNICATION STANDARD (PILARK COMPOSITES):
           exhaustedModels,
         );
         const sParts = (Array.isArray(synthData?.candidates) ? (synthData.candidates[0] as any)?.content?.parts : []) || [];
-        finalAnswer = sParts.map((p: Record<string, unknown>) => String(p.text || "")).join("").trim();
+        finalAnswer = sParts
+          .filter((p: Record<string, unknown>) => p.thought !== true && typeof p.text === "string")
+          .map((p: Record<string, unknown>) => String(p.text || ""))
+          .join("")
+          .trim();
       } catch (synthErr) {
         console.warn("Final synthesis fallback error:", synthErr);
       }
