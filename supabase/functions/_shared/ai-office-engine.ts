@@ -747,12 +747,29 @@ OPERATIONAL & HUMAN-FIRST COMMUNICATION STANDARD (PILARK COMPOSITES):
               payload: { tool: toolName, ok },
             });
           }
-          responseParts.push({ functionResponse: { name: toolName, response: result } });
+          const responsePayload = ok
+            ? result
+            : {
+                ...result,
+                SYSTEM_HONESTY_RULE:
+                  "TOOL GAGAL (ok=false)! Data BELUM tersimpan / aksi BELUM berhasil. DILARANG KERAS mengaku data sudah masuk, DILARANG mengarang 'ada delay sinkronisasi', dan DILARANG bilang 'sedang saya perbaiki' tanpa benar-benar berhasil! Laporkan error persisnya secara jujur dan singkat.",
+              };
+          responseParts.push({ functionResponse: { name: toolName, response: responsePayload } });
         } catch (execErr) {
           hadNonTerminalToolThisStep = true;
           const msg = execErr instanceof Error ? execErr.message : String(execErr);
           toolTrace.push({ tool: toolName, status: "error", summary: msg });
-          responseParts.push({ functionResponse: { name: toolName, response: { ok: false, error: msg } } });
+          responseParts.push({
+            functionResponse: {
+              name: toolName,
+              response: {
+                ok: false,
+                error: msg,
+                SYSTEM_HONESTY_RULE:
+                  "TOOL ERROR! Data BELUM tersimpan. DILARANG KERAS mengaku sudah masuk atau mengarang delay sinkronisasi! Laporkan kendalanya secara jujur.",
+              },
+            },
+          });
         }
       }
 

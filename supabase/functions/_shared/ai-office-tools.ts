@@ -582,7 +582,7 @@ export const PILARK_TOOLS: Record<string, ToolDeclaration> = {
     execute: async (args, ctx) => {
       const today = todayIso();
       const [accounts, opps, activities, quotations, orders, partners] = await Promise.all([
-        ctx.adminDb.from("sales_accounts").select("id, company_name, industry, city, priority, email, phone, whatsapp").order("created_at", { ascending: false }).limit(40),
+        ctx.adminDb.from("sales_accounts").select("id, company_name, industry, city, priority, contact_person, public_email, public_phone, whatsapp_phone").order("created_at", { ascending: false }).limit(40),
         ctx.adminDb.from("sales_opportunities").select("id, opportunity_name, product, stage, lead_status, probability, estimated_pilark_value, estimated_project_value, next_action, next_follow_up, account_id, project_id").order("updated_at", { ascending: false }).limit(50),
         ctx.adminDb.from("sales_activities").select("id, opportunity_id, activity_type, subject, due_date, status, notes").order("due_date", { ascending: true }).limit(50),
         ctx.adminDb.from("sales_quotations").select("id, quotation_no, quotation_date, project_name, total_amount, status, partner_id, accounting_partners(name)").order("quotation_date", { ascending: false }).limit(30),
@@ -625,7 +625,7 @@ export const PILARK_TOOLS: Record<string, ToolDeclaration> = {
   crm_create_prospect: {
     name: "crm_create_prospect",
     description:
-      "Register a new B2B company account, sales opportunity, and automatic D+0/D+3 follow-up activity in PILARK Sales CRM.",
+      "Register or update a B2B company account, sales opportunity (with required sales_strategy & valid stage), and automatic follow-up activity in PILARK Sales CRM so it IMMEDIATELY appears in CMS Sales Pipeline & PDF reports.",
     cms_module: "sales",
     parameters: {
       type: "OBJECT",
@@ -634,14 +634,25 @@ export const PILARK_TOOLS: Record<string, ToolDeclaration> = {
         industry: { type: "STRING" },
         city: { type: "STRING" },
         priority: { type: "STRING", enum: ["HOT", "WARM", "COLD"] },
+        sales_strategy: {
+          type: "STRING",
+          enum: ["DIRECT PROJECT", "SPECIFICATION", "CONTRACTOR", "ENGINEERING PARTNER", "VENDOR REGISTRATION", "CHANNEL PARTNER"],
+          description: "Default 'DIRECT PROJECT'.",
+        },
+        stage: {
+          type: "STRING",
+          enum: ["PROSPECT", "CONTACTED", "MEETING", "TECHNICAL PRESENTATION", "SPECIFICATION", "RFQ", "QUOTATION", "NEGOTIATION", "PO", "WON", "LOST"],
+          description: "Default 'PROSPECT'.",
+        },
         contact_name: { type: "STRING" },
         contact_email: { type: "STRING" },
         contact_whatsapp: { type: "STRING" },
         opportunity_name: { type: "STRING" },
-        product: { type: "STRING", description: "e.g. GRP Jacking Pipe, GRP Pipe, FRP Sheet Pile, GFRP Rebar" },
+        product: { type: "STRING", description: "e.g. IPAL Communal Tank, GRP Jacking Pipe, GRP Pipe, FRP Sheet Pile, GFRP Rebar" },
         application: { type: "STRING" },
         estimated_pilark_value: { type: "NUMBER" },
         technical_requirement: { type: "STRING" },
+        next_action: { type: "STRING" },
         notes: { type: "STRING" },
       },
       required: ["company_name", "opportunity_name"],
@@ -649,42 +660,138 @@ export const PILARK_TOOLS: Record<string, ToolDeclaration> = {
     execute: async (args, ctx) => {
       const companyName = String(args.company_name || "").trim();
       const oppName = String(args.opportunity_name || "").trim();
-      const priority = String(args.priority || "WARM");
-      const { data: acc, error: accErr } = await ctx.adminDb
+      if (!companyName || !oppName) {
+        return { ok: false, error: "company_name dan opportunity_name wajib diisi." };
+      }
+      const validPriorities = ["HOT", "WARM", "COLD"];
+      const priority = validPriorities.includes(String(args.priority || "").toUpperCase())
+        ? String(args.priority).toUpperCase()
+        : "WARM";
+      const validStrategies = [
+        "DIRECT PROJECT",
+        "SPECIFICATION",
+        "CONTRACTOR",
+        "ENGINEERING PARTNER",
+        "VENDOR REGISTRATION",
+        "CHANNEL PARTNER",
+      ];
+      const salesStrategy = validStrategies.includes(String(args.sales_strategy || "").toUpperCase())
+        ? String(args.sales_strategy).toUpperCase()
+        : "DIRECT PROJECT";
+      const validStages = [
+        "PROSPECT",
+        "CONTACTED",
+        "MEETING",
+        "TECHNICAL PRESENTATION",
+        "SPECIFICATION",
+        "RFQ",
+        "QUOTATION",
+        "NEGOTIATION",
+        "PO",
+        "WON",
+        "LOST",
+      ];
+      const stage = validStages.includes(String(args.stage || "").toUpperCase())
+        ? String(args.stage).toUpperCase()
+        : "PROSPECT";
+
+      // 1. Reuse existing company account if it already exists (avoids UNIQUE company_name error)
+      const { data: existingAcc } = await ctx.adminDb
         .from("sales_accounts")
-        .insert({
-          company_name: companyName,
-          industry: args.industry ? String(args.industry) : "Infrastructure",
-          city: args.city ? String(args.city) : "Indonesia",
-          priority,
-          email: args.contact_email ? String(args.contact_email) : null,
-          whatsapp: args.contact_whatsapp ? String(args.contact_whatsapp) : null,
-        })
         .select("id, company_name")
-        .single();
-      if (accErr) return { ok: false, error: accErr.message };
+        .ilike("company_name", companyName)
+        .limit(1)
+        .maybeSingle();
 
+      let acc = existingAcc;
+      if (!acc) {
+        const { data: insertedAcc, error: accErr } = await ctx.adminDb
+          .from("sales_accounts")
+          .insert({
+            company_name: companyName,
+            industry: args.industry ? String(args.industry) : "Infrastructure & Utilities",
+            city: args.city ? String(args.city) : "Indonesia",
+            priority,
+            contact_person: args.contact_name ? String(args.contact_name) : null,
+            public_email: args.contact_email ? String(args.contact_email) : null,
+            whatsapp_phone: args.contact_whatsapp ? String(args.contact_whatsapp) : null,
+            notes: args.notes ? String(args.notes) : null,
+          })
+          .select("id, company_name")
+          .single();
+        if (accErr || !insertedAcc) {
+          return { ok: false, error: `Gagal menyimpan sales_accounts: ${accErr?.message || "unknown error"}` };
+        }
+        acc = insertedAcc;
+      }
+
+      // 2. Insert or update sales_opportunities (includes required NOT NULL sales_strategy!)
       const followDate = addDaysIso(3);
-      const { data: opp, error: oppErr } = await ctx.adminDb
-        .from("sales_opportunities")
-        .insert({
-          account_id: acc.id,
-          opportunity_name: oppName,
-          product: String(args.product || "Other GFRP / FRP / GRP Solution"),
-          application: args.application ? String(args.application) : null,
-          stage: "PROSPECT",
-          lead_status: priority,
-          estimated_pilark_value: Number(args.estimated_pilark_value || 0),
-          technical_requirement: args.technical_requirement ? String(args.technical_requirement) : null,
-          notes: args.notes ? String(args.notes) : "Created by PILARK Virtual Office AI.",
-          next_action: "Initial outreach & technical qualification",
-          next_follow_up: followDate,
-        })
-        .select("id, opportunity_name, stage, lead_status")
-        .single();
-      if (oppErr) return { ok: false, error: oppErr.message };
+      const estVal = Number(args.estimated_pilark_value || 0);
+      const nextAction = args.next_action
+        ? String(args.next_action)
+        : "Initial technical qualification & proposal preparation";
 
-      await ctx.adminDb.from("sales_activities").insert({
+      const { data: existingOpp } = await ctx.adminDb
+        .from("sales_opportunities")
+        .select("id, opportunity_name, stage, lead_status")
+        .eq("account_id", acc.id)
+        .ilike("opportunity_name", oppName)
+        .limit(1)
+        .maybeSingle();
+
+      let opp: any = null;
+      if (existingOpp) {
+        const { data: updatedOpp, error: updErr } = await ctx.adminDb
+          .from("sales_opportunities")
+          .update({
+            product: args.product ? String(args.product) : undefined,
+            application: args.application ? String(args.application) : undefined,
+            sales_strategy: salesStrategy,
+            stage,
+            lead_status: priority,
+            estimated_pilark_value: estVal > 0 ? estVal : undefined,
+            technical_requirement: args.technical_requirement ? String(args.technical_requirement) : undefined,
+            notes: args.notes ? String(args.notes) : undefined,
+            next_action: nextAction,
+            next_follow_up: followDate,
+            updated_at: new Date().toISOString(),
+          })
+          .eq("id", existingOpp.id)
+          .select("id, opportunity_name, product, stage, lead_status, sales_strategy, updated_at")
+          .single();
+        if (updErr || !updatedOpp) {
+          return { ok: false, error: `Gagal update sales_opportunities: ${updErr?.message || "unknown error"}` };
+        }
+        opp = updatedOpp;
+      } else {
+        const { data: insertedOpp, error: oppErr } = await ctx.adminDb
+          .from("sales_opportunities")
+          .insert({
+            account_id: acc.id,
+            opportunity_name: oppName,
+            product: String(args.product || "Other GFRP / FRP / GRP Solution"),
+            application: args.application ? String(args.application) : null,
+            sales_strategy: salesStrategy,
+            stage,
+            lead_status: priority,
+            probability: stage === "PROSPECT" ? 15 : 25,
+            estimated_pilark_value: estVal,
+            estimated_project_value: estVal,
+            technical_requirement: args.technical_requirement ? String(args.technical_requirement) : null,
+            notes: args.notes ? String(args.notes) : "Created via PILARK Virtual Office AI.",
+            next_action: nextAction,
+            next_follow_up: followDate,
+          })
+          .select("id, opportunity_name, product, stage, lead_status, sales_strategy, updated_at")
+          .single();
+        if (oppErr || !insertedOpp) {
+          return { ok: false, error: `Gagal menyimpan sales_opportunities: ${oppErr?.message || "unknown error"}` };
+        }
+        opp = insertedOpp;
+      }
+
+      const { error: actErr } = await ctx.adminDb.from("sales_activities").insert({
         opportunity_id: opp.id,
         activity_type: "FIRST CONTACT",
         subject: `Initial technical contact — ${companyName}`,
@@ -693,7 +800,19 @@ export const PILARK_TOOLS: Record<string, ToolDeclaration> = {
         status: "PLANNED",
         notes: args.notes ? String(args.notes) : "Queued by PILARK AI Sales Agent.",
       });
-      return { ok: true, account: acc, opportunity: opp, next_follow_up: followDate };
+
+      const { count: totalPipelineCount } = await ctx.adminDb
+        .from("sales_opportunities")
+        .select("id", { count: "exact", head: true });
+
+      return {
+        ok: true,
+        account: acc,
+        opportunity: opp,
+        activity_created: !actErr,
+        total_opportunities_now: totalPipelineCount ?? null,
+        next_follow_up: followDate,
+      };
     },
   },
 
