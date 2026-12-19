@@ -4,6 +4,7 @@
 
 import { createClient, type SupabaseClient } from "npm:@supabase/supabase-js@2";
 import { PILARK_TOOLS, type ToolContext } from "./ai-office-tools.ts";
+import { callMultiBrainLlm } from "./ai-office-llm.ts";
 
 export interface AgentRow {
   agent_key: string;
@@ -74,6 +75,9 @@ export interface RunAgentResult {
     summary?: string;
   }>;
   approvalsCreated: Array<{ id: string; tool_name: string; action_title: string; risk_level: string }>;
+  llmProvider?: "groq" | "beastfarmer" | "gemini";
+  llmModel?: string;
+  llmAttempts?: string[];
   error?: string;
 }
 
@@ -319,16 +323,21 @@ export async function runAgentTask(opts: RunAgentOptions): Promise<RunAgentResul
   const adminDb = createAdminClient();
   const depth = opts.depth ?? 0;
 
-  if (!geminiApiKey) {
+  const hasAnyLlmKey = Boolean(
+    geminiApiKey ||
+      (Deno.env.get("GROQ_API_KEY") || "").trim() ||
+      (Deno.env.get("BEASTFARMER_API_KEY") || "").trim(),
+  );
+  if (!hasAnyLlmKey) {
     return {
       ok: false,
       taskId: opts.existingTaskId || null,
       agentKey: opts.agentKey,
       agentName: opts.agentKey,
-      answer: "GEMINI_API_KEY belum dikonfigurasi pada Supabase Edge Function Secrets.",
+      answer: "Belum ada API key LLM (GROQ_API_KEY / BEASTFARMER_API_KEY / GEMINI_API_KEY) yang dikonfigurasi pada Supabase Edge Function Secrets.",
       toolTrace: [],
       approvalsCreated: [],
-      error: "GEMINI_API_KEY missing",
+      error: "LLM API key missing",
     };
   }
 
@@ -525,6 +534,7 @@ export async function runAgentTask(opts: RunAgentOptions): Promise<RunAgentResul
           "office_manage_schedules",
           "office_universal_cms_bridge",
           "office_external_connector",
+          "office_schema_manager",
         ]
       : []),
     ...(!isExternalCustomerChannel ? ["pilark_web_search"] : []),
@@ -544,6 +554,7 @@ export async function runAgentTask(opts: RunAgentOptions): Promise<RunAgentResul
     "office_manage_schedules",
     "office_universal_cms_bridge",
     "office_external_connector",
+    "office_schema_manager",
     "odoo_accounting_overview",
     "odoo_audit_reimbursements",
     "odoo_read_records",
@@ -615,10 +626,11 @@ OPERATIONAL & HUMAN-FIRST COMMUNICATION STANDARD (PILARK COMPOSITES):
     1) Jika Bapak/Ibu HANYA BERTANYA ATAU MENGECEK ("bener sudah di-WA?", "isi WA-nya apa?", "sudah dibalas belum?", "gimana kabar dari Pak Dhiego/Bu Ayu/Putri/Rizal?") → DILARANG KERAS memanggil pilark_message_team_member_wa! WAJIB panggil pilark_check_team_wa_status (read-only) untuk membaca log nyata lalu jawab akurat tanpa mengirim pesan baru/dobel ke rekan tersebut!
     2) Hanya panggil pilark_message_team_member_wa jika Bapak/Ibu memang memerintahkan MENGIRIM pesan baru ke anggota tim (set is_correction_or_followup=true HANYA jika diminta eksplisit mengirim ralat/follow-up). DILARANG KERAS mengaku sudah menghubungi kalau pilark_message_team_member_wa belum dieksekusi dengan ok=true! Jika tool mengembalikan ok=false, sampaikan jujur apa adanya.
   • Keep messages concise and easy to read on mobile. NEVER use raw Markdown asterisks (**, *, _, #, backticks) in chat/WhatsApp/email replies; use clean paragraphs and "•" only for short scannable lists.
-- SELF-LEARNING, EXTENSIBLE CONNECTORS & AUTONOMOUS CAPABILITIES (WAJIB EKSEKUSI NYATA):
+- SELF-LEARNING, EXTENSIBLE CONNECTORS, CUSTOM TABLES & AUTONOMOUS CAPABILITIES (WAJIB EKSEKUSI NYATA):
   • RISET INTERNET LIVE (pilark_web_search): Kamu bisa langsung mencari informasi terbaru di internet (proyek/tender, profil perusahaan/klien, harga/kurs valas, regulasi pajak, referensi teknis FRP/GRP/GFRP, berita industri) atau membaca halaman web HTTPS publik via pilark_web_search!
   • KONTROL JADWAL & OTOMATISASI (office_manage_schedules): Untuk Manajemen, kamu bisa langsung melihat, mem-pause, mengaktifkan kembali, atau mengubah interval jadwal otomatis (cron/heartbeat) maupun mode otonomi agen lewat office_manage_schedules!
-  • KONEKTOR API EKSTERNAL & JEMBATAN CMS UNIVERSAL (DENGAN PERSETUJUAN MANAJEMEN): Kamu TIDAK terkunci di sandbox sempit! Untuk Manajemen, kamu bisa membaca tabel bisnis CMS mana pun & mengajukan perubahan data via office_universal_cms_bridge, SERTA mengusulkan/mendaftarkan koneksi REST API / Webhook baru (mis. API kurs, logistik, vendor, atau integrasi eksternal lainnya) via office_external_connector(action="propose_connector"). Setiap koneksi baru atau aksi write akan otomatis meminta persetujuan eksplisit Direksi/Manajemen terlebih dulu — dan begitu beliau membalas "oke/setuju/lanjut", langsung aktifkan & eksekusi memakai office_manage_approvals(action="approve", approval_id=...)!
+  • BUAT TABEL & KOLOM DATABASE BARU (office_schema_manager): Untuk Manajemen, jika diminta membuat tabel/pencatatan baru dari nol (mis. garansi proyek, catatan klaim, daftar mesin, log komisi, dll.) atau menambah kolom di tabel custom_* -> WAJIB panggil office_schema_manager(action="propose_create_table" / "propose_add_column")! Proposal akan masuk Approval Queue dulu; begitu Direksi membalas "Oke setuju" / "Lanjut", jalankan office_manage_approvals(action="approve", approval_id=...) dan tabel langsung aktif serta bisa langsung diisi/dibaca/diedit/dihapus lewat office_universal_cms_bridge!
+  • KONEKTOR API EKSTERNAL & JEMBATAN CMS UNIVERSAL (DENGAN PERSETUJUAN MANAJEMEN): Kamu TIDAK terkunci di sandbox sempit! Untuk Manajemen, kamu bisa membaca tabel bisnis CMS mana pun (termasuk tabel custom_*) & melakukan insert/update/delete via office_universal_cms_bridge, SERTA mengusulkan/mendaftarkan koneksi REST API / Webhook baru via office_external_connector(action="propose_connector").
   • MEMORI PERMANEN (agent_save_memory): Kapan pun Direksi / Manajemen / Finance Manager mengajarkan aturan baru, instruksi STOP/PAUSE fokus klien/proyek tertentu, preferensi format laporan, SOP baru, atau fakta bisnis/vendor baru → WAJIB panggil tool agent_save_memory SEKARANG JUGA sebelum menjawab "sudah dicatat".
   • APPROVAL QUEUE (office_manage_approvals): Kapan pun Direksi / Manajemen meminta cek, setujui, hapus, atau bersihkan Approval Queue / approval task → WAJIB panggil office_manage_approvals SEKARANG JUGA, lalu sebutkan hasil nyatanya!
   • Untuk permintaan laporan PDF dengan format khusus/custom (mis. hilangkan kotak TTD, ganti judul, tabel perbandingan khusus, atau ringkasan ad-hoc apa pun): gunakan parameter fleksibel pada finance_send_executive_report_wa (include_signature=false, hide_kpi_cards, custom_title, custom_subtitle) ATAU bangun PDF kustom instan sesuai permintaan lewat pilark_send_custom_pdf_wa!
@@ -729,32 +741,38 @@ OPERATIONAL & HUMAN-FIRST COMMUNICATION STANDARD (PILARK COMPOSITES):
     const maxSteps = depth > 0 ? 4 : 7;
     let antiBluffRetried = false;
     let forceToolCallNextStep = false;
+    let lastLlmProvider: "groq" | "beastfarmer" | "gemini" | undefined;
+    let lastLlmModel: string | undefined;
+    const llmAttempts: string[] = [];
     const rawUserInstr = String(opts.instruction || "");
     const userAskedAction =
       !isExternalCustomerChannel &&
-      /\b(hapus|delete|buang|bersihkan|hilangkan|ubah|edit|update|ganti|buat|bikin|tambahkan|cari|carikan|cek|periksa|lihat|list|daftar|kirim|upload|unggah|approval|antrean|antrian|queue|jadwal|schedule|pause|stop|hentikan|jangan lagi|mulai sekarang|tolong catat|ingat ya|sambungkan|konektor|api)\b/i.test(
+      /\b(hapus|delete|buang|bersihkan|hilangkan|ubah|edit|update|ganti|buat|bikin|tambahkan|cari|carikan|cek|periksa|lihat|list|daftar|kirim|upload|unggah|approval|antrean|antrian|queue|jadwal|schedule|pause|stop|hentikan|jangan lagi|mulai sekarang|tolong catat|ingat ya|sambungkan|konektor|api|tabel|kolom|schema)\b/i.test(
         rawUserInstr,
       );
 
     for (let step = 0; step < maxSteps; step++) {
-      const payload: Record<string, unknown> = {
-        system_instruction: { parts: [{ text: systemPrompt }] },
+      const shouldForceTool = forceToolCallNextStep && activeDeclarations.length > 0;
+      if (forceToolCallNextStep) forceToolCallNextStep = false;
+
+      const llmRes = await callMultiBrainLlm({
+        systemPrompt,
         contents,
-        generationConfig: { temperature: 0.25, maxOutputTokens: 2048 },
-      };
-      if (activeDeclarations.length > 0) {
-        payload.tools = [{ functionDeclarations: activeDeclarations }];
-        if (forceToolCallNextStep) {
-          payload.tool_config = { function_calling_config: { mode: "ANY" } };
-          forceToolCallNextStep = false;
-        }
-      }
-
-      const { data } = await callGeminiWithFallback(geminiApiKey, geminiModels, payload, exhaustedModels);
-
-      const candidates = Array.isArray(data?.candidates) ? data.candidates : [];
-      const candidate = (candidates[0] || {}) as { content?: { parts?: Array<Record<string, unknown>> } };
-      const parts: Array<Record<string, unknown>> = candidate?.content?.parts || [];
+        toolDeclarations: activeDeclarations,
+        forceToolCall: shouldForceTool,
+        temperature: 0.25,
+        maxTokens: 2048,
+        preferredThinking: "low",
+        geminiApiKey,
+        geminiModels,
+        exhaustedKeys: exhaustedModels,
+        geminiFallbackFn: (payload, pref) =>
+          callGeminiWithFallback(geminiApiKey, geminiModels, payload, exhaustedModels, pref),
+      });
+      lastLlmProvider = llmRes.provider;
+      lastLlmModel = llmRes.modelUsed;
+      if (llmRes.attempts?.length) llmAttempts.push(...llmRes.attempts);
+      const parts: Array<Record<string, unknown>> = llmRes.parts || [];
       const fnCalls = parts.filter((p) => p.functionCall);
 
       if (fnCalls.length === 0) {
@@ -794,7 +812,7 @@ OPERATIONAL & HUMAN-FIRST COMMUNICATION STANDARD (PILARK COMPOSITES):
                   "PERINGATAN KERAS SISTEM ANTI-BOHONG: Jawaban di atas DITOLAK karena kamu BELUM menjalankan tool aksi nyata (menyimpan ke memori SAJA tidak menghapus/mengubah data!). " +
                   "DILARANG KERAS menulis 'lagi saya cek', 'sebentar', 'langsung saya eksekusi', atau 'sudah saya bersihkan'. " +
                   "PANGGIL TOOL NYATA SEKARANG di giliran ini: gunakan office_universal_cms_bridge(action='read', table_name=...) lalu action='propose_write' (insert/update/delete) untuk baca/ubah/hapus data CRM/CMS, " +
-                  "office_manage_approvals untuk Approval Queue, office_manage_schedules untuk jadwal, office_external_connector untuk API luar, pilark_web_search untuk riset web, atau tool spesifik divisimu!",
+                  "office_schema_manager untuk buat tabel/kolom custom_* baru, office_manage_approvals untuk Approval Queue, office_manage_schedules untuk jadwal, office_external_connector untuk API luar, pilark_web_search untuk riset web, atau tool spesifik divisimu!",
               },
             ],
           });
@@ -1016,18 +1034,23 @@ OPERATIONAL & HUMAN-FIRST COMMUNICATION STANDARD (PILARK COMPOSITES):
             },
           ],
         });
-        const { data: synthData } = await callGeminiWithFallback(
+        const synthRes = await callMultiBrainLlm({
+          systemPrompt,
+          contents,
+          toolDeclarations: [],
+          forceToolCall: false,
+          temperature: 0.25,
+          maxTokens: 1536,
+          preferredThinking: "minimal",
           geminiApiKey,
           geminiModels,
-          {
-            system_instruction: { parts: [{ text: systemPrompt }] },
-            contents,
-            generationConfig: { temperature: 0.25, maxOutputTokens: 1536 },
-          },
-          exhaustedModels,
-          "minimal",
-        );
-        const sParts = (Array.isArray(synthData?.candidates) ? (synthData.candidates[0] as any)?.content?.parts : []) || [];
+          exhaustedKeys: exhaustedModels,
+          geminiFallbackFn: (payload, pref) =>
+            callGeminiWithFallback(geminiApiKey, geminiModels, payload, exhaustedModels, pref),
+        });
+        lastLlmProvider = synthRes.provider;
+        lastLlmModel = synthRes.modelUsed;
+        const sParts = synthRes.parts || [];
         finalAnswer = sParts
           .filter((p: Record<string, unknown>) => p.thought !== true && typeof p.text === "string")
           .map((p: Record<string, unknown>) => String(p.text || ""))
@@ -1087,6 +1110,9 @@ OPERATIONAL & HUMAN-FIRST COMMUNICATION STANDARD (PILARK COMPOSITES):
       answer: finalAnswer,
       toolTrace,
       approvalsCreated,
+      llmProvider: lastLlmProvider,
+      llmModel: lastLlmModel,
+      llmAttempts,
     };
   } catch (err) {
     const isQuotaOrDemand = err instanceof GeminiTransientError && err.isQuotaOrDemand;

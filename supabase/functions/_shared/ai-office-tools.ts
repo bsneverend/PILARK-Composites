@@ -45,6 +45,7 @@ import {
 import {
   runOfficeExternalConnector,
   runOfficeManageSchedules,
+  runOfficeSchemaManager,
   runOfficeUniversalCmsBridge,
   runPilarkWebSearch,
 } from "./ai-office-extensible-tools.ts";
@@ -6337,6 +6338,39 @@ export const PILARK_TOOLS: Record<string, ToolDeclaration> = {
         return { ok: false, error: "Konektor API eksternal hanya diizinkan untuk Direksi dan Manajemen." };
       }
       return await runOfficeExternalConnector(ctx.adminDb, args, {
+        agentKey: ctx.agentKey || "coo",
+        taskId: ctx.taskId ?? null,
+        callerWaPhone: ctx.executiveWaPhone || "",
+        executiveName: ctx.executiveName,
+      });
+    },
+  },
+
+  office_schema_manager: {
+    name: "office_schema_manager",
+    description:
+      "SAFE APPROVAL-GATED DATABASE TABLE & COLUMN BUILDER (MANAGEMENT ONLY): Create brand-new custom_* PostgreSQL tables from scratch (propose_create_table) or add columns to existing custom_* tables (propose_add_column), or list custom tables (list_custom_tables). Always queues Management approval first; once Director replies 'Oke setuju' / 'Lanjut', execute via office_manage_approvals(action='approve', approval_id=...) and immediately read/write rows via office_universal_cms_bridge!",
+    cms_module: "office",
+    parameters: {
+      type: "OBJECT",
+      required: ["action"],
+      properties: {
+        action: { type: "STRING", enum: ["list_custom_tables", "propose_create_table", "propose_add_column"] },
+        table_name: { type: "STRING", description: "Target custom table name (auto-prefixed custom_, e.g. 'custom_garansi_proyek')." },
+        description: { type: "STRING", description: "Short description of what this new table tracks." },
+        columns_json: {
+          type: "STRING",
+          description: "For propose_create_table: JSON array of columns, e.g. '[{\"name\":\"nama_proyek\",\"type\":\"text\"},{\"name\":\"nilai_idr\",\"type\":\"numeric\"},{\"name\":\"tanggal_expired\",\"type\":\"date\"}]'. Supported types: text, numeric, integer, boolean, date, timestamptz, jsonb.",
+        },
+        column_name: { type: "STRING", description: "For propose_add_column: new column name in snake_case." },
+        column_type: { type: "STRING", description: "For propose_add_column: text, numeric, integer, boolean, date, timestamptz, or jsonb." },
+      },
+    },
+    execute: async (args, ctx) => {
+      if (!isManagementCaller(ctx)) {
+        return { ok: false, error: "Pembuatan tabel/kolom database baru hanya diizinkan untuk Direksi dan Manajemen." };
+      }
+      return await runOfficeSchemaManager(ctx.adminDb, args, {
         agentKey: ctx.agentKey || "coo",
         taskId: ctx.taskId ?? null,
         callerWaPhone: ctx.executiveWaPhone || "",

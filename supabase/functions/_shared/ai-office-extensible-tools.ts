@@ -331,7 +331,15 @@ export async function runOfficeUniversalCmsBridge(
   const action = String(args.action || "list_tables").trim().toLowerCase();
 
   if (action === "list_tables") {
-    return { ok: true, tables: KNOWN_BUSINESS_TABLES };
+    const { data: customTbls } = await adminDb
+      .from("ai_office_custom_tables")
+      .select("table_name, description, columns_meta")
+      .order("table_name");
+    return {
+      ok: true,
+      tables: Array.from(new Set([...KNOWN_BUSINESS_TABLES, ...(customTbls || []).map((t: any) => String(t.table_name))])),
+      custom_tables: customTbls || [],
+    };
   }
 
   const tableName = String(args.table_name || "").trim().toLowerCase();
@@ -399,7 +407,8 @@ export async function runOfficeUniversalCmsBridge(
 
     const allowDirectExec =
       args._approved_execution === true ||
-      (ctxMeta.isDirectManagementCommand === true && DIRECT_MANAGEMENT_OPERATIONAL_TABLES.has(tableName));
+      (ctxMeta.isDirectManagementCommand === true &&
+        (DIRECT_MANAGEMENT_OPERATIONAL_TABLES.has(tableName) || tableName.startsWith("custom_")));
 
     if (allowDirectExec) {
       if (op === "insert") {
@@ -741,3 +750,222 @@ export async function runOfficeExternalConnector(
 
   return { ok: false, error: `Action "${action}" tidak dikenal. Gunakan: list, quick_http_get, propose_connector, atau call_connector.` };
 }
+
+const ALLOWED_CUSTOM_COL_TYPES = new Set([
+  "text",
+  "string",
+  "number",
+  "numeric",
+  "decimal",
+  "integer",
+  "int",
+  "boolean",
+  "bool",
+  "date",
+  "timestamp",
+  "timestamptz",
+  "json",
+  "jsonb",
+]);
+
+function normalizeCustomTableName(raw: string): string {
+  const slug = String(raw || "")
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9_]+/g, "_")
+    .replace(/^_+|_+$/g, "");
+  if (!slug) return "";
+  return slug.startsWith("custom_") ? slug.slice(0, 55) : `custom_${slug}`.slice(0, 55);
+}
+
+export async function runOfficeSchemaManager(
+  adminDb: SupabaseClient,
+  args: Record<string, unknown>,
+  ctxMeta: { agentKey: string; taskId: string | null; callerWaPhone: string; executiveName?: string },
+): Promise<Record<string, unknown>> {
+  const action = String(args.action || "list_custom_tables").trim().toLowerCase();
+
+  if (action === "list_custom_tables") {
+    const { data, error } = await adminDb
+      .from("ai_office_custom_tables")
+      .select("table_name, description, columns_meta, created_by_agent, created_at, updated_at")
+      .order("table_name");
+    if (error) return { ok: false, error: error.message };
+    return { ok: true, count: (data || []).length, custom_tables: data || [] };
+  }
+
+  const cleanTable = normalizeCustomTableName(String(args.table_name || ""));
+  if (!/^custom_[a-z][a-z0-9_]{1,48}$/.test(cleanTable)) {
+    return {
+      ok: false,
+      error: `Nama tabel tidak valid ("${String(args.table_name || "")}"). Gunakan huruf kecil, angka, dan underscore (otomatis diberi awalan custom_, contoh: custom_garansi_proyek).`,
+    };
+  }
+
+  const reqWa = normalizeWaPhone(ctxMeta.callerWaPhone) || null;
+
+  if (action === "propose_create_table") {
+    const description = String(args.description || "").trim().slice(0, 400);
+    let parsedCols: unknown = args.columns_json;
+    if (typeof parsedCols === "string") {
+      try {
+        parsedCols = JSON.parse(parsedCols);
+      } catch {
+        return { ok: false, error: "columns_json harus berupa JSON array valid, contoh: [{\"name\":\"nama_proyek\",\"type\":\"text\"},{\"name\":\"nilai_idr\",\"type\":\"numeric\"}]." };
+      }
+    }
+    if (!Array.isArray(parsedCols) || parsedCols.length === 0) {
+      return { ok: false, error: "Minimal 1 kolom wajib didefinisikan dalam columns_json." };
+    }
+    if (parsedCols.length > 25) {
+      return { ok: false, error: "Maksimal 25 kolom per tabel custom." };
+    }
+
+    const normalizedCols: Array<{ name: string; type: string; nullable: boolean }> = [];
+    for (const c of parsedCols) {
+      const colName = String((c as any)?.name || "")
+        .trim()
+        .toLowerCase()
+        .replace(/[^a-z0-9_]+/g, "_")
+        .replace(/^_+|_+$/g, "");
+      const colType = String((c as any)?.type || "text").trim().toLowerCase();
+      const nullable = (c as any)?.nullable !== false;
+      if (!/^[a-z][a-z0-9_]{0,48}$/.test(colName)) {
+        return { ok: false, error: `Nama kolom tidak valid: "${String((c as any)?.name || "")}".` };
+      }
+      if (colName === "id" || colName === "created_at" || colName === "updated_at") continue;
+      if (!ALLOWED_CUSTOM_COL_TYPES.has(colType)) {
+        return {
+          ok: false,
+          error: `Tipe kolom "${colType}" tidak didukung. Gunakan: text, numeric, integer, boolean, date, timestamptz, atau jsonb.`,
+        };
+      }
+      normalizedCols.push({ name: colName, type: colType, nullable });
+    }
+    if (normalizedCols.length === 0) {
+      return { ok: false, error: "Minimal 1 kolom bisnis (selain id/created_at/updated_at) wajib diisi." };
+    }
+
+    if (args._approved_execution === true) {
+      const { data, error } = await adminDb.rpc("ai_office_create_custom_table", {
+        p_table_name: cleanTable,
+        p_columns: normalizedCols,
+        p_description: description || null,
+        p_agent_key: ctxMeta.agentKey || "coo",
+        p_approved_by_wa_id: reqWa,
+      });
+      if (error) return { ok: false, error: error.message };
+      return {
+        ok: true,
+        executed: true,
+        table_name: cleanTable,
+        columns: normalizedCols,
+        rpc_result: data,
+        note: `Tabel ${cleanTable} sudah aktif di Supabase dan langsung bisa dibaca/diisi via office_universal_cms_bridge!`,
+      };
+    }
+
+    const colSummary = normalizedCols.map((c) => `${c.name} (${c.type})`).join(", ");
+    const summary = `Buat tabel database baru "${cleanTable}" (${normalizedCols.length} kolom: ${colSummary})${description ? ` — ${description}` : ""}`.slice(0, 320);
+
+    const { data: apRow, error: apErr } = await adminDb
+      .from("ai_office_approvals")
+      .insert({
+        task_id: ctxMeta.taskId,
+        agent_key: ctxMeta.agentKey,
+        tool_name: "office_schema_manager",
+        action_title: `Buat Tabel Baru: ${cleanTable}`,
+        action_summary: summary,
+        risk_level: "high",
+        estimated_amount_idr: 0,
+        tool_args: {
+          action: "propose_create_table",
+          table_name: cleanTable,
+          description,
+          columns_json: normalizedCols,
+        },
+        preview_payload: { table_name: cleanTable, description, columns: normalizedCols },
+        status: "pending",
+        requested_by_wa_id: reqWa,
+      })
+      .select("id, action_title, status")
+      .single();
+
+    if (apErr || !apRow) return { ok: false, error: apErr?.message || "Gagal membuat permintaan persetujuan pembuatan tabel." };
+    return {
+      ok: true,
+      status: "awaiting_management_approval",
+      approval_id: apRow.id,
+      table_name: cleanTable,
+      columns: normalizedCols,
+      summary,
+      next_step:
+        `Rancangan tabel baru "${cleanTable}" sudah masuk Approval Queue (${apRow.id}). Jelaskan nama tabel & daftar kolomnya secara ringkas ke Direksi/Manajemen, lalu minta konfirmasi ('Oke setuju' / 'Lanjut'). Begitu beliau membalas setuju, jalankan office_manage_approvals(action='approve', approval_id='${apRow.id}').`,
+    };
+  }
+
+  if (action === "propose_add_column") {
+    const colName = String(args.column_name || "")
+      .trim()
+      .toLowerCase()
+      .replace(/[^a-z0-9_]+/g, "_")
+      .replace(/^_+|_+$/g, "");
+    const colType = String(args.column_type || "text").trim().toLowerCase();
+    if (!/^[a-z][a-z0-9_]{0,48}$/.test(colName) || ["id", "created_at", "updated_at"].includes(colName)) {
+      return { ok: false, error: `Nama kolom tidak valid: "${String(args.column_name || "")}".` };
+    }
+    if (!ALLOWED_CUSTOM_COL_TYPES.has(colType)) {
+      return { ok: false, error: `Tipe kolom "${colType}" tidak didukung. Gunakan: text, numeric, integer, boolean, date, timestamptz, atau jsonb.` };
+    }
+
+    if (args._approved_execution === true) {
+      const { data, error } = await adminDb.rpc("ai_office_add_custom_column", {
+        p_table_name: cleanTable,
+        p_column_name: colName,
+        p_column_type: colType,
+      });
+      if (error) return { ok: false, error: error.message };
+      return { ok: true, executed: true, table_name: cleanTable, column_name: colName, column_type: colType, rpc_result: data };
+    }
+
+    const summary = `Tambahkan kolom baru "${colName}" (${colType}) ke tabel "${cleanTable}"`;
+    const { data: apRow, error: apErr } = await adminDb
+      .from("ai_office_approvals")
+      .insert({
+        task_id: ctxMeta.taskId,
+        agent_key: ctxMeta.agentKey,
+        tool_name: "office_schema_manager",
+        action_title: `Tambah Kolom: ${cleanTable}.${colName}`,
+        action_summary: summary,
+        risk_level: "high",
+        estimated_amount_idr: 0,
+        tool_args: {
+          action: "propose_add_column",
+          table_name: cleanTable,
+          column_name: colName,
+          column_type: colType,
+        },
+        preview_payload: { table_name: cleanTable, column_name: colName, column_type: colType },
+        status: "pending",
+        requested_by_wa_id: reqWa,
+      })
+      .select("id, action_title, status")
+      .single();
+
+    if (apErr || !apRow) return { ok: false, error: apErr?.message || "Gagal membuat permintaan persetujuan penambahan kolom." };
+    return {
+      ok: true,
+      status: "awaiting_management_approval",
+      approval_id: apRow.id,
+      table_name: cleanTable,
+      column_name: colName,
+      column_type: colType,
+      summary,
+      next_step:
+        `Usulan penambahan kolom "${colName}" (${colType}) pada tabel "${cleanTable}" sudah masuk Approval Queue (${apRow.id}). Minta konfirmasi Direksi/Manajemen ('Oke setuju' / 'Lanjut'), lalu jalankan office_manage_approvals(action='approve', approval_id='${apRow.id}').`,
+    };
+  }
+
+  return { ok: false, error: `Action "${action}" tidak dikenal. Gunakan: list_custom_tables, propose_create_table, atau propose_add_column.` };
+}
+
