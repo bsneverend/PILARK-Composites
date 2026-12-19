@@ -47,6 +47,7 @@ import {
   inspectOdooTargetSnapshot,
   odooAccountingOverview,
   odooAuditReimbursements,
+  odooCreateBankStatementTransaction,
   odooDownloadAttachmentBinary,
   odooFetchBankMandiriReconciliationSnapshot,
   odooManageDraft,
@@ -5889,6 +5890,69 @@ export const PILARK_TOOLS: Record<string, ToolDeclaration> = {
         ...upRes,
         media_source: sourceNote,
       };
+    },
+  },
+
+  odoo_create_bank_transaction: {
+    name: "odoo_create_bank_transaction",
+    description:
+      "MODUL BANK / REKONSILIASI BANK TRANSACTION CREATOR (MANAGEMENT / FINANCE MANAGER ONLY): Creates a TRUE Modul Bank transaction (account.bank.statement.line) in Odoo 20 — the EXACT equivalent of clicking 'Aplikasi Akuntansi → Modul Bank → Baru → Isi Tanggal, Label, Nominal (+/-) → Tambah & Tutup → Pilih Akun'. Use this ALWAYS instead of odoo_manage_draft(model='account.move') whenever Finance Manager or Director asks to input a bank transaction / bank reconciliation entry!",
+    cms_module: "finance",
+    parameters: {
+      type: "OBJECT",
+      required: ["date", "label", "amount"],
+      properties: {
+        date: {
+          type: "STRING",
+          description: "Transaction date YYYY-MM-DD (e.g. '2026-12-14').",
+        },
+        label: {
+          type: "STRING",
+          description: "Full transaction label / payment reference (e.g. '20261214BMRIIDJA010O9938565340 CENAIDJA/YUSDIN FAHIM PELUNASAN RUPS KBLI99102').",
+        },
+        amount: {
+          type: "NUMBER",
+          description: "Signed transaction amount in IDR: NEGATIVE for money OUT (e.g. -3000000), POSITIVE for money IN (e.g. 5000000).",
+        },
+        counterpart_account_code: {
+          type: "STRING",
+          description: "Optional CoA account code to assign as counterpart (e.g. '66110180' for Administration Fees, '66110170' for General Subcontracting). If omitted, stays in Bank Suspense waiting for account selection.",
+        },
+        counterpart_account_query: {
+          type: "STRING",
+          description: "Optional CoA account name search if exact code was not given (e.g. 'Administration Fees' or 'General Subcontracting').",
+        },
+        partner_name: {
+          type: "STRING",
+          description: "Optional partner/vendor name (e.g. 'Canido Berkah Utama').",
+        },
+        journal_code: {
+          type: "STRING",
+          description: "Optional bank journal code (defaults to 'BNK1' — Bank Mandiri).",
+        },
+        keep_in_draft: {
+          type: "BOOLEAN",
+          description: "Default FALSE (Odoo Modul Bank transactions post cleanly once counterpart account is assigned, matching the Bank Reconciliation UI). Set TRUE ONLY if Finance Manager explicitly asks to leave the underlying journal entry in Draft for review before posting.",
+        },
+      },
+    },
+    execute: async (args, ctx) => {
+      if (!isManagementCaller(ctx)) {
+        return {
+          ok: false,
+          error: "Input transaksi Modul Bank di Odoo hanya diizinkan untuk Direksi dan Finance Manager PILARK.",
+        };
+      }
+      return await odooCreateBankStatementTransaction({
+        date: String(args.date || ""),
+        label: String(args.label || ""),
+        amount: Number(args.amount),
+        journal_code: args.journal_code ? String(args.journal_code) : "BNK1",
+        partner_name: args.partner_name ? String(args.partner_name) : null,
+        counterpart_account_code: args.counterpart_account_code ? String(args.counterpart_account_code) : null,
+        counterpart_account_query: args.counterpart_account_query ? String(args.counterpart_account_query) : null,
+        keep_in_draft: args.keep_in_draft === true,
+      });
     },
   },
 };

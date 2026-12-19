@@ -809,11 +809,11 @@ export async function odooUploadAttachment(opts: {
   }
   const targetName = String(targetRows[0]?.name || `${model} #${resId}`);
 
-  // 2. Create ir.attachment in Odoo 20
+  // 2. Create ir.attachment in Odoo 20 (Odoo 20 JSON-2 requires 'raw' for binary base64 to pass _check_contents!)
   const vals: Record<string, unknown> = {
     name: filename,
     type: "binary",
-    datas: cleanB64,
+    raw: cleanB64,
     res_model: model,
     res_id: resId,
     mimetype,
@@ -823,9 +823,9 @@ export async function odooUploadAttachment(opts: {
     created = await odooJson2("ir.attachment", "create", { vals_list: [vals] });
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
-    if (/Invalid field\s+['"]datas['"]/i.test(msg)) {
-      const altVals = { ...vals, raw: cleanB64 };
-      delete (altVals as any).datas;
+    if (/Invalid field\s+['"]raw['"]/i.test(msg)) {
+      const altVals = { ...vals, datas: cleanB64 };
+      delete (altVals as any).raw;
       created = await odooJson2("ir.attachment", "create", { vals_list: [altVals] });
     } else {
       throw err;
@@ -859,6 +859,209 @@ export async function odooUploadAttachment(opts: {
     res_id: resId,
     res_name: targetName,
     linked_as_main_preview: linkedAsMain,
+  };
+}
+
+export async function odooCreateBankStatementTransaction(opts: {
+  date: string;
+  label: string;
+  amount: number;
+  journal_code?: string | null;
+  partner_name?: string | null;
+  counterpart_account_code?: string | null;
+  counterpart_account_query?: string | null;
+  keep_in_draft?: boolean;
+}): Promise<Record<string, unknown>> {
+  const dateStr = String(opts.date || "").trim();
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) {
+    return { ok: false, error: `Format tanggal harus YYYY-MM-DD (diterima: "${dateStr}").` };
+  }
+  const label = String(opts.label || "").replace(/\s+/g, " ").trim();
+  if (!label) {
+    return { ok: false, error: "Label / keterangan transaksi bank wajib diisi." };
+  }
+  const amount = Number(opts.amount);
+  if (!Number.isFinite(amount) || amount === 0) {
+    return { ok: false, error: "Nominal (amount) harus angka non-nol (pakai tanda minus '-' untuk uang keluar, positif untuk uang masuk)." };
+  }
+
+  // 1. Resolve Bank Journal (default BNK1 / type='bank')
+  const jCode = String(opts.journal_code || "BNK1").trim();
+  const journals = normalizeOdooRecords(
+    await odooJson2("account.journal", "search_read", {
+      domain: [["type", "=", "bank"]],
+      fields: ["id", "name", "code", "company_id"],
+      limit: 10,
+      order: "id asc",
+    }),
+  );
+  const bankJournal =
+    journals.find((j: any) => String(j.code || "").toUpperCase() === jCode.toUpperCase()) ||
+    journals[0];
+  if (!bankJournal?.id) {
+    return { ok: false, error: "Jurnal Bank (BNK1) tidak ditemukan di Odoo 20." };
+  }
+  const journalId = Number(bankJournal.id);
+  const companyId = Array.isArray(bankJournal.company_id) ? Number(bankJournal.company_id[0]) : null;
+
+  // 2. Optional partner resolution
+  let partnerId: number | null = null;
+  let partnerResolvedName: string | null = null;
+  if (opts.partner_name && String(opts.partner_name).trim()) {
+    const pRows = normalizeOdooRecords(
+      await odooJson2("res.partner", "search_read", {
+        domain: [["name", "ilike", String(opts.partner_name).trim()]],
+        fields: ["id", "name"],
+        limit: 5,
+      }).catch(() => []),
+    );
+    if (pRows[0]?.id) {
+      partnerId = Number(pRows[0].id);
+      partnerResolvedName = String(pRows[0].name || "");
+    }
+  }
+
+  // 3. Optional counterpart account resolution (by exact code like '66110180' or name query)
+  let counterpartAcc: { id: number; code: string; name: string } | null = null;
+  const rawAccCode = String(opts.counterpart_account_code || "").replace(/\s+/g, "").trim();
+  const rawAccQuery = String(opts.counterpart_account_query || "").trim();
+  if (rawAccCode || rawAccQuery) {
+    const accDomain: unknown[] = [];
+    if (rawAccCode) {
+      accDomain.push(["code", "=", rawAccCode]);
+    } else {
+      accDomain.push("|", ["code", "ilike", rawAccQuery], ["name", "ilike", rawAccQuery]);
+    }
+    let accRows = normalizeOdooRecords(
+      await odooJson2("account.account", "search_read", {
+        domain: accDomain,
+        fields: ["id", "code", "name", "account_type"],
+        limit: 10,
+      }).catch(() => []),
+    );
+    if (accRows.length === 0 && rawAccCode) {
+      accRows = normalizeOdooRecords(
+        await odooJson2("account.account", "search_read", {
+          domain: [["code", "ilike", rawAccCode]],
+          fields: ["id", "code", "name", "account_type"],
+          limit: 10,
+        }).catch(() => []),
+      );
+    }
+    if (accRows.length === 0 && rawAccQuery) {
+      accRows = normalizeOdooRecords(
+        await odooJson2("account.account", "search_read", {
+          domain: [["name", "ilike", rawAccQuery]],
+          fields: ["id", "code", "name", "account_type"],
+          limit: 10,
+        }).catch(() => []),
+      );
+    }
+    if (accRows[0]?.id) {
+      counterpartAcc = {
+        id: Number(accRows[0].id),
+        code: String(accRows[0].code || ""),
+        name: String(accRows[0].name || ""),
+      };
+    } else {
+      return {
+        ok: false,
+        error: `Akun lawan "${rawAccCode || rawAccQuery}" tidak ditemukan di Chart of Accounts (account.account) Odoo 20. Cek kode akun yang tepat terlebih dulu.`,
+      };
+    }
+  }
+
+  // 4. Create TRUE Modul Bank Transaction via account.bank.statement.line!
+  // This is the EXACT record created when clicking: Aplikasi Akuntansi -> Modul Bank -> Baru -> Tambah & Tutup
+  const stLineVals: Record<string, unknown> = {
+    journal_id: journalId,
+    date: dateStr,
+    payment_ref: label,
+    amount,
+  };
+  if (partnerId) stLineVals.partner_id = partnerId;
+
+  const createdLine = await odooJson2("account.bank.statement.line", "create", {
+    vals_list: [stLineVals],
+  });
+  const statementLineId = Array.isArray(createdLine) ? Number(createdLine[0]) : Number(createdLine);
+  if (!Number.isFinite(statementLineId) || statementLineId <= 0) {
+    return { ok: false, error: `Gagal membuat transaksi Modul Bank (account.bank.statement.line): ${JSON.stringify(createdLine)}` };
+  }
+
+  // Read back the linked move_id generated automatically by Odoo Modul Bank
+  const readBack = normalizeOdooRecords(
+    await odooJson2("account.bank.statement.line", "read", {
+      ids: [statementLineId],
+      fields: ["id", "date", "payment_ref", "amount", "move_id", "is_reconciled"],
+    }),
+  );
+  const stLine = readBack[0] || {};
+  const moveId = Array.isArray(stLine.move_id) ? Number(stLine.move_id[0]) : Number(stLine.move_id || 0);
+  const moveName = Array.isArray(stLine.move_id) ? String(stLine.move_id[1] || "") : "";
+
+  let accountAssigned = false;
+  let finalMoveState = "posted";
+  let accountAssignNote = "";
+
+  // 5. If counterpart account was requested (e.g. 66110180 Administration Fees), map the Bank Suspense line cleanly!
+  if (counterpartAcc && moveId > 0) {
+    try {
+      const moveLines = normalizeOdooRecords(
+        await odooJson2("account.move.line", "search_read", {
+          domain: [["move_id", "=", moveId]],
+          fields: ["id", "account_id", "debit", "credit", "balance", "name"],
+          limit: 10,
+        }),
+      );
+      const suspenseLine =
+        moveLines.find((l: any) => /suspense|11120006/i.test(Array.isArray(l.account_id) ? String(l.account_id[1] || "") : "")) ||
+        moveLines.find((l: any) => !/mandiri|11120004/i.test(Array.isArray(l.account_id) ? String(l.account_id[1] || "") : ""));
+
+      if (suspenseLine?.id) {
+        // Reset linked move to draft so Odoo lets us replace Bank Suspense -> target expense/income account
+        await odooJson2("account.move", "button_draft", { ids: [moveId] }).catch(() => null);
+        await odooJson2("account.move", "write", {
+          ids: [moveId],
+          vals: {
+            line_ids: [[1, Number(suspenseLine.id), { account_id: counterpartAcc.id }]],
+          },
+        });
+        if (opts.keep_in_draft === true) {
+          finalMoveState = "draft";
+        } else {
+          await odooJson2("account.move", "action_post", { ids: [moveId] });
+          finalMoveState = "posted";
+        }
+        accountAssigned = true;
+        accountAssignNote = `Akun lawan berhasil diarahkan ke ${counterpartAcc.code} ${counterpartAcc.name} (status jurnal: ${finalMoveState}).`;
+      } else {
+        accountAssignNote = "Baris Bank Suspense tidak ditemukan pada jurnal turunan — transaksi tetap tersimpan di Modul Bank untuk dipilih akunnya.";
+      }
+    } catch (accErr) {
+      accountAssignNote = `Transaksi Modul Bank berhasil dibuat (#${statementLineId}), tetapi pengubahan akun lawan ke ${counterpartAcc.code} menemui kendala: ${accErr instanceof Error ? accErr.message : String(accErr)}`;
+    }
+  } else if (opts.keep_in_draft === true && moveId > 0) {
+    await odooJson2("account.move", "button_draft", { ids: [moveId] }).catch(() => null);
+    finalMoveState = "draft";
+  }
+
+  return {
+    ok: true,
+    model: "account.bank.statement.line",
+    statement_line_id: statementLineId,
+    move_id: moveId,
+    move_name: moveName || `BNK1#${moveId}`,
+    journal_code: String(bankJournal.code || "BNK1"),
+    company_id: companyId,
+    date: dateStr,
+    label,
+    amount_idr: amount,
+    partner: partnerResolvedName,
+    counterpart_account: counterpartAcc ? `${counterpartAcc.code} ${counterpartAcc.name}` : "11120006 Bank Suspense Account (menunggu pemilihan akun)",
+    account_assigned: accountAssigned,
+    move_state: finalMoveState,
+    note: accountAssignNote || "Berhasil diinput langsung ke Modul Bank (account.bank.statement.line) — langsung muncul di layar Rekonsiliasi Bank Odoo 20!",
   };
 }
 

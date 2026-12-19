@@ -471,6 +471,7 @@ export async function runAgentTask(opts: RunAgentOptions): Promise<RunAgentResul
       ? [
           "finance_send_executive_report_wa",
           "finance_sync_mandiri_zoho_mail",
+          "odoo_create_bank_transaction",
           "odoo_audit_reimbursements",
           "odoo_accounting_overview",
           "prf_list_and_search",
@@ -498,6 +499,7 @@ export async function runAgentTask(opts: RunAgentOptions): Promise<RunAgentResul
     "finance_send_private_wa",
     "finance_send_executive_report_wa",
     "finance_sync_mandiri_zoho_mail",
+    "odoo_create_bank_transaction",
     "pilark_send_executive_report_wa",
     "pilark_send_custom_pdf_wa",
     "pilark_check_team_wa_status",
