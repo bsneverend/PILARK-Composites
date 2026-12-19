@@ -1405,8 +1405,8 @@ export const PILARK_TOOLS: Record<string, ToolDeclaration> = {
         },
         format: {
           type: "STRING",
-          enum: ["both", "pdf", "image"],
-          description: "Delivery format: 'both' sends HD visual preview PNG + full official multi-page A4 PDF (default 'both').",
+          enum: ["pdf", "image", "both"],
+          description: "Delivery format: ALWAYS use 'pdf' (default) to send the complete official multi-page A4 PDF in 1 clean message without partial Page-1 PNG preview. Only use 'image' if the user explicitly asks for a PNG/gambar.",
         },
         include_receipts: {
           type: "BOOLEAN",
@@ -1438,9 +1438,9 @@ export const PILARK_TOOLS: Record<string, ToolDeclaration> = {
         };
       }
       const reportType: FinanceExecutiveReportType = reportTypeRaw;
-      const deliveryFmt = ["pdf", "image", "both"].includes(String(args.format || "both"))
-        ? String(args.format || "both")
-        : "both";
+      const deliveryFmt = ["pdf", "image", "both"].includes(String(args.format || "pdf"))
+        ? String(args.format || "pdf")
+        : "pdf";
       const includeReceipts = args.include_receipts === true;
       const includeMisc = args.include_misc === false ? false : true;
       let parsedCustomDomain: unknown[] | null = null;
@@ -1793,7 +1793,7 @@ export const PILARK_TOOLS: Record<string, ToolDeclaration> = {
         prf_id: created.id,
         total_amount_idr: Number(created.total_amount || 0),
         prf: created,
-        next_step_tip: "Panggil prf_send_official_pdf_wa(prf_no='" + created.prf_no + "', format='both') agar PDF resmi Form PRF PILARK langsung terkirim ke WhatsApp!",
+        next_step_tip: "Panggil prf_send_official_pdf_wa(prf_no='" + created.prf_no + "', format='pdf') agar PDF resmi Form PRF PILARK langsung terkirim ke WhatsApp!",
       };
     },
   },
@@ -1801,7 +1801,7 @@ export const PILARK_TOOLS: Record<string, ToolDeclaration> = {
   prf_send_official_pdf_wa: {
     name: "prf_send_official_pdf_wa",
     description:
-      "Render the official PT Panca Integra Laguna Reksa (PILARK Composites) Payment Request Form (PRF) A4 PDF + HD PNG preview (complete with Document Register number PRF.XXX.DDMM.YY, bank transfer details, Indonesian Terbilang, 3-column approval signature matrix, and optional Odoo Bill invoice attachment) and ACTUALLY send it to the current authorized WhatsApp chat!",
+      "Render the official PT Panca Integra Laguna Reksa (PILARK Composites) Payment Request Form (PRF) A4 PDF (complete with Document Register number PRF.XXX.DDMM.YY, bank transfer details, Indonesian Terbilang, 3-column approval signature matrix, and optional Odoo Bill invoice attachment) and ACTUALLY send it as 1 clean PDF document to the current authorized WhatsApp chat!",
     cms_module: "finance",
     parameters: {
       type: "OBJECT",
@@ -1809,7 +1809,7 @@ export const PILARK_TOOLS: Record<string, ToolDeclaration> = {
         prf_no: { type: "STRING", description: "Official PRF number e.g. 'PRF.022.1812.26'." },
         prf_id: { type: "STRING", description: "Or PRF UUID." },
         include_odoo_attachment: { type: "BOOLEAN", description: "If true and PRF is linked to an Odoo Bill, merge the vendor invoice PDF/image behind Page 1." },
-        format: { type: "STRING", enum: ["both", "pdf", "image"], description: "Delivery format (default 'both')." },
+        format: { type: "STRING", enum: ["pdf", "image", "both"], description: "Delivery format: ALWAYS use 'pdf' (default) to send 1 clean PDF without redundant image preview. Only use 'image' if explicitly requested." },
         caption: { type: "STRING", description: "Optional warm concise plain-text Indonesian caption." },
       },
     },
@@ -1834,9 +1834,9 @@ export const PILARK_TOOLS: Record<string, ToolDeclaration> = {
         ctx.agentKey === "finance" && targetPhone === getFinanceManagerConfig().phone
           ? "finance_private"
           : "executive_private";
-      const deliveryFmt = ["pdf", "image", "both"].includes(String(args.format || "both"))
-        ? String(args.format || "both")
-        : "both";
+      const deliveryFmt = ["pdf", "image", "both"].includes(String(args.format || "pdf"))
+        ? String(args.format || "pdf")
+        : "pdf";
       const defaultCaption =
         `Payment Request Form resmi ${prf.prf_no} untuk ${prf.payee_name} senilai Rp ${Number(prf.total_amount || 0).toLocaleString("id-ID")} (Status: ${String(prf.status || "draft").toUpperCase()}). Sudah tercatat di Document Register & CMS Expense Center.`;
       const caption = args.caption ? String(args.caption) : defaultCaption;
@@ -1967,8 +1967,8 @@ export const PILARK_TOOLS: Record<string, ToolDeclaration> = {
         },
         format: {
           type: "STRING",
-          enum: ["both", "pdf", "image"],
-          description: "'both' sends instant HD PNG preview + complete A4 PDF document (default 'both').",
+          enum: ["pdf", "image", "both"],
+          description: "ALWAYS use 'pdf' (default) to send the complete official multi-page A4 PDF in 1 clean message. Only use 'image' if the user explicitly asks for a PNG/gambar.",
         },
         caption: {
           type: "STRING",
@@ -2004,9 +2004,9 @@ export const PILARK_TOOLS: Record<string, ToolDeclaration> = {
         };
       }
       const reportType: UniversalExecutiveReportType = rawType;
-      const deliveryFmt = ["pdf", "image", "both"].includes(String(args.format || "both"))
-        ? String(args.format || "both")
-        : "both";
+      const deliveryFmt = ["pdf", "image", "both"].includes(String(args.format || "pdf"))
+        ? String(args.format || "pdf")
+        : "pdf";
 
       const rendered = await generateUniversalExecutiveReport(ctx.adminDb, {
         reportType,
