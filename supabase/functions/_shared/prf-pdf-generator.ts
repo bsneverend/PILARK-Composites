@@ -388,18 +388,18 @@ function renderPrfSvg(prf: PrfRecord, printedAtWib: string): string {
 
   <rect x="590" y="${sigY}" width="474" height="310" rx="14" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.5" />
   <rect x="590" y="${sigY}" width="474" height="44" rx="14" fill="#F1F5F9" />
-  <text x="827" y="${sigY + 29}" font-family="Liberation Sans" font-size="17" font-weight="700" fill="#334155" text-anchor="middle">DIPERIKSA OLEH (FINANCE MANAGER)</text>
-  ${prf.reviewed_by ? `<text x="827" y="${sigY + 150}" font-family="Liberation Sans" font-size="22" font-weight="700" fill="#065F46" text-anchor="middle">VERIFIED</text>` : ""}
+  <text x="827" y="${sigY + 29}" font-family="Liberation Sans" font-size="17" font-weight="700" fill="#334155" text-anchor="middle">DIPERIKSA OLEH (REVIEWED BY)</text>
+  ${prf.reviewed_by || prf.submitted_at ? `<text x="827" y="${sigY + 150}" font-family="Liberation Sans" font-size="22" font-weight="700" fill="#065F46" text-anchor="middle">VERIFIED</text>` : ""}
   <line x1="636" y1="${sigY + 220}" x2="1018" y2="${sigY + 220}" stroke="#94A3B8" stroke-width="1.2" />
-  <text x="827" y="${sigY + 252}" font-family="Liberation Sans" font-size="21" font-weight="700" fill="#0B2239" text-anchor="middle">${escXml(trunc(prf.reviewed_by || "Finance Manager PILARK", 30))}</text>
+  <text x="827" y="${sigY + 252}" font-family="Liberation Sans" font-size="21" font-weight="700" fill="#0B2239" text-anchor="middle">Finance Manager</text>
   <text x="827" y="${sigY + 282}" font-family="Liberation Sans" font-size="17" fill="#64748B" text-anchor="middle">${escXml(prf.submitted_at ? formatDateId(prf.submitted_at) : "Tanggal: ____ / ____ / 2026")}</text>
 
   <rect x="1096" y="${sigY}" width="474" height="310" rx="14" fill="#FFFFFF" stroke="#C5A25D" stroke-width="1.8" />
   <rect x="1096" y="${sigY}" width="474" height="44" rx="14" fill="#0B2239" />
-  <text x="1333" y="${sigY + 29}" font-family="Liberation Sans" font-size="17" font-weight="700" fill="#E6C983" text-anchor="middle">DISETUJUI OLEH (DIRECTOR)</text>
+  <text x="1333" y="${sigY + 29}" font-family="Liberation Sans" font-size="17" font-weight="700" fill="#E6C983" text-anchor="middle">DISETUJUI OLEH (APPROVED BY)</text>
   ${prf.status === "approved" || prf.status === "paid" ? `<text x="1333" y="${sigY + 150}" font-family="Liberation Sans" font-size="24" font-weight="700" fill="#065F46" text-anchor="middle">APPROVED</text>` : ""}
   <line x1="1142" y1="${sigY + 220}" x2="1524" y2="${sigY + 220}" stroke="#94A3B8" stroke-width="1.2" />
-  <text x="1333" y="${sigY + 252}" font-family="Liberation Sans" font-size="21" font-weight="700" fill="#0B2239" text-anchor="middle">${escXml(trunc(prf.approved_by || "Direktur PT PILARK", 30))}</text>
+  <text x="1333" y="${sigY + 252}" font-family="Liberation Sans" font-size="21" font-weight="700" fill="#0B2239" text-anchor="middle">Director</text>
   <text x="1333" y="${sigY + 282}" font-family="Liberation Sans" font-size="17" fill="#64748B" text-anchor="middle">${escXml(prf.approved_at ? formatDateId(prf.approved_at) : "Tanggal: ____ / ____ / 2026")}</text>
 
   <!-- Footer -->

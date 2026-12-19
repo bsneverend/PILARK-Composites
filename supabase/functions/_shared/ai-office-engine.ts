@@ -411,10 +411,17 @@ export async function runAgentTask(opts: RunAgentOptions): Promise<RunAgentResul
   for (const p of (policyRows || []) as PolicyRow[]) policyMap.set(p.tool_name, p);
 
   const baseAllowed = Array.isArray(agent.allowed_tools) ? [...agent.allowed_tools] : [];
+  const isExternalCustomerChannel =
+    opts.triggerSource === "whatsapp_event" || opts.triggerSource === "chat_event";
   const isExecPrivateChannel = isPrivate && opts.triggerSource === "executive_private_wa" && Boolean(opts.executiveWaPhone);
+  const isResearchTeamChannel =
+    opts.triggerSource === "research_team_wa" || Boolean(opts.researchTeamMember?.phone);
   const isManagementPrivilege =
     opts.triggerSource === "finance_private_wa" ||
+    opts.triggerSource === "command" ||
+    opts.triggerSource === "telegram" ||
     (Boolean(opts.executiveWaPhone) && opts.executiveIsManagement !== false);
+  const isInternalOperationalEmployee = isExecPrivateChannel && !isManagementPrivilege;
   const canUsePrivateOdooAttachments =
     isPrivate &&
     isManagementPrivilege &&
@@ -426,16 +433,25 @@ export async function runAgentTask(opts: RunAgentOptions): Promise<RunAgentResul
   const canUseUniversalVisualReport =
     isPrivate &&
     agent.agent_key !== "finance" &&
-    (isManagementPrivilege || Boolean(opts.researchTeamMember?.phone));
+    (isManagementPrivilege || (isResearchTeamChannel && agent.agent_key === "content_rd"));
   const canUseCustomPdf =
     isPrivate &&
-    (isManagementPrivilege || Boolean(opts.researchTeamMember?.phone));
+    (isManagementPrivilege || (isResearchTeamChannel && agent.agent_key === "content_rd"));
   const canMessageTeamMember =
     isPrivate &&
     (Boolean(opts.executiveWaPhone) ||
       opts.triggerSource === "finance_private_wa" ||
-      Boolean(opts.researchTeamMember?.phone));
-  const canManageMemory = !isExecPrivateChannel || isManagementPrivilege;
+      (isResearchTeamChannel && agent.agent_key === "content_rd"));
+  // Memory permissions:
+  // • External customers / outsiders: 100% BLOCKED
+  // • Directors, Finance Manager, CMS Admin, Telegram Admin: FULL (agent + company scope)
+  // • Internal Operational Employee (e.g. Pak Dhiego): Operational non-finance agents ONLY (agent scope)
+  // • Research & Engineers (Putri, Rizal): Kai (content_rd) research ONLY (agent scope)
+  const canManageMemory =
+    !isExternalCustomerChannel &&
+    (isManagementPrivilege ||
+      (isResearchTeamChannel && agent.agent_key === "content_rd") ||
+      (isInternalOperationalEmployee && agent.agent_key !== "finance"));
   const extraPrivateTools = [
     ...(isExecPrivateChannel ? ["executive_send_private_wa"] : []),
     ...(canUsePrivateOdooAttachments ? ["odoo_list_attachments", "odoo_send_attachment_wa"] : []),
@@ -472,13 +488,16 @@ export async function runAgentTask(opts: RunAgentOptions): Promise<RunAgentResul
     "prf_create_or_update_draft",
     "prf_send_official_pdf_wa",
     "prf_update_status",
-    "agent_save_memory",
-    "agent_forget_memory",
   ]);
+  const MEMORY_TOOLS = new Set(["agent_save_memory", "agent_forget_memory"]);
   const baseFiltered = (agent.agent_key === "finance"
     ? baseAllowed.filter((n) => n !== "pilark_send_executive_report_wa")
     : baseAllowed
-  ).filter((n) => !(isExecPrivateChannel && !isManagementPrivilege && EMPLOYEE_RESTRICTED_TOOLS.has(n)));
+  ).filter((n) => {
+    if (!canManageMemory && MEMORY_TOOLS.has(n)) return false;
+    if ((isInternalOperationalEmployee || isResearchTeamChannel) && EMPLOYEE_RESTRICTED_TOOLS.has(n)) return false;
+    return true;
+  });
   const allowedToolNames = isExecPrivateChannel
     ? Array.from(new Set([...baseFiltered.filter((n) => n !== "finance_send_private_wa"), ...extraPrivateTools]))
     : Array.from(new Set([...baseFiltered, ...extraPrivateTools]));
@@ -556,6 +575,8 @@ OPERATIONAL & HUMAN-FIRST COMMUNICATION STANDARD (PILARK COMPOSITES):
     agentKey: agent.agent_key,
     taskId,
     privateMode: isPrivate,
+    isManagementPrivilege,
+    triggerSource: opts.triggerSource || "command",
     executiveWaPhone: opts.executiveWaPhone,
     executiveName: opts.executiveName,
     researchTeamMember: opts.researchTeamMember ?? null,

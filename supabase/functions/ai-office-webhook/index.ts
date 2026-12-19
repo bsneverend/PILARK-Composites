@@ -626,47 +626,27 @@ Deno.serve(async (req: Request) => {
           : null);
 
       if (!execMember) {
-        const [{ data: empRow }, { data: rdRow }] = await Promise.all([
-          adminDb
-            .from("employee_whatsapp_directory")
-            .select("employee_name, department, role_type, odoo_employee_id, odoo_partner_id")
-            .eq("wa_phone", waId)
-            .eq("is_active", true)
-            .maybeSingle(),
-          adminDb
-            .from("research_team_whatsapp_directory")
-            .select("member_name, role_title")
-            .eq("wa_phone", waId)
-            .eq("is_active", true)
-            .maybeSingle(),
-        ]);
+        const { data: empRow } = await adminDb
+          .from("employee_whatsapp_directory")
+          .select("employee_name, department, role_type, odoo_employee_id, odoo_partner_id")
+          .eq("wa_phone", waId)
+          .eq("is_active", true)
+          .maybeSingle();
 
         if (empRow?.employee_name) {
           const fullName = String(empRow.employee_name).trim();
           const firstName = fullName.split(/\s+/)[0] || fullName;
+          const operationalAgents = ALL_AI_AGENT_KEYS.filter((k) => k !== "finance");
           execMember = {
             phone: waId,
             name: fullName,
             short_name: /^(pak|bu|ibu|mas|mba)\b/i.test(fullName) ? fullName : `Pak/Bu ${firstName}`,
-            role: String(empRow.department || "Tim Internal PILARK").trim(),
+            role: String(empRow.department || "Operational PILARK").trim(),
             role_type: "employee" as const,
             default_agent: "coo",
-            allowed_agents: [...ALL_AI_AGENT_KEYS],
+            allowed_agents: [...operationalAgents],
             odoo_employee_id: empRow.odoo_employee_id ?? null,
             odoo_partner_id: empRow.odoo_partner_id ?? null,
-          };
-        } else if (rdRow?.member_name) {
-          const fullName = String(rdRow.member_name).trim();
-          execMember = {
-            phone: waId,
-            name: fullName,
-            short_name: fullName,
-            role: String(rdRow.role_title || "Tim R&D PILARK").trim(),
-            role_type: "employee" as const,
-            default_agent: "content_rd",
-            allowed_agents: [...ALL_AI_AGENT_KEYS],
-            odoo_employee_id: null,
-            odoo_partner_id: null,
           };
         }
       }

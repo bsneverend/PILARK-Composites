@@ -428,7 +428,7 @@ function renderExecutivePageSvg(opts: {
       const signers = [
         { role: "DISIAPKAN OLEH", name: spec.preparedByName, title: spec.preparedByTitle },
         { role: "DIPERIKSA OLEH", name: spec.reviewedByName, title: spec.reviewedByTitle },
-        { role: "DISETUJUI OLEH", name: "Direktur", title: "PT Panca Integra Laguna Reksa" },
+        { role: "DISETUJUI OLEH", name: "Director", title: "PT Panca Integra Laguna Reksa" },
       ];
       signers.forEach((s, i) => {
         const sx = tableX + i * (boxW + 20);
@@ -1156,8 +1156,8 @@ async function buildDocumentSpec(
       dataSourceBadge: "LIVE SYNC ODOO 20 ERP",
       preparedByName: "Clara",
       preparedByTitle: "Finance Controller · PILARK Composites",
-      reviewedByName: "Ibu Ayu",
-      reviewedByTitle: "Finance Manager · PILARK Composites",
+      reviewedByName: "Finance Manager",
+      reviewedByTitle: "PT Panca Integra Laguna Reksa",
       kpis: [
         { label: "PIUTANG AKTIF (AR)", value: formatIdr(openAr), sub: "Customer invoice belum lunas", accent: "#10B981" },
         { label: "HUTANG AKTIF (AP)", value: formatIdr(openAp), sub: "Vendor bill posted belum lunas", accent: "#EF4444" },

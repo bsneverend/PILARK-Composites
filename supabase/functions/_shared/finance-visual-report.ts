@@ -479,8 +479,8 @@ function renderLedgerPageSvg(opts: {
       const boxW = Math.floor((tableW - 40) / 3);
       const signers = [
         { role: "DISIAPKAN OLEH", name: "Clara", title: "Finance Controller · PILARK Composites" },
-        { role: "DIPERIKSA & DIVERIFIKASI OLEH", name: "Ibu Ayu", title: "Finance Manager · PILARK Composites" },
-        { role: "DISETUJUI OLEH", name: "Direktur", title: "PT Panca Integra Laguna Reksa" },
+        { role: "DIPERIKSA & DIVERIFIKASI OLEH", name: "Finance Manager", title: "PT Panca Integra Laguna Reksa" },
+        { role: "DISETUJUI OLEH", name: "Director", title: "PT Panca Integra Laguna Reksa" },
       ];
       signers.forEach((s, i) => {
         const sx = tableX + i * (boxW + 20);
@@ -751,8 +751,8 @@ function drawVectorFinanceContinuationPage(opts: {
       const boxW = (tw - 16) / 3;
       const signers = [
         { role: "DISIAPKAN OLEH", name: "Clara", sub: "Finance Controller - PILARK" },
-        { role: "DIPERIKSA & DIVERIFIKASI OLEH", name: "Ibu Ayu", sub: "Finance Manager - PILARK" },
-        { role: "DISETUJUI OLEH", name: "Direktur", sub: "PT Panca Integra Laguna Reksa" },
+        { role: "DIPERIKSA & DIVERIFIKASI OLEH", name: "Finance Manager", sub: "PT Panca Integra Laguna Reksa" },
+        { role: "DISETUJUI OLEH", name: "Director", sub: "PT Panca Integra Laguna Reksa" },
       ];
       signers.forEach((s, i) => {
         const sx = tx + i * (boxW + 8);
@@ -2188,8 +2188,8 @@ export async function generateFlexibleCustomPdf(
     ? opts.signers.slice(0, 3)
     : [
         { role: "DISIAPKAN OLEH", name: "Clara", title: "Finance Controller · PILARK Composites" },
-        { role: "DIPERIKSA OLEH", name: "Ibu Ayu", title: "Finance Manager · PILARK Composites" },
-        { role: "DISETUJUI OLEH", name: "Direktur", title: "PT Panca Integra Laguna Reksa" },
+        { role: "DIPERIKSA OLEH", name: "Finance Manager", title: "PT Panca Integra Laguna Reksa" },
+        { role: "DISETUJUI OLEH", name: "Director", title: "PT Panca Integra Laguna Reksa" },
       ];
 
   const hasKpis = kpis.length > 0;

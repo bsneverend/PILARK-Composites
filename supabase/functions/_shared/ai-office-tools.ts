@@ -62,6 +62,8 @@ export interface ToolContext {
   agentKey: string;
   taskId?: string | null;
   privateMode?: boolean;
+  isManagementPrivilege?: boolean;
+  triggerSource?: string;
   executiveWaPhone?: string;
   executiveName?: string;
   researchTeamMember?: {
@@ -1531,7 +1533,7 @@ export const PILARK_TOOLS: Record<string, ToolDeclaration> = {
         },
         include_signature: {
           type: "BOOLEAN",
-          description: "Default true (shows Clara / Ibu Ayu / Direktur sign-off boxes at bottom). Set FALSE whenever the user asks for a pure/clean recap WITHOUT tanda tangan (TTD) or without management names!",
+          description: "Default true (shows Finance Controller / Finance Manager / Director title-only sign-off boxes at bottom — never personal names). Set FALSE whenever the user asks for a pure/clean recap WITHOUT tanda tangan (TTD)!",
         },
         format: {
           type: "STRING",
@@ -4137,14 +4139,26 @@ export const PILARK_TOOLS: Record<string, ToolDeclaration> = {
       },
     },
     execute: async (args, ctx) => {
+      const src = String(ctx.triggerSource || "");
+      if (src === "whatsapp_event" || src === "chat_event") {
+        return { ok: false, error: "Pihak eksternal/customer tidak diizinkan mengubah memori permanen AI." };
+      }
+      const agentKey = ctx.agentKey || "coo";
+      const isMgmt = Boolean(ctx.isManagementPrivilege || src === "command" || src === "telegram" || src === "finance_private_wa");
+      if (!isMgmt && agentKey === "finance") {
+        return { ok: false, error: "Aturan/memori Divisi Keuangan (Clara) hanya boleh diubah oleh Direksi atau Finance Manager." };
+      }
+      if (!isMgmt && ctx.researchTeamMember && agentKey !== "content_rd") {
+        return { ok: false, error: "Tim Research & Engineer hanya boleh menyimpan memori riset untuk Kai (R&D)." };
+      }
       const memKey = String(args.memory_key || "").trim().toLowerCase().replace(/[^a-z0-9_]+/g, "_").slice(0, 64);
       const content = String(args.content || "").trim();
       if (!memKey || !content) return { ok: false, error: "memory_key dan content wajib diisi." };
       const category = ["preference", "sop", "report_format", "fact", "correction"].includes(String(args.category || ""))
         ? String(args.category)
         : "preference";
-      const scope = args.scope === "company" ? "company" : "agent";
-      const agentKey = ctx.agentKey || "coo";
+      // Only Management (Director / Finance Manager / CMS Admin) can set company-wide rules; operational/R&D team saves agent-scoped memories only
+      const scope = isMgmt && args.scope === "company" ? "company" : "agent";
       const taughtBy = ctx.executiveName || ctx.researchTeamMember?.name || "Management PILARK";
       const { data, error } = await ctx.adminDb
         .from("ai_office_agent_memories")
@@ -4170,7 +4184,7 @@ export const PILARK_TOOLS: Record<string, ToolDeclaration> = {
 
   agent_forget_memory: {
     name: "agent_forget_memory",
-    description: "Deactivate/remove an outdated learned rule or preference from your persistent memory when Management cancels or changes it.",
+    description: "Deactivate/remove an outdated learned rule or preference from your persistent memory when authorized internal staff cancels or changes it.",
     cms_module: "office",
     parameters: {
       type: "OBJECT",
@@ -4180,13 +4194,29 @@ export const PILARK_TOOLS: Record<string, ToolDeclaration> = {
       },
     },
     execute: async (args, ctx) => {
+      const src = String(ctx.triggerSource || "");
+      if (src === "whatsapp_event" || src === "chat_event") {
+        return { ok: false, error: "Pihak eksternal/customer tidak diizinkan menghapus memori permanen AI." };
+      }
+      const agentKey = ctx.agentKey || "coo";
+      const isMgmt = Boolean(ctx.isManagementPrivilege || src === "command" || src === "telegram" || src === "finance_private_wa");
+      if (!isMgmt && agentKey === "finance") {
+        return { ok: false, error: "Memori Divisi Keuangan (Clara) hanya boleh dihapus oleh Direksi atau Finance Manager." };
+      }
+      if (!isMgmt && ctx.researchTeamMember && agentKey !== "content_rd") {
+        return { ok: false, error: "Tim Research & Engineer hanya boleh menghapus memori riset milik Kai (R&D)." };
+      }
       const memKey = String(args.memory_key || "").trim().toLowerCase();
       if (!memKey) return { ok: false, error: "memory_key wajib diisi." };
-      const { error } = await ctx.adminDb
+      let q = ctx.adminDb
         .from("ai_office_agent_memories")
         .update({ is_active: false, updated_at: new Date().toISOString() })
-        .eq("agent_key", ctx.agentKey || "coo")
+        .eq("agent_key", agentKey)
         .eq("memory_key", memKey);
+      if (!isMgmt) {
+        q = q.eq("scope", "agent");
+      }
+      const { error } = await q;
       if (error) return { ok: false, error: error.message };
       return { ok: true, forgotten: memKey };
     },
