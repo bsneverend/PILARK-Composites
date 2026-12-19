@@ -66,6 +66,8 @@ export interface ToolContext {
   triggerSource?: string;
   executiveWaPhone?: string;
   executiveName?: string;
+  executiveFullName?: string;
+  executiveOdooEmployeeId?: number | null;
   researchTeamMember?: {
     id?: string | null;
     name: string;
@@ -74,6 +76,113 @@ export interface ToolContext {
     canEdit: boolean;
   } | null;
   delegateFn?: (targetAgentKey: string, title: string, instruction: string, priority?: string) => Promise<Record<string, unknown>>;
+}
+
+function isManagementCaller(ctx: ToolContext): boolean {
+  return Boolean(
+    ctx.isManagementPrivilege ||
+      ctx.triggerSource === "command" ||
+      ctx.triggerSource === "telegram" ||
+      ctx.triggerSource === "finance_private_wa",
+  );
+}
+
+function isEmployeeOwnedPrf(prf: Record<string, unknown>, ctx: ToolContext): boolean {
+  const normPhone = normalizeWaPhone(ctx.executiveWaPhone || "");
+  const src = String(prf.created_by_source || "").trim().toLowerCase();
+  if (normPhone && src === `employee_wa:${normPhone}`) return true;
+  const reqName = String(prf.requester_name || "").trim().toLowerCase();
+  const fullName = String(ctx.executiveFullName || ctx.executiveName || "")
+    .replace(/\b(pak|bapak|ibu|bu|pak\/bu|mas|mbak)\b/gi, " ")
+    .replace(/[^a-z0-9\s]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .toLowerCase();
+  if (!reqName || !fullName) return false;
+  if (reqName.includes(fullName)) return true;
+  const tokens = fullName.split(" ").filter((t) => t.length >= 3);
+  return tokens.length > 0 && tokens.every((t) => reqName.includes(t));
+}
+
+async function getEmployeeOwnedOdooTargets(ctx: ToolContext): Promise<{
+  expenseIds: Set<number>;
+  billIds: Set<number>;
+  allowedPairs: Set<string>;
+}> {
+  const expenseIds = new Set<number>();
+  const billIds = new Set<number>();
+  const normPhone = normalizeWaPhone(ctx.executiveWaPhone || "");
+  const cleanName = String(ctx.executiveFullName || ctx.executiveName || "")
+    .replace(/\b(pak|bapak|ibu|bu|pak\/bu|mas|mbak)\b/gi, " ")
+    .replace(/[^a-z0-9\s]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+
+  // 1. Odoo hr.expense records belonging to this employee
+  try {
+    let empId = Number(ctx.executiveOdooEmployeeId || 0) || 0;
+    if (!empId && normPhone) {
+      const { data: dirRow } = await ctx.adminDb
+        .from("employee_whatsapp_directory")
+        .select("odoo_employee_id")
+        .eq("wa_phone", normPhone)
+        .maybeSingle();
+      if (dirRow?.odoo_employee_id) empId = Number(dirRow.odoo_employee_id);
+    }
+    const domain: unknown[] = empId > 0
+      ? [["employee_id", "=", empId]]
+      : cleanName
+      ? [["employee_id.name", "ilike", cleanName]]
+      : [];
+    if (domain.length > 0) {
+      const expRes = await odooReadRecords({
+        model: "hr.expense",
+        domain,
+        fields: ["id", "name"],
+        limit: 120,
+      });
+      if (expRes.ok && Array.isArray(expRes.records)) {
+        for (const r of expRes.records as Array<Record<string, unknown>>) {
+          const id = Number(r.id || 0);
+          if (id > 0) expenseIds.add(id);
+        }
+      }
+    }
+  } catch (e) {
+    console.warn("getEmployeeOwnedOdooTargets hr.expense lookup warning:", e);
+  }
+
+  // 2. Reimbursement logs & PRFs submitted by this employee
+  if (normPhone) {
+    const [{ data: logRows }, { data: prfRows }] = await Promise.all([
+      ctx.adminDb
+        .from("employee_reimbursement_wa_logs")
+        .select("odoo_expense_id")
+        .eq("wa_phone", normPhone)
+        .not("odoo_expense_id", "is", null)
+        .limit(120),
+      ctx.adminDb
+        .from("payment_request_forms")
+        .select("requester_name, created_by_source, odoo_bill_id")
+        .not("odoo_bill_id", "is", null)
+        .limit(100),
+    ]);
+    for (const l of (logRows || []) as Array<Record<string, unknown>>) {
+      const id = Number(l.odoo_expense_id || 0);
+      if (id > 0) expenseIds.add(id);
+    }
+    for (const p of (prfRows || []) as Array<Record<string, unknown>>) {
+      if (isEmployeeOwnedPrf(p, ctx)) {
+        const bid = Number(p.odoo_bill_id || 0);
+        if (bid > 0) billIds.add(bid);
+      }
+    }
+  }
+
+  const allowedPairs = new Set<string>();
+  for (const id of expenseIds) allowedPairs.add(`hr.expense:${id}`);
+  for (const id of billIds) allowedPairs.add(`account.move:${id}`);
+  return { expenseIds, billIds, allowedPairs };
 }
 
 export interface ToolDeclaration {
@@ -1407,7 +1516,67 @@ export const PILARK_TOOLS: Record<string, ToolDeclaration> = {
         limit: { type: "INTEGER", description: "Max attachments to return (default 20)." },
       },
     },
-    execute: async (args) => {
+    execute: async (args, ctx) => {
+      if (!isManagementCaller(ctx)) {
+        const owned = await getEmployeeOwnedOdooTargets(ctx);
+        const expIds = Array.from(owned.expenseIds);
+        const billIds = Array.from(owned.billIds);
+        if (expIds.length === 0 && billIds.length === 0) {
+          return {
+            ok: true,
+            scope: "employee_own_only",
+            attachments_count: 0,
+            attachments: [],
+            note: "Belum ada lampiran bukti transaksi untuk reimbursement atau pengajuan atas nama Anda di Odoo.",
+          };
+        }
+        const searchKw = String(args.search || "").trim().toLowerCase();
+        const lim = Math.min(Math.max(Number(args.limit || 20), 1), 40);
+        const allAtts: Array<Record<string, unknown>> = [];
+        const fetchModelAtts = async (model: string, ids: number[]) => {
+          if (ids.length === 0) return;
+          const res = await odooReadRecords({
+            model: "ir.attachment",
+            domain: [
+              ["res_model", "=", model],
+              ["res_id", "in", ids.slice(0, 80)],
+            ],
+            fields: ["id", "name", "mimetype", "file_size", "res_model", "res_id", "res_name", "create_date"],
+            limit: 60,
+          });
+          if (res.ok && Array.isArray(res.records)) {
+            for (const r of res.records as Array<Record<string, unknown>>) {
+              const mime = String(r.mimetype || "").toLowerCase();
+              if (!/pdf|image\/|excel|spreadsheet|word|csv/i.test(mime)) continue;
+              if (searchKw) {
+                const hay = `${String(r.name || "")} ${String(r.res_name || "")}`.toLowerCase();
+                if (!hay.includes(searchKw)) continue;
+              }
+              allAtts.push({
+                attachment_id: Number(r.id),
+                name: String(r.name || ""),
+                mimetype: String(r.mimetype || ""),
+                file_size: Number(r.file_size || 0),
+                res_model: String(r.res_model || model),
+                res_id: Number(r.res_id || 0),
+                res_name: String(r.res_name || ""),
+                create_date: String(r.create_date || ""),
+              });
+            }
+          }
+        };
+        await Promise.all([
+          fetchModelAtts("hr.expense", expIds),
+          fetchModelAtts("account.move", billIds),
+        ]);
+        allAtts.sort((a, b) => String(b.create_date || "").localeCompare(String(a.create_date || "")));
+        return {
+          ok: true,
+          scope: "employee_own_only",
+          attachments_count: allAtts.slice(0, lim).length,
+          attachments: allAtts.slice(0, lim),
+        };
+      }
       return await odooSearchAttachments({
         search: args.search ? String(args.search) : null,
         res_model: args.res_model ? String(args.res_model) : null,
@@ -1420,7 +1589,7 @@ export const PILARK_TOOLS: Record<string, ToolDeclaration> = {
   odoo_send_attachment_wa: {
     name: "odoo_send_attachment_wa",
     description:
-      "Download a real PDF, image, or document attachment from Odoo (by attachment_id from odoo_list_attachments) and ACTUALLY send the file directly into the current private Management / Finance Manager WhatsApp chat.",
+      "Download a real PDF, image, or document attachment from Odoo (by attachment_id from odoo_list_attachments) and ACTUALLY send the file directly into the current authorized WhatsApp chat (strictly scoped to own reimbursements/inputs for non-management employees).",
     cms_module: "finance",
     parameters: {
       type: "OBJECT",
@@ -1435,13 +1604,24 @@ export const PILARK_TOOLS: Record<string, ToolDeclaration> = {
       if (!ctx.privateMode || !targetPhone) {
         return {
           ok: false,
-          error: "Pengiriman lampiran dokumen Odoo hanya diizinkan pada chat WhatsApp private Manajemen / Finance Manager.",
+          error: "Pengiriman lampiran dokumen Odoo hanya diizinkan pada chat WhatsApp internal terotorisasi.",
         };
       }
       const attId = Math.round(Number(args.attachment_id || 0));
       const dl = await odooDownloadAttachmentBinary(attId);
       if (!dl.ok || !dl.bytes) {
         return { ok: false, error: dl.error || `Gagal mengunduh attachment #${attId} dari Odoo.` };
+      }
+
+      if (!isManagementCaller(ctx)) {
+        const owned = await getEmployeeOwnedOdooTargets(ctx);
+        const pairKey = `${String(dl.res_model || "")}:${Number(dl.res_id || 0)}`;
+        if (!owned.allowedPairs.has(pairKey)) {
+          return {
+            ok: false,
+            error: "Akses ditolak: Anda hanya dapat meminta dokumen/bukti transaksi untuk reimbursement atas nama Anda sendiri atau transaksi yang Anda input sendiri.",
+          };
+        }
       }
 
       const channel = ctx.agentKey === "finance" && targetPhone === getFinanceManagerConfig().phone
@@ -1709,39 +1889,48 @@ export const PILARK_TOOLS: Record<string, ToolDeclaration> = {
     execute: async (args, ctx) => {
       const q = String(args.search || "").trim().toLowerCase();
       const st = String(args.status || "all").toLowerCase();
+      const isMgmt = isManagementCaller(ctx);
       const [prfRes, poRes, nextNoRes] = await Promise.all([
         ctx.adminDb
           .from("payment_request_forms")
           .select("*")
           .order("prf_date", { ascending: false })
           .order("created_at", { ascending: false })
-          .limit(50),
-        ctx.adminDb
-          .from("purchase_orders")
-          .select("id, order_no, status, quotation_date, total_amount, subtotal, tax_amount, payment_terms, accounting_partners(id, name)")
-          .eq("status", "purchase_order")
-          .order("quotation_date", { ascending: false })
-          .limit(20),
+          .limit(80),
+        isMgmt
+          ? ctx.adminDb
+              .from("purchase_orders")
+              .select("id, order_no, status, quotation_date, total_amount, subtotal, tax_amount, payment_terms, accounting_partners(id, name)")
+              .eq("status", "purchase_order")
+              .order("quotation_date", { ascending: false })
+              .limit(20)
+          : Promise.resolve({ data: [] }),
         ctx.adminDb.rpc("preview_payment_request_form_no"),
       ]);
       const allPrfs = (prfRes.data || []).filter((r: any) => {
+        if (!isMgmt && !isEmployeeOwnedPrf(r, ctx)) return false;
         if (st !== "all" && String(r.status || "").toLowerCase() !== st) return false;
         if (q && !JSON.stringify(r).toLowerCase().includes(q)) return false;
         return true;
       });
       return {
         ok: true,
+        scope: isMgmt ? "all" : "employee_own_only",
         next_document_register_prf_no: nextNoRes.data || null,
         prf_count: allPrfs.length,
         prfs: allPrfs,
-        confirmed_purchase_orders: (poRes.data || []).map((p: any) => ({
-          id: p.id,
-          order_no: p.order_no,
-          vendor: p.accounting_partners?.name || null,
-          partner_id: p.accounting_partners?.id || null,
-          total_amount: Number(p.total_amount || 0),
-          payment_terms: p.payment_terms || null,
-        })),
+        ...(isMgmt
+          ? {
+              confirmed_purchase_orders: (poRes.data || []).map((p: any) => ({
+                id: p.id,
+                order_no: p.order_no,
+                vendor: p.accounting_partners?.name || null,
+                partner_id: p.accounting_partners?.id || null,
+                total_amount: Number(p.total_amount || 0),
+                payment_terms: p.payment_terms || null,
+              })),
+            }
+          : {}),
       };
     },
   },
@@ -1785,6 +1974,8 @@ export const PILARK_TOOLS: Record<string, ToolDeclaration> = {
       },
     },
     execute: async (args, ctx) => {
+      const isMgmt = isManagementCaller(ctx);
+      const normPhone = normalizeWaPhone(ctx.executiveWaPhone || "");
       const todayWib = new Intl.DateTimeFormat("en-CA", {
         timeZone: "Asia/Jakarta",
         year: "numeric",
@@ -1851,6 +2042,9 @@ export const PILARK_TOOLS: Record<string, ToolDeclaration> = {
           .eq("id", existingId)
           .maybeSingle();
         if (curErr || !cur) return { ok: false, error: "PRF tidak ditemukan." };
+        if (!isMgmt && !isEmployeeOwnedPrf(cur, ctx)) {
+          return { ok: false, error: "Anda hanya dapat mengedit draft PRF yang Anda buat sendiri." };
+        }
         if (String(cur.status || "") !== "draft") {
           return { ok: false, error: `PRF ${cur.prf_no} berstatus '${cur.status}' (bukan Draft) sehingga tidak bisa diedit langsung.` };
         }
@@ -1904,6 +2098,10 @@ export const PILARK_TOOLS: Record<string, ToolDeclaration> = {
 
       const stage = String(args.payment_stage || (args.request_category === "po_dp" ? "DP" : args.request_category === "po_pelunasan" ? "PELUNASAN" : "FULL"));
       const cat = String(args.request_category || (poRow ? (stage.toUpperCase() === "DP" ? "po_dp" : "po_pelunasan") : "vendor_payment"));
+      const ownerRequester = !isMgmt
+        ? String(ctx.executiveFullName || ctx.executiveName || "Operational PILARK").trim()
+        : String(args.requester_name || ctx.executiveFullName || ctx.executiveName || "Finance PILARK").trim();
+      const createdBySource = !isMgmt && normPhone ? `employee_wa:${normPhone}` : "clara_wa";
 
       const insertRow = {
         prf_no: String(prfNo),
@@ -1927,13 +2125,13 @@ export const PILARK_TOOLS: Record<string, ToolDeclaration> = {
         reference_no: args.reference_no ? String(args.reference_no).trim() : (args.odoo_bill_name ? String(args.odoo_bill_name).trim() : null),
         items: parsedItems,
         notes: args.notes ? String(args.notes).trim() : null,
-        requester_name: String(args.requester_name || ctx.executiveName || "Finance PILARK").trim(),
-        department: String(args.department || "Finance & Accounting").trim(),
+        requester_name: ownerRequester,
+        department: String(args.department || (isMgmt ? "Finance & Accounting" : "Operational")).trim(),
         status: "draft",
-        prepared_by: "Clara — Finance Controller",
+        prepared_by: isMgmt ? "Clara — Finance Controller" : ownerRequester,
         odoo_bill_id: args.odoo_bill_id ? Number(args.odoo_bill_id) : null,
         odoo_bill_name: args.odoo_bill_name ? String(args.odoo_bill_name).trim() : null,
-        created_by_source: "clara_wa",
+        created_by_source: createdBySource,
       };
 
       const { data: created, error: insErr } = await ctx.adminDb
@@ -1973,7 +2171,7 @@ export const PILARK_TOOLS: Record<string, ToolDeclaration> = {
     execute: async (args, ctx) => {
       const targetPhone = ctx.executiveWaPhone || "";
       if (!ctx.privateMode || !targetPhone) {
-        return { ok: false, error: "Pengiriman PDF PRF hanya diizinkan pada chat WhatsApp private Manajemen / Finance Manager." };
+        return { ok: false, error: "Pengiriman PDF PRF hanya diizinkan pada chat WhatsApp internal terotorisasi." };
       }
       let q = ctx.adminDb.from("payment_request_forms").select("*");
       if (args.prf_id) q = q.eq("id", String(args.prf_id));
@@ -1982,6 +2180,13 @@ export const PILARK_TOOLS: Record<string, ToolDeclaration> = {
 
       const { data: prf, error } = await q.limit(1).maybeSingle();
       if (error || !prf) return { ok: false, error: `PRF tidak ditemukan (${args.prf_no || args.prf_id}).` };
+
+      if (!isManagementCaller(ctx) && !isEmployeeOwnedPrf(prf as Record<string, unknown>, ctx)) {
+        return {
+          ok: false,
+          error: "Akses ditolak: Anda hanya dapat membuka atau mengunduh PDF Payment Request Form (PRF) yang Anda buat sendiri.",
+        };
+      }
 
       const rendered = await generateOfficialPrfPdfAndPng(ctx.adminDb, prf as PrfRecord, {
         includeOdooAttachment: args.include_odoo_attachment !== false,
@@ -2039,7 +2244,7 @@ export const PILARK_TOOLS: Record<string, ToolDeclaration> = {
   prf_update_status: {
     name: "prf_update_status",
     description:
-      "Update status of a Payment Request Form (PRF) in PILARK CMS ('submitted', 'approved', 'paid', 'rejected', 'cancelled') and optionally record Odoo payment reference. GUARDRAIL: ONLY set 'approved' or 'paid' when Management (Pak Bagus) or Finance Manager (Ibu Ayu) explicitly instructs/approves it in this conversation!",
+      "Update status of a Payment Request Form (PRF) in PILARK CMS ('submitted', 'approved', 'paid', 'rejected', 'cancelled') and optionally record Odoo payment reference. GUARDRAIL: Approval PRF ONLY by Finance Manager (or authorized Director/CMS Admin). Regular employees CANNOT approve or change PRF status!",
     cms_module: "finance",
     parameters: {
       type: "OBJECT",
@@ -2048,14 +2253,33 @@ export const PILARK_TOOLS: Record<string, ToolDeclaration> = {
         prf_no: { type: "STRING", description: "Official PRF number e.g. 'PRF.022.1812.26'." },
         prf_id: { type: "STRING", description: "Or PRF UUID." },
         status: { type: "STRING", enum: ["draft", "submitted", "approved", "paid", "rejected", "cancelled"] },
-        actor_name: { type: "STRING", description: "Who reviewed/approved/paid (e.g. 'Ibu Ayu' or 'Pak Bagus')." },
+        actor_name: { type: "STRING", description: "Who reviewed/approved/paid." },
         odoo_payment_name: { type: "STRING", description: "Optional Odoo payment code e.g. 'PBNK1/2026/12/0001'." },
         payment_reference: { type: "STRING", description: "Optional bank transfer reference." },
       },
     },
     execute: async (args, ctx) => {
-      if (!ctx.privateMode) {
-        return { ok: false, error: "Perubahan status PRF hanya diizinkan dari jalur resmi Manajemen / Finance Manager." };
+      if (!ctx.privateMode || !isManagementCaller(ctx)) {
+        return {
+          ok: false,
+          error: "Akses ditolak: Approval / perubahan status PRF hanya dapat dilakukan oleh Finance Manager.",
+        };
+      }
+      const newStatus = String(args.status || "").toLowerCase();
+      const normPhone = normalizeWaPhone(ctx.executiveWaPhone || "");
+      const isFinMgr = Boolean(
+        ctx.triggerSource === "finance_private_wa" ||
+          (normPhone && normPhone === getFinanceManagerConfig().phone),
+      );
+      if (
+        (newStatus === "approved" || newStatus === "paid") &&
+        ctx.triggerSource === "executive_private_wa" &&
+        !isFinMgr
+      ) {
+        return {
+          ok: false,
+          error: "Sesuai SOP PILARK, persetujuan (approval) Payment Request Form hanya dilakukan oleh Finance Manager. Silakan koordinasikan dengan Finance Manager untuk approval PRF ini.",
+        };
       }
       let q = ctx.adminDb.from("payment_request_forms").select("*");
       if (args.prf_id) q = q.eq("id", String(args.prf_id));
@@ -2065,7 +2289,6 @@ export const PILARK_TOOLS: Record<string, ToolDeclaration> = {
       const { data: cur, error } = await q.limit(1).maybeSingle();
       if (error || !cur) return { ok: false, error: "PRF tidak ditemukan." };
 
-      const newStatus = String(args.status || "").toLowerCase();
       const actor = String(args.actor_name || ctx.executiveName || "Manajemen PILARK").trim();
       const nowIso = new Date().toISOString();
       const patch: Record<string, unknown> = { status: newStatus, updated_at: nowIso };

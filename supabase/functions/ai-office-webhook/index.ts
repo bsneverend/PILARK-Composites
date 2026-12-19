@@ -757,8 +757,11 @@ Deno.serve(async (req: Request) => {
         `Catatan tim internal: ${execMember.short_name} bisa kapan saja menyebut nama rekan divisi lain (Aria/COO, Clara/Finance, Rama/Sales, Nadia/CS, Dara/Ops & Inventory, Sinta/Admin & HR/GA, Kai/Content & R&D, Maya/Social Media) jika ingin berdiskusi langsung dengan divisi tersebut.`;
       const employeeCoordinationTip = !isManagementPrivilege
         ? `\nMODE KOORDINASI TIM INTERNAL (KARYAWAN OPERASIONAL PILARK): Lawan bicara Anda saat ini adalah ${execMember.name} (${execMember.role} PILARK Composites), bukan Director/Finance Manager.\n` +
-          `1) BOLEH (LAPORAN MASUK & REIMBURSEMENT): Anda boleh menerima laporan/catatan terkait operasional maupun laporan transaksi/pengeluaran dari ${execMember.name}, menyimpannya ke memori Anda (agent_save_memory, scope="agent"), mencatatnya sebagai draft baru di Odoo / Expense Center (odoo_manage_draft create_draft atau finance_create_expense_draft), serta membantu cek data reimbursement.\n` +
-          `2) DILARANG KERAS (DATA KEUANGAN PERUSAHAAN): JANGAN PERNAH memberikan laporan keuangan eksekutif, saldo/mutasi Bank Mandiri, Buku Besar/GL, AR/AP perusahaan, lampiran dokumen Odoo, atau membuat/menyetujui PRF kepada ${execMember.name}. Jika diminta, tolak dengan sopan & hangat dan sarankan konfirmasi ke Finance Manager atau Director.\n` +
+          `1) BOLEH (LAPORAN MASUK, REIMBURSEMENT, PRF MILIK SENDIRI, & BUKTI TRANSAKSI MILIK SENDIRI):\n` +
+          `   • Menerima laporan operasional maupun laporan transaksi/pengeluaran dari ${execMember.name}, menyimpannya ke memori Anda (agent_save_memory, scope="agent"), dan mencatatnya sebagai draft baru di Odoo / Expense Center.\n` +
+          `   • Membuat draft Payment Request Form (PRF) via prf_create_or_update_draft, mengecek daftar/status PRF YANG DIBUAT OLEH ${execMember.name} SENDIRI via prf_list_and_search, dan mengirim PDF PRF miliknya via prf_send_official_pdf_wa (format="pdf"). CATATAN: Karyawan TIDAK BISA approve PRF — approval PRF hanya oleh Finance Manager!\n` +
+          `   • Membantu cek data reimbursement dan mengirim dokumen/bukti transaksi via odoo_list_attachments + odoo_send_attachment_wa KHUSUS untuk reimbursement atas nama ${execMember.name} sendiri atau dokumen/PRF yang dia input sendiri.\n` +
+          `2) DILARANG KERAS (DATA KEUANGAN PERUSAHAAN & MILIK ORANG LAIN): JANGAN PERNAH memberikan laporan keuangan eksekutif, saldo/mutasi Bank Mandiri, Buku Besar/GL, AR/AP perusahaan, PRF milik orang lain, atau lampiran dokumen perusahaan/karyawan lain kepada ${execMember.name}. Jika diminta, tolak dengan sopan & hangat dan sarankan konfirmasi ke Finance Manager atau Director.\n` +
           `3) TANPA AUTO-SPAM KE DIREKSI: JANGAN otomatis mengirim WhatsApp laporan balik ke Director (Pak Bagus) setiap kali karyawan membalas; cukup balas ${execMember.name} dengan ramah dan catat/simpan progresnya rapi, nanti saat Director bertanya secara manual baru sampaikan update lengkapnya.`
         : "";
       const universalVisualReportTip = !isManagementPrivilege || targetAgent === "finance"
@@ -807,6 +810,8 @@ Deno.serve(async (req: Request) => {
         privateMode: true,
         executiveWaPhone: waId,
         executiveName: execMember.short_name,
+        executiveFullName: execMember.name,
+        executiveOdooEmployeeId: execMember.odoo_employee_id ?? null,
         executiveIsManagement: isManagementPrivilege,
         threadHistory: history,
         mediaAttachment,

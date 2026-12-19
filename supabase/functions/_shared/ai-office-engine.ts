@@ -44,6 +44,8 @@ export interface RunAgentOptions {
   privateMode?: boolean;
   executiveWaPhone?: string;
   executiveName?: string;
+  executiveFullName?: string;
+  executiveOdooEmployeeId?: number | null;
   executiveIsManagement?: boolean;
   researchTeamMember?: {
     id?: string | null;
@@ -457,9 +459,13 @@ export async function runAgentTask(opts: RunAgentOptions): Promise<RunAgentResul
     (isManagementPrivilege ||
       (isResearchTeamChannel && agent.agent_key === "content_rd") ||
       (isInternalOperationalEmployee && agent.agent_key !== "finance"));
+  const canUseScopedEmployeePrfAndDocs =
+    isPrivate &&
+    isInternalOperationalEmployee &&
+    agent.agent_key === "finance";
   const extraPrivateTools = [
     ...(isExecPrivateChannel ? ["executive_send_private_wa"] : []),
-    ...(canUsePrivateOdooAttachments ? ["odoo_list_attachments", "odoo_send_attachment_wa"] : []),
+    ...(canUsePrivateOdooAttachments || canUseScopedEmployeePrfAndDocs ? ["odoo_list_attachments", "odoo_send_attachment_wa"] : []),
     ...(canUseExecutiveFinanceReport
       ? [
           "finance_send_executive_report_wa",
@@ -469,6 +475,13 @@ export async function runAgentTask(opts: RunAgentOptions): Promise<RunAgentResul
           "prf_create_or_update_draft",
           "prf_send_official_pdf_wa",
           "prf_update_status",
+        ]
+      : []),
+    ...(canUseScopedEmployeePrfAndDocs
+      ? [
+          "prf_list_and_search",
+          "prf_create_or_update_draft",
+          "prf_send_official_pdf_wa",
         ]
       : []),
     ...(canUseUniversalVisualReport ? ["pilark_send_executive_report_wa"] : []),
@@ -492,11 +505,6 @@ export async function runAgentTask(opts: RunAgentOptions): Promise<RunAgentResul
     "odoo_create_record",
     "odoo_update_record",
     "odoo_delete_record",
-    "odoo_list_attachments",
-    "odoo_send_attachment_wa",
-    "prf_list_and_search",
-    "prf_create_or_update_draft",
-    "prf_send_official_pdf_wa",
     "prf_update_status",
   ]);
   const baseFiltered = (agent.agent_key === "finance"
@@ -506,6 +514,7 @@ export async function runAgentTask(opts: RunAgentOptions): Promise<RunAgentResul
     if (!canSaveMemory && n === "agent_save_memory") return false;
     if (!canForgetMemory && n === "agent_forget_memory") return false;
     if ((isInternalOperationalEmployee || isResearchTeamChannel) && EMPLOYEE_RESTRICTED_TOOLS.has(n)) return false;
+    if (isResearchTeamChannel && (n.startsWith("prf_") || n === "odoo_list_attachments" || n === "odoo_send_attachment_wa")) return false;
     return true;
   });
   const allowedToolNames = isExecPrivateChannel
@@ -591,6 +600,8 @@ OPERATIONAL & HUMAN-FIRST COMMUNICATION STANDARD (PILARK COMPOSITES):
     triggerSource: opts.triggerSource || "command",
     executiveWaPhone: opts.executiveWaPhone,
     executiveName: opts.executiveName,
+    executiveFullName: opts.executiveFullName,
+    executiveOdooEmployeeId: opts.executiveOdooEmployeeId ?? null,
     researchTeamMember: opts.researchTeamMember ?? null,
     delegateFn: async (targetAgentKey, title, instruction, priority = "normal") => {
       if (depth >= 1) {

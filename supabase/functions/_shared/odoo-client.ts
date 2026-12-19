@@ -675,6 +675,7 @@ export async function odooDownloadAttachmentBinary(attachmentId: number): Promis
   mimetype?: string;
   bytes?: Uint8Array;
   res_model?: string;
+  res_id?: number;
   res_name?: string;
   error?: string;
 }> {
@@ -740,6 +741,7 @@ export async function odooDownloadAttachmentBinary(attachmentId: number): Promis
     mimetype: String(att.mimetype || "application/pdf"),
     bytes,
     res_model: String(att.res_model || ""),
+    res_id: Number(att.res_id || 0),
     res_name: String(att.res_name || ""),
   };
 }
