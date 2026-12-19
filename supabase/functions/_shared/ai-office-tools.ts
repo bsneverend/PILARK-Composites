@@ -1824,6 +1824,7 @@ export const PILARK_TOOLS: Record<string, ToolDeclaration> = {
         customTitle: args.custom_title ? String(args.custom_title) : null,
         customSubtitle: args.custom_subtitle ? String(args.custom_subtitle) : null,
         includeSignature,
+        generatePreviewPng: deliveryFmt === "image" || deliveryFmt === "both",
       });
 
       if (rendered.itemCount === 0) {

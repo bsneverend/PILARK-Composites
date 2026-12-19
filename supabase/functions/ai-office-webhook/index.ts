@@ -310,6 +310,7 @@ Deno.serve(async (req: Request) => {
         );
       }
       const reportType = rawType;
+      const wantPdf = String(body?.output || "png").toLowerCase() === "pdf";
       const rendered = await generateExecutiveFinanceReport(adminDb, {
         reportType,
         employeeName: body?.employee_name ? String(body.employee_name) : null,
@@ -327,8 +328,8 @@ Deno.serve(async (req: Request) => {
         customTitle: body?.custom_title ? String(body.custom_title) : null,
         customSubtitle: body?.custom_subtitle ? String(body.custom_subtitle) : null,
         includeSignature: body?.include_signature === false ? false : true,
+        generatePreviewPng: !wantPdf,
       });
-      const wantPdf = String(body?.output || "png").toLowerCase() === "pdf";
       return new Response(wantPdf ? rendered.pdfBytes : rendered.previewPngBytes, {
         status: 200,
         headers: {
@@ -340,6 +341,32 @@ Deno.serve(async (req: Request) => {
           "X-Ledger-Pages": String(rendered.ledgerPageCount),
           "X-Receipt-Pages": String(rendered.receiptPagesAdded),
           "X-Merged-Pdf-Pages": String(rendered.mergedPdfPagesAdded),
+        },
+      });
+    }
+
+    if (channel === "render_custom_pdf_preview") {
+      const { generateFlexibleCustomPdf } = await import("../_shared/finance-visual-report.ts");
+      const rendered = await generateFlexibleCustomPdf(adminDb, {
+        title: String(body?.title || "Laporan Khusus PILARK Composites"),
+        subtitle: body?.subtitle ? String(body.subtitle) : null,
+        kicker: body?.kicker ? String(body.kicker) : null,
+        divisionLabel: body?.division_label ? String(body.division_label) : "Finance & Accounting Control Division",
+        columns: Array.isArray(body?.columns) ? body.columns : [{ label: "ITEM" }, { label: "NILAI", align: "right" }],
+        rows: Array.isArray(body?.rows) ? body.rows : [],
+        kpis: Array.isArray(body?.kpis) ? body.kpis : [],
+        summaryFooter: body?.summary_footer || null,
+        notes: Array.isArray(body?.notes) ? body.notes : [],
+        includeSignature: body?.include_signature !== false,
+        filenameSlug: body?.filename_slug ? String(body.filename_slug) : "preview-custom",
+      });
+      return new Response(rendered.pdfBytes, {
+        status: 200,
+        headers: {
+          ...corsHeaders,
+          "Content-Type": "application/pdf",
+          "X-Report-Filename": rendered.pdfFilename,
+          "X-Page-Count": String(rendered.pageCount),
         },
       });
     }

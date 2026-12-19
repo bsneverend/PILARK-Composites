@@ -534,6 +534,513 @@ function renderSvgToPng(svg: string, fontBuffers: Uint8Array[], targetWidth = 13
   return copy;
 }
 
+function drawPilarkVectorLogo(page: any, x: number, yBottom: number, size: number) {
+  // Crisp geometric PILARK Composites vector emblem (zero raster blur at any zoom!)
+  const s = size / 512;
+  page.drawRectangle({
+    x,
+    y: yBottom,
+    width: size,
+    height: size,
+    color: rgb(0.043, 0.133, 0.224),
+    borderColor: rgb(0.118, 0.294, 0.447),
+    borderWidth: Math.max(0.8, 10 * s),
+  });
+  // Exact PILARK "P" emblem vector path (SVG coordinates top-down; drawSvgPath uses top-left anchor)
+  try {
+    page.drawSvgPath(
+      "M91 336V180l62-53h215l53 42v70l-56 41H169l48-46h125l19-16v-31l-19-15H173l-21 20v144H91z",
+      {
+        x,
+        y: yBottom + size,
+        scale: s,
+        color: rgb(1, 1, 1),
+      },
+    );
+  } catch {
+    // Fallback bold P if drawSvgPath ever differs
+    page.drawRectangle({ x: x + 95 * s, y: yBottom + 170 * s, width: 65 * s, height: 215 * s, color: rgb(1, 1, 1) });
+    page.drawRectangle({ x: x + 150 * s, y: yBottom + 295 * s, width: 225 * s, height: 90 * s, color: rgb(1, 1, 1) });
+  }
+  // Signature PILARK cyan underline bar
+  page.drawRectangle({
+    x: x + 126 * s,
+    y: yBottom + (512 - 445) * s,
+    width: 260 * s,
+    height: 28 * s,
+    color: rgb(0.031, 0.651, 0.91),
+  });
+}
+
+function drawVectorFinanceFirstPage(opts: {
+  pdfDoc: PDFDocument;
+  helvBold: any;
+  helvReg: any;
+  totalLedgerPages: number;
+  isLastPage: boolean;
+  title: string;
+  kicker: string;
+  subtitle: string;
+  docRef: string;
+  dateLabel: string;
+  items: FinanceLedgerItem[];
+  allItemsCount: number;
+  grandTotal: number;
+  withReceiptCount: number;
+  partySummary: string;
+  periodSummary: string;
+  categories: Array<{ name: string; total: number; count: number; pct: number }>;
+  showReceiptAppendixNote: boolean;
+  countKpiLabel?: string;
+  amountKpiLabel?: string;
+  partyColHeader?: string;
+  partyKpiLabel?: string;
+  categoryChartTitle?: string;
+  grandTotalLabel?: string;
+  includeSignOff?: boolean;
+}) {
+  const {
+    pdfDoc,
+    helvBold,
+    helvReg,
+    totalLedgerPages,
+    isLastPage,
+    title,
+    kicker,
+    subtitle,
+    docRef,
+    dateLabel,
+    items,
+    allItemsCount,
+    grandTotal,
+    withReceiptCount,
+    partySummary,
+    periodSummary,
+    categories,
+    showReceiptAppendixNote,
+    countKpiLabel = "TOTAL PENGAJUAN",
+    amountKpiLabel = "TOTAL NOMINAL (IDR)",
+    partyColHeader = "PENGAJU",
+    partyKpiLabel = "PENGAJU & PERIODE",
+    categoryChartTitle = "KOMPOSISI BIAYA BERDASARKAN KATEGORI AKUN",
+    grandTotalLabel = "GRAND TOTAL PENGAJUAN",
+    includeSignOff = true,
+  } = opts;
+
+  const page = pdfDoc.addPage([A4_PT_W, A4_PT_H]);
+  const navy = rgb(0.043, 0.133, 0.224);
+  const navyDeep = rgb(0.027, 0.086, 0.145);
+  const gold = rgb(0.773, 0.635, 0.365);
+  const goldText = rgb(0.902, 0.788, 0.514);
+  const cyan = rgb(0.031, 0.651, 0.91);
+  const emerald = rgb(0.063, 0.725, 0.506);
+  const ink = rgb(0.04, 0.12, 0.2);
+  const slate = rgb(0.36, 0.44, 0.52);
+  const muted = rgb(0.5, 0.57, 0.64);
+  const border = rgb(0.84, 0.89, 0.93);
+  const zebra = rgb(0.973, 0.984, 0.992);
+
+  // 1. Luxury Full Navy Corporate Masthead (74pt tall) + Gold/Cyan Split Rule
+  const mastH = 74;
+  page.drawRectangle({ x: 0, y: A4_PT_H - mastH, width: A4_PT_W, height: mastH, color: navyDeep });
+  page.drawRectangle({ x: 0, y: A4_PT_H - mastH - 2.5, width: A4_PT_W * 0.65, height: 2.5, color: gold });
+  page.drawRectangle({ x: A4_PT_W * 0.65, y: A4_PT_H - mastH - 2.5, width: A4_PT_W * 0.35, height: 2.5, color: cyan });
+
+  drawPilarkVectorLogo(page, 26, A4_PT_H - 56, 38);
+
+  page.drawText("PT PANCA INTEGRA LAGUNA REKSA", {
+    x: 74,
+    y: A4_PT_H - 25,
+    size: 7.5,
+    font: helvBold,
+    color: goldText,
+  });
+  page.drawText("PILARK COMPOSITES", {
+    x: 74,
+    y: A4_PT_H - 41,
+    size: 14,
+    font: helvBold,
+    color: rgb(1, 1, 1),
+  });
+  page.drawText("Finance & Accounting Control Division  |  Executive Financial Statement", {
+    x: 74,
+    y: A4_PT_H - 54,
+    size: 7.2,
+    font: helvReg,
+    color: rgb(0.65, 0.77, 0.87),
+  });
+
+  // Right-side badge & document ref
+  const badgeW = 136;
+  page.drawRectangle({
+    x: A4_PT_W - 26 - badgeW,
+    y: A4_PT_H - 31,
+    width: badgeW,
+    height: 15,
+    color: rgb(0.08, 0.2, 0.33),
+    borderColor: gold,
+    borderWidth: 0.6,
+  });
+  const badgeTxt = "CONFIDENTIAL - INTERNAL AUDIT";
+  page.drawText(badgeTxt, {
+    x: A4_PT_W - 26 - badgeW / 2 - helvBold.widthOfTextAtSize(badgeTxt, 6.2) / 2,
+    y: A4_PT_H - 25.5,
+    size: 6.2,
+    font: helvBold,
+    color: goldText,
+  });
+  const refTxt = asciiSafe(`Ref: ${docRef}`);
+  page.drawText(refTxt, {
+    x: A4_PT_W - 26 - helvBold.widthOfTextAtSize(refTxt, 7.8),
+    y: A4_PT_H - 43,
+    size: 7.8,
+    font: helvBold,
+    color: rgb(1, 1, 1),
+  });
+  const printTxt = asciiSafe(`Dicetak: ${dateLabel}  |  LIVE SYNC ODOO 20`);
+  page.drawText(printTxt, {
+    x: A4_PT_W - 26 - helvReg.widthOfTextAtSize(printTxt, 6.8),
+    y: A4_PT_H - 55,
+    size: 6.8,
+    font: helvReg,
+    color: rgb(0.62, 0.84, 0.96),
+  });
+
+  // 2. Title & Subtitle Block
+  const tx = 26;
+  const tw = A4_PT_W - 52;
+  let curY = A4_PT_H - mastH - 18;
+  page.drawText(asciiSafe(trunc(kicker, 88)), {
+    x: tx,
+    y: curY,
+    size: 7.2,
+    font: helvBold,
+    color: rgb(0.64, 0.48, 0.16),
+  });
+  curY -= 17;
+  page.drawText(asciiSafe(trunc(title, 72)), {
+    x: tx,
+    y: curY,
+    size: 14.5,
+    font: helvBold,
+    color: ink,
+  });
+  curY -= 13;
+  page.drawText(asciiSafe(trunc(subtitle, 118)), {
+    x: tx,
+    y: curY,
+    size: 7.6,
+    font: helvReg,
+    color: slate,
+  });
+
+  // 3. 4 Executive KPI Cards (crisp vector boxes with top color accent bars)
+  curY -= 12;
+  const kpiH = 48;
+  const kpiGap = 8;
+  const kpiW = (tw - kpiGap * 3) / 4;
+  const avgAmt = allItemsCount > 0 ? Math.round(grandTotal / allItemsCount) : 0;
+  const proofPct = allItemsCount > 0 ? Math.round((withReceiptCount / allItemsCount) * 100) : 0;
+  const kpiCards = [
+    {
+      accent: navy,
+      label: countKpiLabel,
+      value: `${allItemsCount} Item`,
+      sub: "Data Live Odoo 20 ERP",
+    },
+    {
+      accent: cyan,
+      label: amountKpiLabel,
+      value: formatIdr(grandTotal),
+      sub: allItemsCount > 0 ? `Rata-rata ${formatIdr(avgAmt)} / item` : "0 item",
+    },
+    {
+      accent: gold,
+      label: "KELENGKAPAN BUKTI",
+      value: `${withReceiptCount} / ${allItemsCount} Bukti`,
+      sub: `${proofPct}% Terlampir di Odoo`,
+    },
+    {
+      accent: emerald,
+      label: partyKpiLabel,
+      value: trunc(partySummary, 22),
+      sub: trunc(periodSummary, 28),
+    },
+  ];
+  kpiCards.forEach((k, i) => {
+    const kx = tx + i * (kpiW + kpiGap);
+    page.drawRectangle({
+      x: kx,
+      y: curY - kpiH,
+      width: kpiW,
+      height: kpiH,
+      color: rgb(0.992, 0.996, 1),
+      borderColor: border,
+      borderWidth: 0.7,
+    });
+    page.drawRectangle({ x: kx, y: curY - 2.5, width: kpiW, height: 2.5, color: k.accent });
+    page.drawText(asciiSafe(trunc(k.label, 28)), {
+      x: kx + 9,
+      y: curY - 13,
+      size: 6.3,
+      font: helvBold,
+      color: slate,
+    });
+    const valStr = asciiSafe(k.value);
+    const valSize = valStr.length > 16 ? 10.5 : 12;
+    page.drawText(valStr, {
+      x: kx + 9,
+      y: curY - 30,
+      size: valSize,
+      font: helvBold,
+      color: ink,
+    });
+    page.drawText(asciiSafe(k.sub), {
+      x: kx + 9,
+      y: curY - 41.5,
+      size: 6.6,
+      font: helvReg,
+      color: muted,
+    });
+  });
+
+  // 4. Category Composition Stacked Bar (compact 34pt vector widget)
+  curY -= kpiH + 9;
+  const catBoxH = 34;
+  page.drawRectangle({
+    x: tx,
+    y: curY - catBoxH,
+    width: tw,
+    height: catBoxH,
+    color: rgb(0.982, 0.989, 0.996),
+    borderColor: border,
+    borderWidth: 0.6,
+  });
+  page.drawText(asciiSafe(trunc(categoryChartTitle, 80)), {
+    x: tx + 10,
+    y: curY - 10.5,
+    size: 6.3,
+    font: helvBold,
+    color: slate,
+  });
+  const barX = tx + 10;
+  const barW = tw - 20;
+  const barY = curY - 19;
+  const barH = 5.5;
+  page.drawRectangle({ x: barX, y: barY, width: barW, height: barH, color: rgb(0.9, 0.93, 0.96) });
+  const catPalette = [
+    navy,
+    cyan,
+    gold,
+    emerald,
+    rgb(0.39, 0.45, 0.55),
+  ];
+  const topCats = categories.slice(0, 4);
+  let accBarX = barX;
+  topCats.forEach((cat, ci) => {
+    const segW = Math.max(4, (cat.pct / 100) * barW);
+    const clampedW = Math.min(segW, barX + barW - accBarX);
+    if (clampedW > 0) {
+      page.drawRectangle({ x: accBarX, y: barY, width: clampedW, height: barH, color: catPalette[ci % catPalette.length] });
+      accBarX += clampedW;
+    }
+  });
+  let legX = barX;
+  topCats.slice(0, 3).forEach((cat, ci) => {
+    page.drawRectangle({ x: legX, y: curY - 29.5, width: 5, height: 5, color: catPalette[ci % catPalette.length] });
+    const legTxt = asciiSafe(`${trunc(cat.name, 22)} (${cat.pct}% - ${formatIdr(cat.total)})`);
+    page.drawText(legTxt, { x: legX + 8, y: curY - 29.5, size: 6.4, font: helvReg, color: ink });
+    legX += Math.min(182, helvReg.widthOfTextAtSize(legTxt, 6.4) + 18);
+  });
+
+  // 5. IDENTICAL 7-Column Ledger Table (exact same x-coordinates & styling as Page 2+!)
+  const topY = curY - catBoxH - 10;
+  const headH = 22;
+  const rowH = 26;
+
+  const xNo = tx;
+  const xDate = tx + 22;
+  const xId = tx + 80;
+  const xDesc = tx + 158;
+  const xParty = tx + 342;
+  const xProof = tx + 408;
+  const xAmtR = tx + tw - 8;
+
+  page.drawRectangle({ x: tx, y: topY - headH, width: tw, height: headH, color: navy });
+  const hY = topY - 14.5;
+  page.drawText("NO", { x: xNo + 5, y: hY, size: 7, font: helvBold, color: rgb(0.89, 0.92, 0.95) });
+  page.drawText("TANGGAL", { x: xDate + 2, y: hY, size: 7, font: helvBold, color: rgb(0.89, 0.92, 0.95) });
+  page.drawText("ID ODOO", { x: xId + 18, y: hY, size: 7, font: helvBold, color: rgb(0.89, 0.92, 0.95) });
+  page.drawText("URAIAN TRANSAKSI & KATEGORI", { x: xDesc + 4, y: hY, size: 7, font: helvBold, color: rgb(0.89, 0.92, 0.95) });
+  page.drawText(asciiSafe(trunc(partyColHeader, 12)), { x: xParty + 4, y: hY, size: 7, font: helvBold, color: rgb(0.89, 0.92, 0.95) });
+  page.drawText("LAMPIRAN", { x: xProof + 6, y: hY, size: 7, font: helvBold, color: rgb(0.89, 0.92, 0.95) });
+  const amtHead = "NOMINAL (IDR)";
+  page.drawText(amtHead, {
+    x: xAmtR - helvBold.widthOfTextAtSize(amtHead, 7),
+    y: hY,
+    size: 7,
+    font: helvBold,
+    color: goldText,
+  });
+
+  let curTop = topY - headH;
+  items.forEach((it, idx) => {
+    const rowBottom = curTop - rowH;
+    if (idx % 2 === 1) {
+      page.drawRectangle({ x: tx, y: rowBottom, width: tw, height: rowH, color: zebra });
+    }
+    page.drawLine({ start: { x: tx, y: rowBottom }, end: { x: tx + tw, y: rowBottom }, thickness: 0.5, color: border });
+
+    const rowNum = String(idx + 1);
+    page.drawText(rowNum, { x: xNo + 5, y: rowBottom + 10, size: 7.5, font: helvBold, color: slate });
+    page.drawText(asciiSafe(formatDateId(it.date)), { x: xDate + 2, y: rowBottom + 13.5, size: 7.2, font: helvBold, color: ink });
+    const stLabel = statusBadgeMeta(it.state).label;
+    const isDraft = it.state.toLowerCase() === "draft";
+    page.drawText(asciiSafe(trunc(stLabel, 10)), {
+      x: xDate + 2,
+      y: rowBottom + 4.5,
+      size: 6,
+      font: helvBold,
+      color: isDraft ? rgb(0.65, 0.32, 0.05) : rgb(0.02, 0.42, 0.28),
+    });
+
+    const idCode = asciiSafe(trunc(it.code, 19));
+    const idSize = idCode.length > 13 ? 6.2 : 6.8;
+    page.drawRectangle({ x: xId + 2, y: rowBottom + 6.5, width: 72, height: 13, color: rgb(0.933, 0.957, 0.98) });
+    const idW = helvBold.widthOfTextAtSize(idCode, idSize);
+    page.drawText(idCode, { x: xId + 38 - idW / 2, y: rowBottom + 10.5, size: idSize, font: helvBold, color: navy });
+
+    page.drawText(asciiSafe(trunc(it.title, 40)), { x: xDesc + 4, y: rowBottom + 13.5, size: 7.4, font: helvBold, color: ink });
+    page.drawText(asciiSafe(`Kategori: ${trunc(it.category, 38)}`), { x: xDesc + 4, y: rowBottom + 4.5, size: 6.2, font: helvReg, color: slate });
+    page.drawText(asciiSafe(trunc(it.party, 14)), { x: xParty + 4, y: rowBottom + 10, size: 7, font: helvReg, color: ink });
+
+    const hasProof = it.attachments.length > 0;
+    const hasPdf = it.attachments.some((a) => a.mimetype.toLowerCase().includes("pdf") || a.name.toLowerCase().endsWith(".pdf"));
+    const proofLabel = hasProof ? (it.attachments.length > 1 ? `${it.attachments.length} FILE` : hasPdf ? "PDF" : "STRUK") : "BELUM ADA";
+    const pBg = hasProof ? rgb(0.925, 0.992, 0.961) : rgb(0.996, 0.949, 0.949);
+    const pFg = hasProof ? rgb(0.024, 0.373, 0.275) : rgb(0.6, 0.106, 0.106);
+    page.drawRectangle({ x: xProof + 2, y: rowBottom + 7, width: 48, height: 12, color: pBg });
+    const pW = helvBold.widthOfTextAtSize(proofLabel, 6);
+    page.drawText(proofLabel, { x: xProof + 26 - pW / 2, y: rowBottom + 10.5, size: 6, font: helvBold, color: pFg });
+
+    const amtStr = asciiSafe(formatIdr(it.amount));
+    page.drawText(amtStr, {
+      x: xAmtR - helvBold.widthOfTextAtSize(amtStr, 7.6),
+      y: rowBottom + 10,
+      size: 7.6,
+      font: helvBold,
+      color: ink,
+    });
+    curTop = rowBottom;
+  });
+
+  page.drawRectangle({
+    x: tx,
+    y: curTop,
+    width: tw,
+    height: topY - curTop,
+    borderColor: rgb(0.78, 0.84, 0.9),
+    borderWidth: 0.7,
+  });
+
+  const pageSum = items.reduce((s, x) => s + Number(x.amount || 0), 0);
+  if (isLastPage) {
+    const gtTop = curTop - 10;
+    const gtH = 34;
+    page.drawRectangle({ x: tx, y: gtTop - gtH, width: tw, height: gtH, color: navy });
+    page.drawRectangle({ x: tx, y: gtTop - gtH, width: 4, height: gtH, color: gold });
+    page.drawText(asciiSafe(`${grandTotalLabel} (${allItemsCount} ITEM TERCATAT DI ODOO 20)`), {
+      x: tx + 14,
+      y: gtTop - 13,
+      size: 7.5,
+      font: helvBold,
+      color: goldText,
+    });
+    page.drawText(
+      asciiSafe(
+        `${withReceiptCount} dari ${allItemsCount} transaksi memiliki lampiran bukti digital${showReceiptAppendixNote ? " | Lampiran struk pada halaman berikutnya" : ""}`,
+      ),
+      { x: tx + 14, y: gtTop - 25, size: 7, font: helvReg, color: rgb(0.68, 0.79, 0.88) },
+    );
+    const gtVal = asciiSafe(formatIdr(grandTotal));
+    page.drawText(gtVal, {
+      x: xAmtR - helvBold.widthOfTextAtSize(gtVal, 13),
+      y: gtTop - 21,
+      size: 13,
+      font: helvBold,
+      color: rgb(1, 1, 1),
+    });
+
+    const sigTop = gtTop - gtH - 14;
+    if (includeSignOff && sigTop >= 112) {
+      const sigH = 72;
+      const boxW = (tw - 16) / 3;
+      const signers = [
+        { role: "DISIAPKAN OLEH", name: "Clara", sub: "Finance Controller - PILARK" },
+        { role: "DIPERIKSA & DIVERIFIKASI OLEH", name: "Finance Manager", sub: "PT Panca Integra Laguna Reksa" },
+        { role: "DISETUJUI OLEH", name: "Director", sub: "PT Panca Integra Laguna Reksa" },
+      ];
+      signers.forEach((s, i) => {
+        const sx = tx + i * (boxW + 8);
+        page.drawRectangle({
+          x: sx,
+          y: sigTop - sigH,
+          width: boxW,
+          height: sigH,
+          color: rgb(0.985, 0.992, 0.997),
+          borderColor: border,
+          borderWidth: 0.7,
+        });
+        page.drawText(s.role, { x: sx + 10, y: sigTop - 13, size: 6.3, font: helvBold, color: slate });
+        page.drawLine({
+          start: { x: sx + 10, y: sigTop - 46 },
+          end: { x: sx + boxW - 10, y: sigTop - 46 },
+          thickness: 0.6,
+          color: muted,
+        });
+        page.drawText(s.name, { x: sx + 10, y: sigTop - 58, size: 8.5, font: helvBold, color: ink });
+        page.drawText(s.sub, { x: sx + 10, y: sigTop - 68, size: 6.8, font: helvReg, color: slate });
+      });
+    }
+  } else {
+    const subTop = curTop - 8;
+    page.drawRectangle({ x: tx, y: subTop - 22, width: tw, height: 22, color: rgb(0.945, 0.96, 0.976), borderColor: border, borderWidth: 0.6 });
+    page.drawText(asciiSafe(`SUBTOTAL HALAMAN 1 (${items.length} ITEM)  -  Berlanjut ke halaman berikutnya >>`), {
+      x: tx + 10,
+      y: subTop - 14,
+      size: 7.5,
+      font: helvBold,
+      color: ink,
+    });
+    const subVal = asciiSafe(formatIdr(pageSum));
+    page.drawText(subVal, {
+      x: xAmtR - helvBold.widthOfTextAtSize(subVal, 8.5),
+      y: subTop - 14,
+      size: 8.5,
+      font: helvBold,
+      color: navy,
+    });
+  }
+
+  // Footer matching Page 2+ identically!
+  page.drawLine({ start: { x: 26, y: 34 }, end: { x: A4_PT_W - 26, y: 34 }, thickness: 0.7, color: border });
+  page.drawText("PT Panca Integra Laguna Reksa (PILARK Composites)  |  Live Sync Odoo 20 ERP", {
+    x: 26,
+    y: 21,
+    size: 7,
+    font: helvReg,
+    color: slate,
+  });
+  const ftPg = `Halaman 1 dari ${totalLedgerPages}`;
+  page.drawText(ftPg, {
+    x: A4_PT_W - 26 - helvBold.widthOfTextAtSize(ftPg, 7.5),
+    y: 21,
+    size: 7.5,
+    font: helvBold,
+    color: navy,
+  });
+}
+
 function drawVectorFinanceContinuationPage(opts: {
   pdfDoc: PDFDocument;
   helvBold: any;
@@ -585,28 +1092,32 @@ function drawVectorFinanceContinuationPage(opts: {
   const border = rgb(0.84, 0.89, 0.93);
   const zebra = rgb(0.973, 0.984, 0.992);
 
-  // Sleek Navy Continuation Masthead
-  page.drawRectangle({ x: 0, y: A4_PT_H - 52, width: A4_PT_W, height: 52, color: navy });
-  page.drawRectangle({ x: 0, y: A4_PT_H - 54.5, width: A4_PT_W, height: 2.5, color: gold });
+  // Sleek Navy Continuation Masthead (identical visual family to Page 1)
+  const navyDeep = rgb(0.027, 0.086, 0.145);
+  const cyan = rgb(0.031, 0.651, 0.91);
+  page.drawRectangle({ x: 0, y: A4_PT_H - 52, width: A4_PT_W, height: 52, color: navyDeep });
+  page.drawRectangle({ x: 0, y: A4_PT_H - 54.5, width: A4_PT_W * 0.65, height: 2.5, color: gold });
+  page.drawRectangle({ x: A4_PT_W * 0.65, y: A4_PT_H - 54.5, width: A4_PT_W * 0.35, height: 2.5, color: cyan });
+  drawPilarkVectorLogo(page, 26, A4_PT_H - 41, 30);
   page.drawText("PILARK COMPOSITES  -  LANJUTAN REGISTER KEUANGAN", {
-    x: 26,
+    x: 64,
     y: A4_PT_H - 22,
-    size: 8,
+    size: 7.5,
     font: helvBold,
     color: goldText,
   });
-  page.drawText(asciiSafe(trunc(title, 58)), {
-    x: 26,
-    y: A4_PT_H - 39,
-    size: 11.5,
+  page.drawText(asciiSafe(trunc(title, 54)), {
+    x: 64,
+    y: A4_PT_H - 38,
+    size: 11,
     font: helvBold,
     color: rgb(1, 1, 1),
   });
   const refTxt = asciiSafe(`Ref: ${docRef}`);
   page.drawText(refTxt, {
-    x: A4_PT_W - 26 - helvBold.widthOfTextAtSize(refTxt, 8),
+    x: A4_PT_W - 26 - helvBold.widthOfTextAtSize(refTxt, 7.8),
     y: A4_PT_H - 22,
-    size: 8,
+    size: 7.8,
     font: helvBold,
     color: rgb(1, 1, 1),
   });
@@ -936,6 +1447,7 @@ export async function generateExecutiveFinanceReport(
     customTitle?: string | null;
     customSubtitle?: string | null;
     includeSignature?: boolean;
+    generatePreviewPng?: boolean;
   },
 ): Promise<FinanceReportResult> {
   const { dateLabel, refDate } = getJakartaMeta();
@@ -1733,9 +2245,11 @@ export async function generateExecutiveFinanceReport(
       : "GRAND TOTAL TRANSAKSI",
   };
 
-  // Paginate cleanly: Page 1 (18 rows), Pages 2..N (24 rows/page, leaving generous room for Grand Total + Sign-Off)
-  const FIRST_PAGE_CAP = 18;
-  const CONT_PAGE_CAP = 24;
+  // Paginate cleanly for 100% Native Vector A4 PDF (razor-sharp across Page 1..N, zero overlap):
+  // - Single-page reports (<=15 items): fits all rows + Grand Total + 3-column Sign-Off cleanly on Page 1.
+  // - Multi-page reports (>15 items): Page 1 takes 17 rows + Subtotal, Pages 2..N take up to 21 rows/page so last page ALWAYS fits Grand Total + Sign-Off cleanly.
+  const FIRST_PAGE_CAP = ledgerItems.length <= 15 ? 15 : 17;
+  const CONT_PAGE_CAP = 21;
   const pagesData: Array<{ items: FinanceLedgerItem[]; startIndex: number }> = [];
   if (ledgerItems.length === 0) {
     pagesData.push({ items: [], startIndex: 0 });
@@ -1749,32 +2263,37 @@ export async function generateExecutiveFinanceReport(
   }
 
   const totalLedgerPages = pagesData.length;
-  const fontBuffers = await ensureResvgAndFonts(adminDb);
-  const page1Svg = renderLedgerPageSvg({
-    pageNum: 1,
-    totalLedgerPages,
-    isFirstPage: true,
-    isLastPage: totalLedgerPages === 1,
-    title: reportTitle,
-    kicker,
-    subtitle,
-    docRef,
-    dateLabel,
-    items: pagesData[0].items,
-    startIndex: 0,
-    allItemsCount: ledgerItems.length,
-    grandTotal,
-    withReceiptCount,
-    partySummary: partyKpiValue,
-    periodSummary,
-    categories,
-    includeSignOffOnThisPage: allowSignature && totalLedgerPages === 1 && pagesData[0].items.length <= 14,
-    showReceiptAppendixNote: includeReceipts && withReceiptCount > 0,
-    ...uiLabels,
-  });
-  const previewPngBytes = renderSvgToPng(page1Svg, fontBuffers, 1080);
 
-  // Compile Master Multi-Page A4 PDF via pdf-lib
+  // Optional PNG preview ONLY when caller explicitly asks for PNG (skips resvg-wasm completely on PDF requests!)
+  let previewPngBytes = new Uint8Array(0);
+  if (opts.generatePreviewPng === true) {
+    const fontBuffers = await ensureResvgAndFonts(adminDb);
+    const page1Svg = renderLedgerPageSvg({
+      pageNum: 1,
+      totalLedgerPages,
+      isFirstPage: true,
+      isLastPage: totalLedgerPages === 1,
+      title: reportTitle,
+      kicker,
+      subtitle,
+      docRef,
+      dateLabel,
+      items: pagesData[0].items,
+      startIndex: 0,
+      allItemsCount: ledgerItems.length,
+      grandTotal,
+      withReceiptCount,
+      partySummary: partyKpiValue,
+      periodSummary,
+      categories,
+      includeSignOffOnThisPage: allowSignature && totalLedgerPages === 1 && pagesData[0].items.length <= 14,
+      showReceiptAppendixNote: includeReceipts && withReceiptCount > 0,
+      ...uiLabels,
+    });
+    previewPngBytes = renderSvgToPng(page1Svg, fontBuffers, 1080);
+  }
+
+  // Compile Master Multi-Page A4 PDF via 100% Native Vector pdf-lib (Page 1..N razor-sharp & uniform!)
   const pdfDoc = await PDFDocument.create();
   pdfDoc.setTitle(reportTitle);
   pdfDoc.setAuthor("Clara — Finance Controller, PT Panca Integra Laguna Reksa (PILARK Composites)");
@@ -1784,65 +2303,53 @@ export async function generateExecutiveFinanceReport(
   const helvBold = await pdfDoc.embedFont(StandardFonts.HelveticaBold);
   const helvReg = await pdfDoc.embedFont(StandardFonts.Helvetica);
 
-  // Page 1: High-res Executive Cover + KPIs + Ledger rows 1..18
-  const p1Img = await pdfDoc.embedPng(previewPngBytes);
-  const firstPage = pdfDoc.addPage([A4_PT_W, A4_PT_H]);
-  firstPage.drawImage(p1Img, { x: 0, y: 0, width: A4_PT_W, height: A4_PT_H });
+  // Page 1: 100% Native Vector Executive Cover + KPIs + Category Bar + Identical 7-Column Ledger
+  drawVectorFinanceFirstPage({
+    pdfDoc,
+    helvBold,
+    helvReg,
+    totalLedgerPages,
+    isLastPage: totalLedgerPages === 1,
+    title: reportTitle,
+    kicker,
+    subtitle,
+    docRef,
+    dateLabel,
+    items: pagesData[0].items,
+    allItemsCount: ledgerItems.length,
+    grandTotal,
+    withReceiptCount,
+    partySummary: partyKpiValue,
+    periodSummary,
+    categories,
+    showReceiptAppendixNote: includeReceipts && withReceiptCount > 0,
+    ...uiLabels,
+    includeSignOff: allowSignature,
+  });
 
-  // Pages 2+: Ultra-fast aligned native vector pages (5ms/page, zero WASM CPU, razor-sharp text & identical 7-column layout)
-  // Prevents Supabase Edge Function 2s CPU limit (HTTP 546) on 20–250 row reports + merged PDF attachments!
-  const MAX_SVG_LEDGER_PAGES = 1;
+  // Pages 2..N: Identical 100% Native Vector Continuation Pages (zero blur, ~5ms/page, zero WASM CPU!)
   for (let p = 1; p < pagesData.length; p++) {
     const isLast = p === pagesData.length - 1;
-    if (p < MAX_SVG_LEDGER_PAGES) {
-      const contSvg = renderLedgerPageSvg({
-        pageNum: p + 1,
-        totalLedgerPages,
-        isFirstPage: false,
-        isLastPage: isLast,
-        title: reportTitle,
-        kicker,
-        subtitle,
-        docRef,
-        dateLabel,
-        items: pagesData[p].items,
-        startIndex: pagesData[p].startIndex,
-        allItemsCount: ledgerItems.length,
-        grandTotal,
-        withReceiptCount,
-        partySummary,
-        periodSummary,
-        categories,
-        includeSignOffOnThisPage: allowSignature && isLast && pagesData[p].items.length <= 21,
-        showReceiptAppendixNote: includeReceipts && withReceiptCount > 0,
-        ...uiLabels,
-      });
-      const contPng = renderSvgToPng(contSvg, fontBuffers, 1180);
-      const cImg = await pdfDoc.embedPng(contPng);
-      const cPage = pdfDoc.addPage([A4_PT_W, A4_PT_H]);
-      cPage.drawImage(cImg, { x: 0, y: 0, width: A4_PT_W, height: A4_PT_H });
-    } else {
-      drawVectorFinanceContinuationPage({
-        pdfDoc,
-        helvBold,
-        helvReg,
-        pageNum: p + 1,
-        totalLedgerPages,
-        isLastPage: isLast,
-        title: reportTitle,
-        docRef,
-        dateLabel,
-        items: pagesData[p].items,
-        startIndex: pagesData[p].startIndex,
-        allItemsCount: ledgerItems.length,
-        grandTotal,
-        withReceiptCount,
-        showReceiptAppendixNote: includeReceipts && withReceiptCount > 0,
-        partyColHeader: uiLabels.partyColHeader,
-        grandTotalLabel: uiLabels.grandTotalLabel,
-        includeSignOff: allowSignature,
-      });
-    }
+    drawVectorFinanceContinuationPage({
+      pdfDoc,
+      helvBold,
+      helvReg,
+      pageNum: p + 1,
+      totalLedgerPages,
+      isLastPage: isLast,
+      title: reportTitle,
+      docRef,
+      dateLabel,
+      items: pagesData[p].items,
+      startIndex: pagesData[p].startIndex,
+      allItemsCount: ledgerItems.length,
+      grandTotal,
+      withReceiptCount,
+      showReceiptAppendixNote: includeReceipts && withReceiptCount > 0,
+      partyColHeader: uiLabels.partyColHeader,
+      grandTotalLabel: uiLabels.grandTotalLabel,
+      includeSignOff: allowSignature,
+    });
   }
 
   // Optional Real Receipt Proof Appendix (smartly capped so large historical reports stay fast & within memory!)
@@ -2161,14 +2668,13 @@ export interface FlexibleCustomPdfOptions {
 }
 
 export async function generateFlexibleCustomPdf(
-  adminDb: SupabaseClient,
+  _adminDb: SupabaseClient,
   opts: FlexibleCustomPdfOptions,
 ): Promise<{ pdfBytes: Uint8Array; previewPngBytes: Uint8Array; pdfFilename: string; pageCount: number }> {
   const { dateLabel, refDate } = getJakartaMeta();
-  const fontBuffers = await ensureResvgAndFonts(adminDb);
   const title = String(opts.title || "Laporan Khusus PILARK Composites").trim();
-  const subtitle = String(opts.subtitle || `Disusun langsung dari data live ERP & CMS PILARK · ${dateLabel}`).trim();
-  const kicker = String(opts.kicker || "PILARK COMPOSITES · CUSTOM EXECUTIVE REPORT").toUpperCase().trim();
+  const subtitle = String(opts.subtitle || `Disusun langsung dari data live ERP & CMS PILARK  |  ${dateLabel}`).trim();
+  const kicker = String(opts.kicker || "PILARK COMPOSITES  |  CUSTOM EXECUTIVE REPORT").toUpperCase().trim();
   const division = String(opts.divisionLabel || "Executive Control Division").trim();
   const docRef = `PILARK/CUSTOM/${refDate}`;
 
@@ -2190,213 +2696,506 @@ export async function generateFlexibleCustomPdf(
     ? opts.rows.map((r) => (Array.isArray(r) ? r.map((cell) => String(cell ?? "")) : [String(r ?? "")]))
     : [];
   const kpis = Array.isArray(opts.kpis) ? opts.kpis.slice(0, 4) : [];
-  const notes = Array.isArray(opts.notes) ? opts.notes.map((n) => String(n || "").trim()).filter(Boolean).slice(0, 8) : [];
+  const notes = Array.isArray(opts.notes) ? opts.notes.map((n) => String(n || "").trim()).filter(Boolean).slice(0, 10) : [];
   const includeSignature = opts.includeSignature === true;
   const signers = Array.isArray(opts.signers) && opts.signers.length > 0
     ? opts.signers.slice(0, 3)
     : [
-        { role: "DISIAPKAN OLEH", name: "Clara", title: "Finance Controller · PILARK Composites" },
-        { role: "DIPERIKSA OLEH", name: "Finance Manager", title: "PT Panca Integra Laguna Reksa" },
+        { role: "DISIAPKAN OLEH", name: "Clara", title: "Finance Controller - PILARK" },
+        { role: "DIPERIKSA & DIVERIFIKASI OLEH", name: "Finance Manager", title: "PT Panca Integra Laguna Reksa" },
         { role: "DISETUJUI OLEH", name: "Director", title: "PT Panca Integra Laguna Reksa" },
       ];
 
-  const hasKpis = kpis.length > 0;
-  const firstPageCap = hasKpis ? 19 : 22;
-  const contPageCap = 25;
-  const pages: Array<{ rows: string[][]; startIdx: number }> = [];
-  if (rows.length === 0) {
-    pages.push({ rows: [], startIdx: 0 });
-  } else {
-    pages.push({ rows: rows.slice(0, firstPageCap), startIdx: 0 });
-    let idx = firstPageCap;
-    while (idx < rows.length) {
-      pages.push({ rows: rows.slice(idx, idx + contPageCap), startIdx: idx });
-      idx += contPageCap;
-    }
-  }
+  // Compile 100% Native Vector A4 PDF (razor-sharp across Page 1..N, zero WASM CPU, zero blur!)
+  const pdfDoc = await PDFDocument.create();
+  pdfDoc.setTitle(title);
+  pdfDoc.setAuthor("PT Panca Integra Laguna Reksa (PILARK Composites)");
+  pdfDoc.setSubject(`PILARK Executive Custom Report (${docRef})`);
+  pdfDoc.setCreator("PILARK Composites Vector Executive PDF Engine");
 
-  const totalPages = pages.length;
-  const tableX = 70;
-  const tableW = PAGE_W - 140; // 1514
+  const helvBold = await pdfDoc.embedFont(StandardFonts.HelveticaBold);
+  const helvReg = await pdfDoc.embedFont(StandardFonts.Helvetica);
+
+  const navy = rgb(0.043, 0.133, 0.224);
+  const navyDeep = rgb(0.027, 0.086, 0.145);
+  const gold = rgb(0.773, 0.635, 0.365);
+  const goldText = rgb(0.902, 0.788, 0.514);
+  const cyan = rgb(0.031, 0.651, 0.91);
+  const emerald = rgb(0.063, 0.725, 0.506);
+  const ink = rgb(0.04, 0.12, 0.2);
+  const slate = rgb(0.36, 0.44, 0.52);
+  const muted = rgb(0.5, 0.57, 0.64);
+  const border = rgb(0.84, 0.89, 0.93);
+  const zebra = rgb(0.973, 0.984, 0.992);
+
+  const tx = 26;
+  const tw = A4_PT_W - 52; // 543.28pt
+
   const colRects: Array<{ x: number; w: number; label: string; align: "left" | "right" | "center" }> = [];
-  let cxAcc = tableX;
+  let cxAcc = tx;
   cols.forEach((c, i) => {
-    const w = i === cols.length - 1 ? tableX + tableW - cxAcc : Math.round((c.pct / 100) * tableW);
+    const w = i === cols.length - 1 ? tx + tw - cxAcc : (c.pct / 100) * tw;
     colRects.push({ x: cxAcc, w, label: c.label, align: c.align });
     cxAcc += w;
   });
 
-  const buildPageSvg = (pageIdx: number): string => {
-    const isFirst = pageIdx === 0;
-    const isLast = pageIdx === totalPages - 1;
-    const pageRows = pages[pageIdx].rows;
-    const p: string[] = [
-      `<svg xmlns="http://www.w3.org/2000/svg" width="${PAGE_W}" height="${PAGE_H}" viewBox="0 0 ${PAGE_W} ${PAGE_H}">`,
-      `<defs>
-        <linearGradient id="navyGrad" x1="0" y1="0" x2="1" y2="1">
-          <stop offset="0%" stop-color="#071625"/><stop offset="55%" stop-color="#0D253E"/><stop offset="100%" stop-color="#113152"/>
-        </linearGradient>
-        <linearGradient id="goldRule" x1="0" y1="0" x2="1" y2="0">
-          <stop offset="0%" stop-color="#B08B42"/><stop offset="50%" stop-color="#DEC07C"/><stop offset="100%" stop-color="#08A6E8"/>
-        </linearGradient>
-      </defs>`,
-      `<rect width="${PAGE_W}" height="${PAGE_H}" fill="#FFFFFF"/>`,
-    ];
+  const fitText = (raw: string, font: any, size: number, maxW: number): string => {
+    const clean = asciiSafe(raw).replace(/\s+/g, " ").trim();
+    if (!clean) return "";
+    if (font.widthOfTextAtSize(clean, size) <= maxW) return clean;
+    let lo = 0;
+    let hi = clean.length;
+    while (lo < hi) {
+      const mid = Math.ceil((lo + hi) / 2);
+      const cand = clean.slice(0, mid) + "...";
+      if (font.widthOfTextAtSize(cand, size) <= maxW) lo = mid;
+      else hi = mid - 1;
+    }
+    return lo > 0 ? clean.slice(0, lo) + "..." : "...";
+  };
+
+  const wrapText = (raw: string, font: any, size: number, maxW: number, maxLines = 3): string[] => {
+    const words = asciiSafe(raw).replace(/\s+/g, " ").trim().split(" ").filter(Boolean);
+    if (!words.length) return [];
+    const lines: string[] = [];
+    let current = "";
+    for (const w of words) {
+      const cand = current ? `${current} ${w}` : w;
+      if (font.widthOfTextAtSize(cand, size) <= maxW) {
+        current = cand;
+      } else {
+        if (current) lines.push(current);
+        current = w;
+        if (lines.length >= maxLines) break;
+      }
+    }
+    if (current && lines.length < maxLines) lines.push(current);
+    if (lines.length === maxLines) {
+      lines[maxLines - 1] = fitText(lines[maxLines - 1], font, size, maxW);
+    }
+    return lines;
+  };
+
+  const drawContMasthead = (page: any) => {
+    page.drawRectangle({ x: 0, y: A4_PT_H - 52, width: A4_PT_W, height: 52, color: navyDeep });
+    page.drawRectangle({ x: 0, y: A4_PT_H - 54.5, width: A4_PT_W * 0.65, height: 2.5, color: gold });
+    page.drawRectangle({ x: A4_PT_W * 0.65, y: A4_PT_H - 54.5, width: A4_PT_W * 0.35, height: 2.5, color: cyan });
+    drawPilarkVectorLogo(page, 26, A4_PT_H - 41, 30);
+    page.drawText("PILARK COMPOSITES  -  LANJUTAN LAPORAN EKSEKUTIF", {
+      x: 64,
+      y: A4_PT_H - 22,
+      size: 7.5,
+      font: helvBold,
+      color: goldText,
+    });
+    page.drawText(fitText(title, helvBold, 11, 345), {
+      x: 64,
+      y: A4_PT_H - 38,
+      size: 11,
+      font: helvBold,
+      color: rgb(1, 1, 1),
+    });
+    const refTxt = asciiSafe(`Ref: ${docRef}`);
+    page.drawText(refTxt, {
+      x: A4_PT_W - 26 - helvBold.widthOfTextAtSize(refTxt, 7.8),
+      y: A4_PT_H - 22,
+      size: 7.8,
+      font: helvBold,
+      color: rgb(1, 1, 1),
+    });
+    const dtTxt = asciiSafe(`Dicetak: ${dateLabel}`);
+    page.drawText(dtTxt, {
+      x: A4_PT_W - 26 - helvReg.widthOfTextAtSize(dtTxt, 6.8),
+      y: A4_PT_H - 37,
+      size: 6.8,
+      font: helvReg,
+      color: rgb(0.68, 0.8, 0.9),
+    });
+  };
+
+  const hasKpis = kpis.length > 0;
+  const firstPageCap = hasKpis ? 18 : 21;
+  const contPageCap = 25;
+  const rowPages: Array<{ rows: string[][]; startIdx: number }> = [];
+  if (rows.length === 0) {
+    rowPages.push({ rows: [], startIdx: 0 });
+  } else {
+    rowPages.push({ rows: rows.slice(0, firstPageCap), startIdx: 0 });
+    let idx = firstPageCap;
+    while (idx < rows.length && rowPages.length < 12) {
+      rowPages.push({ rows: rows.slice(idx, idx + contPageCap), startIdx: idx });
+      idx += contPageCap;
+    }
+  }
+
+  const createdPages: any[] = [];
+  let lastPageCurY = 0;
+
+  for (let pIdx = 0; pIdx < rowPages.length; pIdx++) {
+    const isFirst = pIdx === 0;
+    const pageRows = rowPages[pIdx].rows;
+    const page = pdfDoc.addPage([A4_PT_W, A4_PT_H]);
+    createdPages.push(page);
 
     let curY = 0;
     if (isFirst) {
-      p.push(
-        `<rect x="0" y="0" width="${PAGE_W}" height="196" fill="url(#navyGrad)"/>`,
-        `<rect x="0" y="196" width="${PAGE_W}" height="5" fill="url(#goldRule)"/>`,
-        renderPilarkEmblemSvg(70, 52, 92),
-        `<text x="186" y="80" font-family="Liberation Sans" font-size="16" font-weight="700" letter-spacing="3.2" fill="#D4B36A">PT PANCA INTEGRA LAGUNA REKSA</text>`,
-        `<text x="186" y="120" font-family="Liberation Sans" font-size="35" font-weight="700" fill="#FFFFFF">PILARK COMPOSITES</text>`,
-        `<text x="186" y="148" font-family="Liberation Sans" font-size="15.5" font-weight="400" fill="#9BC0DC">${escXml(division)}  ·  Executive Custom Report</text>`,
-        `<text x="1584" y="84" text-anchor="end" font-family="Liberation Sans" font-size="15" font-weight="700" fill="#FFFFFF">Ref: ${escXml(docRef)}</text>`,
-        `<text x="1584" y="110" text-anchor="end" font-family="Liberation Sans" font-size="14" font-weight="400" fill="#B5D0E6">Dicetak: ${escXml(dateLabel)}</text>`,
-        `<text x="1584" y="136" text-anchor="end" font-family="Liberation Sans" font-size="13" font-weight="700" fill="#38BDF8">● LIVE DATA PILARK ERP/CMS</text>`,
-        `<text x="70" y="246" font-family="Liberation Sans" font-size="13.5" font-weight="700" letter-spacing="2.2" fill="#A68238">${escXml(kicker)}</text>`,
-        `<text x="70" y="290" font-family="Liberation Sans" font-size="32" font-weight="700" fill="#0A1E33">${escXml(trunc(title, 66))}</text>`,
-        `<text x="70" y="320" font-family="Liberation Sans" font-size="15" font-weight="400" fill="#52667A">${escXml(trunc(subtitle, 150))}</text>`,
-        `<line x1="70" y1="340" x2="${PAGE_W - 70}" y2="340" stroke="#E2E8F0" stroke-width="1.5"/>`,
-      );
-      curY = 362;
+      // 1. Luxury Full Navy Corporate Masthead (identical to Finance Executive Reports!)
+      const mastH = 74;
+      page.drawRectangle({ x: 0, y: A4_PT_H - mastH, width: A4_PT_W, height: mastH, color: navyDeep });
+      page.drawRectangle({ x: 0, y: A4_PT_H - mastH - 2.5, width: A4_PT_W * 0.65, height: 2.5, color: gold });
+      page.drawRectangle({ x: A4_PT_W * 0.65, y: A4_PT_H - mastH - 2.5, width: A4_PT_W * 0.35, height: 2.5, color: cyan });
+      drawPilarkVectorLogo(page, 26, A4_PT_H - 56, 38);
 
+      page.drawText("PT PANCA INTEGRA LAGUNA REKSA", {
+        x: 74,
+        y: A4_PT_H - 25,
+        size: 7.5,
+        font: helvBold,
+        color: goldText,
+      });
+      page.drawText("PILARK COMPOSITES", {
+        x: 74,
+        y: A4_PT_H - 41,
+        size: 14,
+        font: helvBold,
+        color: rgb(1, 1, 1),
+      });
+      page.drawText(fitText(`${division}  |  Executive Report`, helvReg, 7.2, 310), {
+        x: 74,
+        y: A4_PT_H - 54,
+        size: 7.2,
+        font: helvReg,
+        color: rgb(0.65, 0.77, 0.87),
+      });
+
+      const badgeW = 136;
+      page.drawRectangle({
+        x: A4_PT_W - 26 - badgeW,
+        y: A4_PT_H - 31,
+        width: badgeW,
+        height: 15,
+        color: rgb(0.08, 0.2, 0.33),
+        borderColor: gold,
+        borderWidth: 0.6,
+      });
+      const badgeTxt = "CONFIDENTIAL - INTERNAL AUDIT";
+      page.drawText(badgeTxt, {
+        x: A4_PT_W - 26 - badgeW / 2 - helvBold.widthOfTextAtSize(badgeTxt, 6.2) / 2,
+        y: A4_PT_H - 25.5,
+        size: 6.2,
+        font: helvBold,
+        color: goldText,
+      });
+      const refTxt = asciiSafe(`Ref: ${docRef}`);
+      page.drawText(refTxt, {
+        x: A4_PT_W - 26 - helvBold.widthOfTextAtSize(refTxt, 7.8),
+        y: A4_PT_H - 43,
+        size: 7.8,
+        font: helvBold,
+        color: rgb(1, 1, 1),
+      });
+      const printTxt = asciiSafe(`Dicetak: ${dateLabel}  |  LIVE DATA PILARK`);
+      page.drawText(printTxt, {
+        x: A4_PT_W - 26 - helvReg.widthOfTextAtSize(printTxt, 6.8),
+        y: A4_PT_H - 55,
+        size: 6.8,
+        font: helvReg,
+        color: rgb(0.62, 0.84, 0.96),
+      });
+
+      // 2. Kicker + Title + Subtitle
+      curY = A4_PT_H - mastH - 18;
+      page.drawText(fitText(kicker, helvBold, 7.2, tw), {
+        x: tx,
+        y: curY,
+        size: 7.2,
+        font: helvBold,
+        color: rgb(0.64, 0.48, 0.16),
+      });
+      curY -= 17;
+      page.drawText(fitText(title, helvBold, 14, tw), {
+        x: tx,
+        y: curY,
+        size: 14,
+        font: helvBold,
+        color: ink,
+      });
+      curY -= 13;
+      page.drawText(fitText(subtitle, helvReg, 7.6, tw), {
+        x: tx,
+        y: curY,
+        size: 7.6,
+        font: helvReg,
+        color: slate,
+      });
+      curY -= 10;
+
+      // 3. Up to 4 Vector KPI Cards
       if (hasKpis) {
-        const gap = 20;
-        const cardW = Math.floor((tableW - gap * (kpis.length - 1)) / kpis.length);
-        const accents = ["#0B2540", "#08A6E8", "#10B981", "#C5A25D"];
+        const kpiH = 48;
+        const kpiGap = 8;
+        const kpiW = (tw - kpiGap * (kpis.length - 1)) / kpis.length;
+        const accents = [navy, cyan, emerald, gold];
         kpis.forEach((k, idx) => {
-          const kx = tableX + idx * (cardW + gap);
-          p.push(
-            `<rect x="${kx}" y="${curY}" width="${cardW}" height="118" rx="12" fill="#FFFFFF" stroke="#DCE5EF" stroke-width="1.4"/>`,
-            `<rect x="${kx}" y="${curY}" width="${cardW}" height="6" rx="3" fill="${accents[idx % accents.length]}"/>`,
-            `<text x="${kx + 20}" y="${curY + 32}" font-family="Liberation Sans" font-size="12" font-weight="700" letter-spacing="1.3" fill="#64748B">${escXml(trunc(k.label.toUpperCase(), 26))}</text>`,
-            `<text x="${kx + 20}" y="${curY + 74}" font-family="Liberation Sans" font-size="${String(k.value).length > 18 ? 21 : 26}" font-weight="700" fill="#0B1F33">${escXml(trunc(k.value, 28))}</text>`,
-            `<text x="${kx + 20}" y="${curY + 100}" font-family="Liberation Sans" font-size="13" font-weight="400" fill="#5A6E82">${escXml(trunc(k.sub || "", 34))}</text>`,
-          );
+          const kx = tx + idx * (kpiW + kpiGap);
+          page.drawRectangle({
+            x: kx,
+            y: curY - kpiH,
+            width: kpiW,
+            height: kpiH,
+            color: rgb(0.992, 0.996, 1),
+            borderColor: border,
+            borderWidth: 0.7,
+          });
+          page.drawRectangle({ x: kx, y: curY - 2.5, width: kpiW, height: 2.5, color: accents[idx % accents.length] });
+          page.drawText(fitText(String(k.label || "").toUpperCase(), helvBold, 6.2, kpiW - 14), {
+            x: kx + 8,
+            y: curY - 13,
+            size: 6.2,
+            font: helvBold,
+            color: slate,
+          });
+          const valClean = asciiSafe(String(k.value || "-"));
+          const valSize = helvBold.widthOfTextAtSize(valClean, 11.5) > kpiW - 14 ? 9.5 : 11.5;
+          page.drawText(fitText(valClean, helvBold, valSize, kpiW - 14), {
+            x: kx + 8,
+            y: curY - 29.5,
+            size: valSize,
+            font: helvBold,
+            color: ink,
+          });
+          if (k.sub) {
+            page.drawText(fitText(String(k.sub), helvReg, 6.4, kpiW - 14), {
+              x: kx + 8,
+              y: curY - 41,
+              size: 6.4,
+              font: helvReg,
+              color: muted,
+            });
+          }
         });
-        curY += 140;
+        curY -= kpiH + 10;
       }
     } else {
-      p.push(
-        `<rect x="0" y="0" width="${PAGE_W}" height="132" fill="url(#navyGrad)"/>`,
-        `<rect x="0" y="132" width="${PAGE_W}" height="4" fill="url(#goldRule)"/>`,
-        renderPilarkEmblemSvg(70, 30, 72),
-        `<text x="160" y="56" font-family="Liberation Sans" font-size="13" font-weight="700" letter-spacing="2.2" fill="#D4B36A">PILARK COMPOSITES  ·  LANJUTAN LAPORAN</text>`,
-        `<text x="160" y="92" font-family="Liberation Sans" font-size="24" font-weight="700" fill="#FFFFFF">${escXml(trunc(title, 58))}</text>`,
-        `<text x="1584" y="60" text-anchor="end" font-family="Liberation Sans" font-size="14" font-weight="700" fill="#FFFFFF">Ref: ${escXml(docRef)}</text>`,
-        `<text x="1584" y="88" text-anchor="end" font-family="Liberation Sans" font-size="13" font-weight="400" fill="#B5D0E6">Halaman ${pageIdx + 1} dari ${totalPages} · ${escXml(dateLabel)}</text>`,
-      );
-      curY = 164;
+      drawContMasthead(page);
+      curY = A4_PT_H - 68;
     }
 
-    // Table Header
+    // 4. Crisp Proportional Vector Table
     const tableTop = curY;
-    const headH = 48;
-    const rowH = 62;
-    p.push(
-      `<rect x="${tableX}" y="${tableTop}" width="${tableW}" height="${headH}" rx="10" fill="#0B2239"/>`,
-      `<rect x="${tableX}" y="${tableTop + headH - 10}" width="${tableW}" height="10" fill="#0B2239"/>`,
-    );
+    const headH = 22;
+    const rowH = 23;
+    page.drawRectangle({ x: tx, y: tableTop - headH, width: tw, height: headH, color: navy });
+    const hY = tableTop - 14.5;
     colRects.forEach((col, ci) => {
-      const anchor = col.align === "right" ? "end" : col.align === "center" ? "middle" : "start";
-      const tx = col.align === "right" ? col.x + col.w - 16 : col.align === "center" ? col.x + col.w / 2 : col.x + 16;
-      const fill = ci === colRects.length - 1 && col.align === "right" ? "#E6C983" : "#E2E8F0";
-      p.push(
-        `<text x="${tx}" y="${tableTop + 30}" text-anchor="${anchor}" font-family="Liberation Sans" font-size="12.5" font-weight="700" letter-spacing="0.9" fill="${fill}">${escXml(trunc(col.label, Math.max(8, Math.floor(col.w / 11))))}</text>`,
-      );
+      const lbl = fitText(col.label, helvBold, 6.8, col.w - 10);
+      const lblW = helvBold.widthOfTextAtSize(lbl, 6.8);
+      const drawX =
+        col.align === "right"
+          ? col.x + col.w - 6 - lblW
+          : col.align === "center"
+          ? col.x + (col.w - lblW) / 2
+          : col.x + 6;
+      const isRightHighlight = ci === colRects.length - 1 && col.align === "right";
+      page.drawText(lbl, {
+        x: drawX,
+        y: hY,
+        size: 6.8,
+        font: helvBold,
+        color: isRightHighlight ? goldText : rgb(0.89, 0.92, 0.95),
+      });
     });
-    curY = tableTop + headH;
 
+    let curTop = tableTop - headH;
     pageRows.forEach((r, ri) => {
-      const bg = ri % 2 === 0 ? "#FFFFFF" : "#F8FAFC";
-      p.push(
-        `<rect x="${tableX}" y="${curY}" width="${tableW}" height="${rowH}" fill="${bg}"/>`,
-        `<line x1="${tableX}" y1="${curY + rowH}" x2="${tableX + tableW}" y2="${curY + rowH}" stroke="#E5ECF3" stroke-width="1"/>`,
-      );
+      const rowBottom = curTop - rowH;
+      if (ri % 2 === 1) {
+        page.drawRectangle({ x: tx, y: rowBottom, width: tw, height: rowH, color: zebra });
+      }
+      page.drawLine({ start: { x: tx, y: rowBottom }, end: { x: tx + tw, y: rowBottom }, thickness: 0.5, color: border });
       colRects.forEach((col, ci) => {
-        const val = String(r[ci] ?? "");
-        const anchor = col.align === "right" ? "end" : col.align === "center" ? "middle" : "start";
-        const tx = col.align === "right" ? col.x + col.w - 16 : col.align === "center" ? col.x + col.w / 2 : col.x + 16;
-        const maxChars = Math.max(10, Math.floor((col.w - 26) / 8.8));
+        const valRaw = String(r[ci] ?? "");
         const isBold = ci === 0 || (ci === colRects.length - 1 && col.align === "right");
-        p.push(
-          `<text x="${tx}" y="${curY + 37}" text-anchor="${anchor}" font-family="Liberation Sans" font-size="14.5" font-weight="${isBold ? "700" : "400"}" fill="${isBold ? "#0A1E33" : "#1E3347"}">${escXml(trunc(val, maxChars))}</text>`,
-        );
+        const font = isBold ? helvBold : helvReg;
+        const size = 7.2;
+        const val = fitText(valRaw, font, size, col.w - 10);
+        const valW = font.widthOfTextAtSize(val, size);
+        const drawX =
+          col.align === "right"
+            ? col.x + col.w - 6 - valW
+            : col.align === "center"
+            ? col.x + (col.w - valW) / 2
+            : col.x + 6;
+        // Highlight status/variance tokens subtly
+        let cellColor = isBold ? ink : rgb(0.14, 0.22, 0.3);
+        const up = valRaw.toUpperCase();
+        if (up.includes("BELUM") || up.includes("SELISIH") || up.includes("UNMATCHED")) {
+          cellColor = rgb(0.68, 0.14, 0.14);
+        } else if (up === "COCOK" || up.includes("MATCHED") || up.includes("TERCATAT")) {
+          cellColor = rgb(0.03, 0.42, 0.28);
+        } else if (up.includes("DRAFT")) {
+          cellColor = rgb(0.65, 0.35, 0.04);
+        }
+        page.drawText(val, { x: drawX, y: rowBottom + 8.5, size, font, color: cellColor });
       });
-      curY += rowH;
+      curTop = rowBottom;
     });
 
-    p.push(`<rect x="${tableX}" y="${tableTop}" width="${tableW}" height="${curY - tableTop}" rx="10" fill="none" stroke="#CBD8E6" stroke-width="1.3"/>`);
+    page.drawRectangle({
+      x: tx,
+      y: curTop,
+      width: tw,
+      height: tableTop - curTop,
+      borderColor: rgb(0.78, 0.84, 0.9),
+      borderWidth: 0.7,
+    });
+    lastPageCurY = curTop;
+  }
 
-    if (isLast && opts.summaryFooter && opts.summaryFooter.label) {
-      const gtY = curY + 14;
-      p.push(
-        `<rect x="${tableX}" y="${gtY}" width="${tableW}" height="70" rx="10" fill="url(#navyGrad)"/>`,
-        `<rect x="${tableX}" y="${gtY}" width="8" height="70" rx="4" fill="#C5A25D"/>`,
-        `<text x="${tableX + 26}" y="${gtY + 30}" font-family="Liberation Sans" font-size="12.5" font-weight="700" letter-spacing="1.5" fill="#E6C983">${escXml(opts.summaryFooter.label.toUpperCase())}</text>`,
-        `<text x="${tableX + 26}" y="${gtY + 52}" font-family="Liberation Sans" font-size="13.5" font-weight="400" fill="#A9C6DE">${escXml(trunc(opts.summaryFooter.note || `${rows.length} baris data`, 96))}</text>`,
-        `<text x="${tableX + tableW - 22}" y="${gtY + 46}" text-anchor="end" font-family="Liberation Sans" font-size="26" font-weight="700" fill="#FFFFFF">${escXml(opts.summaryFooter.value)}</text>`,
-      );
-      curY = gtY + 70;
+  // 5. Summary Footer + Executive Notes + 3-Column Sign-Off (overflows cleanly to next page if space is tight!)
+  let tailPage = createdPages[createdPages.length - 1];
+  let tailY = lastPageCurY;
+
+  const ensureTailSpace = (neededH: number) => {
+    if (tailY - neededH < 44) {
+      tailPage = pdfDoc.addPage([A4_PT_W, A4_PT_H]);
+      createdPages.push(tailPage);
+      drawContMasthead(tailPage);
+      tailY = A4_PT_H - 68;
     }
-
-    if (isLast && notes.length > 0 && curY + 48 + notes.length * 24 < PAGE_H - 110) {
-      const ny = curY + 16;
-      const nh = 38 + notes.length * 24;
-      p.push(
-        `<rect x="${tableX}" y="${ny}" width="${tableW}" height="${nh}" rx="10" fill="#F8FAFC" stroke="#DCE5EF" stroke-width="1.2"/>`,
-        `<text x="${tableX + 22}" y="${ny + 24}" font-family="Liberation Sans" font-size="11.5" font-weight="700" letter-spacing="1.3" fill="#475569">CATATAN EKSEKUTIF</text>`,
-      );
-      notes.forEach((n, i) => {
-        p.push(
-          `<text x="${tableX + 22}" y="${ny + 48 + i * 24}" font-family="Liberation Sans" font-size="13.5" font-weight="400" fill="#1E3347">• ${escXml(trunc(n, 130))}</text>`,
-        );
-      });
-      curY = ny + nh;
-    }
-
-    if (isLast && includeSignature && curY + 210 < PAGE_H - 96) {
-      const sigY = Math.max(curY + 24, PAGE_H - 310);
-      const boxW = Math.floor((tableW - 20 * (signers.length - 1)) / signers.length);
-      signers.forEach((s, i) => {
-        const sx = tableX + i * (boxW + 20);
-        p.push(
-          `<rect x="${sx}" y="${sigY}" width="${boxW}" height="186" rx="10" fill="#FAFCFE" stroke="#DCE5EF" stroke-width="1.2"/>`,
-          `<text x="${sx + 20}" y="${sigY + 28}" font-family="Liberation Sans" font-size="11" font-weight="700" letter-spacing="1.2" fill="#64748B">${escXml(s.role)}</text>`,
-          `<line x1="${sx + 20}" y1="${sigY + 124}" x2="${sx + boxW - 20}" y2="${sigY + 124}" stroke="#94A3B8" stroke-width="1.2" stroke-dasharray="4 4"/>`,
-          `<text x="${sx + 20}" y="${sigY + 150}" font-family="Liberation Sans" font-size="15.5" font-weight="700" fill="#0B1F33">${escXml(s.name)}</text>`,
-          `<text x="${sx + 20}" y="${sigY + 171}" font-family="Liberation Sans" font-size="12.5" font-weight="400" fill="#64748B">${escXml(s.title)}</text>`,
-        );
-      });
-    }
-
-    p.push(
-      `<line x1="70" y1="${PAGE_H - 84}" x2="${PAGE_W - 70}" y2="${PAGE_H - 84}" stroke="#DCE5EF" stroke-width="1.4"/>`,
-      `<text x="70" y="${PAGE_H - 52}" font-family="Liberation Sans" font-size="13" font-weight="700" fill="#334155">PT Panca Integra Laguna Reksa (PILARK Composites)</text>`,
-      `<text x="70" y="${PAGE_H - 32}" font-family="Liberation Sans" font-size="12" font-weight="400" fill="#7B8EA3">Dokumen Internal PILARK · Disusun Otomatis dari Data Live</text>`,
-      `<text x="${PAGE_W - 70}" y="${PAGE_H - 44}" text-anchor="end" font-family="Liberation Sans" font-size="13.5" font-weight="700" fill="#0B2239">Halaman ${pageIdx + 1} dari ${totalPages}</text>`,
-      `</svg>`,
-    );
-    return p.join("\n");
   };
 
-  const pdfDoc = await PDFDocument.create();
-  pdfDoc.setTitle(title);
-  pdfDoc.setAuthor("PT Panca Integra Laguna Reksa (PILARK Composites)");
-  pdfDoc.setCreator("PILARK Composites Custom Executive PDF Engine");
-
-  let firstPng: Uint8Array | null = null;
-  const maxPages = Math.min(totalPages, 4);
-  for (let i = 0; i < maxPages; i++) {
-    const svg = buildPageSvg(i);
-    const png = renderSvgToPng(svg, fontBuffers, i === 0 ? 1080 : 960);
-    if (i === 0) firstPng = png;
-    const embedded = await pdfDoc.embedPng(png);
-    const pg = pdfDoc.addPage([A4_PT_W, A4_PT_H]);
-    pg.drawImage(embedded, { x: 0, y: 0, width: A4_PT_W, height: A4_PT_H });
+  if (opts.summaryFooter && opts.summaryFooter.label) {
+    ensureTailSpace(46);
+    const gtTop = tailY - 10;
+    const gtH = 36;
+    tailPage.drawRectangle({ x: tx, y: gtTop - gtH, width: tw, height: gtH, color: navy });
+    tailPage.drawRectangle({ x: tx, y: gtTop - gtH, width: 4, height: gtH, color: gold });
+    const valStr = fitText(String(opts.summaryFooter.value || ""), helvBold, 12.5, 195);
+    const valW = helvBold.widthOfTextAtSize(valStr, 12.5);
+    const leftMaxW = tw - valW - 34;
+    tailPage.drawText(fitText(String(opts.summaryFooter.label).toUpperCase(), helvBold, 7.5, leftMaxW), {
+      x: tx + 14,
+      y: gtTop - 14,
+      size: 7.5,
+      font: helvBold,
+      color: goldText,
+    });
+    tailPage.drawText(fitText(opts.summaryFooter.note || `${rows.length} baris data`, helvReg, 7, leftMaxW), {
+      x: tx + 14,
+      y: gtTop - 26,
+      size: 7,
+      font: helvReg,
+      color: rgb(0.68, 0.79, 0.88),
+    });
+    tailPage.drawText(valStr, {
+      x: tx + tw - 12 - valW,
+      y: gtTop - 22,
+      size: 12.5,
+      font: helvBold,
+      color: rgb(1, 1, 1),
+    });
+    tailY = gtTop - gtH;
   }
+
+  if (notes.length > 0) {
+    const wrappedBullets = notes.map((n) => wrapText(`- ${n}`, helvReg, 7.2, tw - 24, 2));
+    const totalLines = wrappedBullets.reduce((s, arr) => s + arr.length, 0);
+    const notesH = 24 + totalLines * 10.5 + 6;
+    ensureTailSpace(notesH + 12);
+    const nTop = tailY - 10;
+    tailPage.drawRectangle({
+      x: tx,
+      y: nTop - notesH,
+      width: tw,
+      height: notesH,
+      color: rgb(0.975, 0.985, 0.994),
+      borderColor: border,
+      borderWidth: 0.7,
+    });
+    tailPage.drawText("CATATAN EKSEKUTIF", {
+      x: tx + 12,
+      y: nTop - 13,
+      size: 6.8,
+      font: helvBold,
+      color: slate,
+    });
+    let lineY = nTop - 25;
+    for (const lines of wrappedBullets) {
+      for (const ln of lines) {
+        tailPage.drawText(ln, { x: tx + 12, y: lineY, size: 7.2, font: helvReg, color: ink });
+        lineY -= 10.5;
+      }
+    }
+    tailY = nTop - notesH;
+  }
+
+  if (includeSignature) {
+    const sigH = 72;
+    ensureTailSpace(sigH + 16);
+    const sigTop = tailY - 14;
+    const boxW = (tw - 8 * (signers.length - 1)) / signers.length;
+    signers.forEach((s, i) => {
+      const sx = tx + i * (boxW + 8);
+      tailPage.drawRectangle({
+        x: sx,
+        y: sigTop - sigH,
+        width: boxW,
+        height: sigH,
+        color: rgb(0.985, 0.992, 0.997),
+        borderColor: border,
+        borderWidth: 0.7,
+      });
+      tailPage.drawText(fitText(s.role, helvBold, 6.3, boxW - 18), {
+        x: sx + 10,
+        y: sigTop - 13,
+        size: 6.3,
+        font: helvBold,
+        color: slate,
+      });
+      tailPage.drawLine({
+        start: { x: sx + 10, y: sigTop - 46 },
+        end: { x: sx + boxW - 10, y: sigTop - 46 },
+        thickness: 0.6,
+        color: muted,
+      });
+      tailPage.drawText(fitText(s.name, helvBold, 8.5, boxW - 18), {
+        x: sx + 10,
+        y: sigTop - 58,
+        size: 8.5,
+        font: helvBold,
+        color: ink,
+      });
+      tailPage.drawText(fitText(s.title, helvReg, 6.8, boxW - 18), {
+        x: sx + 10,
+        y: sigTop - 68,
+        size: 6.8,
+        font: helvReg,
+        color: slate,
+      });
+    });
+  }
+
+  // 6. Stamp uniform vector footer with exact total page count on EVERY page
+  const finalTotalPages = createdPages.length;
+  createdPages.forEach((pg, idx) => {
+    pg.drawLine({ start: { x: 26, y: 34 }, end: { x: A4_PT_W - 26, y: 34 }, thickness: 0.7, color: border });
+    pg.drawText("PT Panca Integra Laguna Reksa (PILARK Composites)  |  Dokumen Internal Live Sync", {
+      x: 26,
+      y: 21,
+      size: 7,
+      font: helvReg,
+      color: slate,
+    });
+    const ftPg = `Halaman ${idx + 1} dari ${finalTotalPages}`;
+    pg.drawText(ftPg, {
+      x: A4_PT_W - 26 - helvBold.widthOfTextAtSize(ftPg, 7.5),
+      y: 21,
+      size: 7.5,
+      font: helvBold,
+      color: navy,
+    });
+  });
 
   const pdfBytes = await pdfDoc.save();
   const slug = String(opts.filenameSlug || title)
@@ -2406,9 +3205,10 @@ export async function generateFlexibleCustomPdf(
     .slice(0, 32) || "report";
   return {
     pdfBytes,
-    previewPngBytes: firstPng || new Uint8Array(),
+    previewPngBytes: new Uint8Array(0),
     pdfFilename: `PILARK-${slug}-${refDate}.pdf`,
-    pageCount: maxPages,
+    pageCount: finalTotalPages,
   };
 }
+
 
