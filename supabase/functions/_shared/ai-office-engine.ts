@@ -78,11 +78,11 @@ export interface RunAgentResult {
 }
 
 const DEFAULT_FREE_TIER_MODELS = [
-  "gemini-3-flash-preview",
-  "gemini-3.1-flash-lite",
   "gemini-3.5-flash-lite",
+  "gemini-3.1-flash-lite",
   "gemini-3.8-flash",
   "gemini-4-hydrogen",
+  "gemini-3-flash-preview",
 ];
 
 export function getEnvConfig() {
@@ -115,6 +115,7 @@ async function callGeminiWithFallback(
   models: string[],
   payload: Record<string, unknown>,
   exhaustedModels: Set<string>,
+  preferredThinking: "minimal" | "low" = "low",
 ): Promise<{ data: Record<string, unknown>; modelUsed: string }> {
   let lastErrorMsg = "Gemini API unavailable";
   let sawQuota = false;
@@ -131,7 +132,8 @@ async function callGeminiWithFallback(
       if (/^gemini-3/i.test(model)) {
         const gc = { ...((payload.generationConfig as Record<string, unknown>) || {}) };
         if (!gc.thinkingConfig) {
-          gc.thinkingConfig = { thinkingLevel: "low" };
+          const supportsMinimal = /flash-lite|gemini-3-flash/i.test(model);
+          gc.thinkingConfig = { thinkingLevel: preferredThinking === "minimal" && supportsMinimal ? "minimal" : "low" };
         }
         modelPayload.generationConfig = gc;
       }
@@ -140,7 +142,7 @@ async function callGeminiWithFallback(
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify(modelPayload),
-          signal: AbortSignal.timeout(14000),
+          signal: AbortSignal.timeout(12000),
         });
         const data = await res.json().catch(() => ({}));
         if (res.ok) {
@@ -197,7 +199,7 @@ async function callGeminiWithFallback(
     }
 
     if (pass === 0 && hadRetryableInPass) {
-      await new Promise((r) => setTimeout(r, 1800));
+      await new Promise((r) => setTimeout(r, 900));
     } else {
       break;
     }
@@ -330,11 +332,39 @@ export async function runAgentTask(opts: RunAgentOptions): Promise<RunAgentResul
     };
   }
 
-  const { data: agentData, error: agentErr } = await adminDb
-    .from("ai_office_agents")
-    .select("*")
-    .eq("agent_key", opts.agentKey)
-    .single();
+  const isPrivate = Boolean(opts.privateMode);
+  const isExternalCustomerChannel =
+    opts.triggerSource === "whatsapp_event" || opts.triggerSource === "chat_event";
+  const isExecPrivateChannel = isPrivate && opts.triggerSource === "executive_private_wa" && Boolean(opts.executiveWaPhone);
+  const isResearchTeamChannel =
+    opts.triggerSource === "research_team_wa" || Boolean(opts.researchTeamMember?.phone);
+  const isManagementPrivilege =
+    opts.triggerSource === "finance_private_wa" ||
+    opts.triggerSource === "command" ||
+    opts.triggerSource === "telegram" ||
+    (Boolean(opts.executiveWaPhone) && opts.executiveIsManagement !== false);
+  const callerWaPhone = String(opts.executiveWaPhone || opts.researchTeamMember?.phone || "")
+    .replace(/\D+/g, "")
+    .replace(/^0/, "62");
+
+  // Single parallel round-trip for agent config, tool policies, and memories (saves 1 full DB RTT on every message!)
+  const [{ data: agentData, error: agentErr }, { data: policyRows }, { data: rawMemoryRows }] = await Promise.all([
+    adminDb
+      .from("ai_office_agents")
+      .select("*")
+      .eq("agent_key", opts.agentKey)
+      .single(),
+    adminDb.from("ai_office_policies").select("*"),
+    isExternalCustomerChannel
+      ? Promise.resolve({ data: [] as Record<string, unknown>[] })
+      : adminDb
+          .from("ai_office_agent_memories")
+          .select("memory_key, category, scope, access_level, owner_wa_id, content, taught_by, updated_at")
+          .eq("is_active", true)
+          .or(`agent_key.eq.${opts.agentKey},scope.eq.company`)
+          .order("updated_at", { ascending: false })
+          .limit(40),
+  ]);
 
   if (agentErr || !agentData) {
     return {
@@ -363,66 +393,64 @@ export async function runAgentTask(opts: RunAgentOptions): Promise<RunAgentResul
     };
   }
 
-  const isPrivate = Boolean(opts.privateMode);
-
-  // Create or update task record (skipped in privateMode so private Finance WA never appears in CMS/Admin)
+  // Create or update task record (skipped in privateMode so private WA never appears in CMS/Admin)
   let taskId = isPrivate ? null : (opts.existingTaskId || null);
   if (!isPrivate && !taskId) {
-    const { data: newTask } = await adminDb
-      .from("ai_office_tasks")
-      .insert({
-        agent_key: agent.agent_key,
-        parent_task_id: opts.parentTaskId || null,
-        trigger_source: opts.triggerSource || "command",
-        priority: opts.priority || "normal",
-        title: (opts.taskTitle || opts.instruction).slice(0, 160),
-        instruction: opts.instruction.slice(0, 6000),
-        status: "running",
-        input_context: opts.inputContext || {},
-        created_by: opts.userId || null,
-        started_at: new Date().toISOString(),
-      })
-      .select("id")
-      .single();
+    const [{ data: newTask }] = await Promise.all([
+      adminDb
+        .from("ai_office_tasks")
+        .insert({
+          agent_key: agent.agent_key,
+          parent_task_id: opts.parentTaskId || null,
+          trigger_source: opts.triggerSource || "command",
+          priority: opts.priority || "normal",
+          title: (opts.taskTitle || opts.instruction).slice(0, 160),
+          instruction: opts.instruction.slice(0, 6000),
+          status: "running",
+          input_context: opts.inputContext || {},
+          created_by: opts.userId || null,
+          started_at: new Date().toISOString(),
+        })
+        .select("id")
+        .single(),
+      adminDb
+        .from("ai_office_agents")
+        .update({ status: "working", updated_at: new Date().toISOString() })
+        .eq("agent_key", agent.agent_key),
+    ]);
     taskId = newTask?.id || null;
   } else if (!isPrivate && taskId) {
-    await adminDb
-      .from("ai_office_tasks")
-      .update({ status: "running", started_at: new Date().toISOString(), updated_at: new Date().toISOString() })
-      .eq("id", taskId);
+    await Promise.all([
+      adminDb
+        .from("ai_office_tasks")
+        .update({ status: "running", started_at: new Date().toISOString(), updated_at: new Date().toISOString() })
+        .eq("id", taskId),
+      adminDb
+        .from("ai_office_agents")
+        .update({ status: "working", updated_at: new Date().toISOString() })
+        .eq("agent_key", agent.agent_key),
+    ]);
   }
 
-  if (!isPrivate) {
-    await adminDb
-      .from("ai_office_agents")
-      .update({ status: "working", updated_at: new Date().toISOString() })
-      .eq("agent_key", agent.agent_key);
-  }
+  // Strictly isolate loaded memories by privilege & owner_wa_id (zero cross-user leakage!)
+  const memoryRows = (rawMemoryRows || []).filter((m: Record<string, unknown>) => {
+    const lvl = String(m.access_level || (m.scope === "company" ? "company" : "management"));
+    const owner = String(m.owner_wa_id || "").replace(/\D+/g, "").replace(/^0/, "62");
+    if (isExternalCustomerChannel) return false;
+    if (isManagementPrivilege) {
+      // Directors & Finance Manager see company rules, management rules, and private notes relevant to oversight
+      return true;
+    }
+    // Non-management employees & R&D engineers ONLY see company-wide rules OR their own private_user memories!
+    if (lvl === "company") return true;
+    if (lvl === "private_user" && callerWaPhone && owner === callerWaPhone) return true;
+    return false;
+  }).slice(0, 30);
 
-  const [{ data: policyRows }, { data: memoryRows }] = await Promise.all([
-    adminDb.from("ai_office_policies").select("*"),
-    adminDb
-      .from("ai_office_agent_memories")
-      .select("memory_key, category, scope, content, taught_by, updated_at")
-      .eq("is_active", true)
-      .or(`agent_key.eq.${agent.agent_key},scope.eq.company`)
-      .order("updated_at", { ascending: false })
-      .limit(35),
-  ]);
   const policyMap = new Map<string, PolicyRow>();
   for (const p of (policyRows || []) as PolicyRow[]) policyMap.set(p.tool_name, p);
 
   const baseAllowed = Array.isArray(agent.allowed_tools) ? [...agent.allowed_tools] : [];
-  const isExternalCustomerChannel =
-    opts.triggerSource === "whatsapp_event" || opts.triggerSource === "chat_event";
-  const isExecPrivateChannel = isPrivate && opts.triggerSource === "executive_private_wa" && Boolean(opts.executiveWaPhone);
-  const isResearchTeamChannel =
-    opts.triggerSource === "research_team_wa" || Boolean(opts.researchTeamMember?.phone);
-  const isManagementPrivilege =
-    opts.triggerSource === "finance_private_wa" ||
-    opts.triggerSource === "command" ||
-    opts.triggerSource === "telegram" ||
-    (Boolean(opts.executiveWaPhone) && opts.executiveIsManagement !== false);
   const isInternalOperationalEmployee = isExecPrivateChannel && !isManagementPrivilege;
   const canUsePrivateOdooAttachments =
     isPrivate &&
@@ -710,146 +738,179 @@ OPERATIONAL & HUMAN-FIRST COMMUNICATION STANDARD (PILARK COMPOSITES):
       let deliveredPrivateWaThisStep = false;
       let hadNonTerminalToolThisStep = false;
 
-      for (const part of fnCalls) {
-        const fc = part.functionCall as { name: string; args?: Record<string, unknown> };
-        const toolName = fc.name;
-        const toolArgs = (fc.args && typeof fc.args === "object") ? fc.args : {};
-        const tool = PILARK_TOOLS[toolName];
+      const stepOutcomes = await Promise.all(
+        fnCalls.map(async (part) => {
+          const fc = part.functionCall as { name: string; args?: Record<string, unknown> };
+          const toolName = fc.name;
+          const toolArgs = (fc.args && typeof fc.args === "object") ? fc.args : {};
+          const tool = PILARK_TOOLS[toolName];
 
-        if (!tool || !allowedToolNames.includes(toolName)) {
-          toolTrace.push({ tool: toolName, status: "blocked", summary: "Tool not permitted for this agent." });
-          responseParts.push({
-            functionResponse: { name: toolName, response: { ok: false, error: "Tool not permitted for this agent." } },
-          });
-          continue;
-        }
-
-        const policy = policyMap.get(toolName);
-        const estimatedAmount = tool.estimateAmountIdr ? tool.estimateAmountIdr(toolArgs) : 0;
-        const gate = shouldRequireApproval(agent, policy, estimatedAmount);
-
-        if (gate.decision === "disabled") {
-          toolTrace.push({ tool: toolName, status: "blocked", summary: gate.reason });
-          responseParts.push({
-            functionResponse: { name: toolName, response: { ok: false, blocked: true, reason: gate.reason } },
-          });
-          continue;
-        }
-
-        const usePrivateOdooConfirmation = isPrivate && toolName === "odoo_execute_sensitive_action";
-        if (gate.decision === "require_approval" && !usePrivateOdooConfirmation) {
-          const preview = tool.buildPreview ? tool.buildPreview(toolArgs) : toolArgs;
-          const actionTitle = policy?.label || toolName;
-          const { data: approvalRow, error: apErr } = await adminDb
-            .from("ai_office_approvals")
-            .insert({
-              task_id: taskId,
-              agent_key: agent.agent_key,
-              tool_name: toolName,
-              action_title: actionTitle,
-              action_summary: gate.reason,
-              risk_level: policy?.risk_level || "high",
-              estimated_amount_idr: estimatedAmount,
-              tool_args: toolArgs,
-              preview_payload: preview,
-              status: "pending",
-            })
-            .select("id, tool_name, action_title, risk_level")
-            .single();
-
-          if (apErr || !approvalRow) {
-            toolTrace.push({ tool: toolName, status: "error", summary: apErr?.message || "Could not queue approval." });
-            responseParts.push({
-              functionResponse: { name: toolName, response: { ok: false, error: apErr?.message || "Approval insert failed." } },
-            });
-            continue;
-          }
-
-          approvalsCreated.push(approvalRow);
-          toolTrace.push({
-            tool: toolName,
-            status: "queued_for_approval",
-            approval_id: approvalRow.id,
-            summary: gate.reason,
-          });
-          await logActivity(adminDb, {
-            agent_key: agent.agent_key,
-            task_id: taskId,
-            event_type: "approval_requested",
-            cms_module: tool.cms_module,
-            severity: "warning",
-            title: `Approval requested: ${actionTitle}`,
-            detail: gate.reason,
-            payload: { approval_id: approvalRow.id, preview },
-          });
-          await notifyDirectorTelegram(
-            `<b>🛡 PILARK AI Approval Needed</b>\nAgent: <b>${agent.display_name}</b>\nAction: ${actionTitle}\nRisk: ${approvalRow.risk_level.toUpperCase()}\nNote: ${gate.reason}\nID: <code>${approvalRow.id}</code>`,
-          );
-
-          responseParts.push({
-            functionResponse: {
-              name: toolName,
-              response: {
-                ok: true,
-                status: "queued_for_approval",
-                approval_id: approvalRow.id,
-                message: `Action "${actionTitle}" has been queued in the Virtual Office Approval Queue (${gate.reason}).`,
+          if (!tool || !allowedToolNames.includes(toolName)) {
+            return {
+              trace: { tool: toolName, status: "blocked" as const, summary: "Tool not permitted for this agent." },
+              responsePart: {
+                functionResponse: { name: toolName, response: { ok: false, error: "Tool not permitted for this agent." } },
               },
-            },
-          });
-          continue;
-        }
+              deliveredWa: false,
+              nonTerminal: false,
+              approval: null as { id: string; tool_name: string; action_title: string; risk_level: string } | null,
+            };
+          }
 
-        // Execute tool immediately (Auto under Hybrid policy)
-        try {
-          const result = await tool.execute(toolArgs, toolCtx);
-          const ok = result.ok !== false;
-          if (TERMINAL_WA_DELIVERY_TOOLS.has(toolName) && ok) {
-            deliveredPrivateWaThisStep = true;
-          } else if (toolName !== "agent_save_memory" && toolName !== "agent_forget_memory") {
-            hadNonTerminalToolThisStep = true;
+          const policy = policyMap.get(toolName);
+          const estimatedAmount = tool.estimateAmountIdr ? tool.estimateAmountIdr(toolArgs) : 0;
+          const gate = shouldRequireApproval(agent, policy, estimatedAmount);
+
+          if (gate.decision === "disabled") {
+            return {
+              trace: { tool: toolName, status: "blocked" as const, summary: gate.reason },
+              responsePart: {
+                functionResponse: { name: toolName, response: { ok: false, blocked: true, reason: gate.reason } },
+              },
+              deliveredWa: false,
+              nonTerminal: false,
+              approval: null,
+            };
           }
-          toolTrace.push({
-            tool: toolName,
-            status: ok ? "executed" : "error",
-            summary: ok ? "Executed successfully" : String(result.error || "Tool returned error"),
-          });
-          if (!isPrivate) {
-            await logActivity(adminDb, {
-              agent_key: agent.agent_key,
-              task_id: taskId,
-              event_type: "tool_executed",
-              cms_module: tool.cms_module,
-              severity: ok ? "success" : "warning",
-              title: `${policy?.label || toolName}`,
-              detail: ok ? "Executed autonomously by agent." : String(result.error || "Failed"),
-              payload: { tool: toolName, ok },
-            });
-          }
-          const responsePayload = ok
-            ? result
-            : {
-                ...result,
-                SYSTEM_HONESTY_RULE:
-                  "TOOL GAGAL (ok=false)! Data BELUM tersimpan / aksi BELUM berhasil. DILARANG KERAS mengaku data sudah masuk, DILARANG mengarang 'ada delay sinkronisasi', dan DILARANG bilang 'sedang saya perbaiki' tanpa benar-benar berhasil! Laporkan error persisnya secara jujur dan singkat.",
+
+          const usePrivateOdooConfirmation = isPrivate && toolName === "odoo_execute_sensitive_action";
+          if (gate.decision === "require_approval" && !usePrivateOdooConfirmation) {
+            const preview = tool.buildPreview ? tool.buildPreview(toolArgs) : toolArgs;
+            const actionTitle = policy?.label || toolName;
+            const { data: approvalRow, error: apErr } = await adminDb
+              .from("ai_office_approvals")
+              .insert({
+                task_id: taskId,
+                agent_key: agent.agent_key,
+                tool_name: toolName,
+                action_title: actionTitle,
+                action_summary: gate.reason,
+                risk_level: policy?.risk_level || "high",
+                estimated_amount_idr: estimatedAmount,
+                tool_args: toolArgs,
+                preview_payload: preview,
+                status: "pending",
+              })
+              .select("id, tool_name, action_title, risk_level")
+              .single();
+
+            if (apErr || !approvalRow) {
+              return {
+                trace: { tool: toolName, status: "error" as const, summary: apErr?.message || "Could not queue approval." },
+                responsePart: {
+                  functionResponse: { name: toolName, response: { ok: false, error: apErr?.message || "Approval insert failed." } },
+                },
+                deliveredWa: false,
+                nonTerminal: true,
+                approval: null,
               };
-          responseParts.push({ functionResponse: { name: toolName, response: responsePayload } });
-        } catch (execErr) {
-          hadNonTerminalToolThisStep = true;
-          const msg = execErr instanceof Error ? execErr.message : String(execErr);
-          toolTrace.push({ tool: toolName, status: "error", summary: msg });
-          responseParts.push({
-            functionResponse: {
-              name: toolName,
-              response: {
-                ok: false,
-                error: msg,
-                SYSTEM_HONESTY_RULE:
-                  "TOOL ERROR! Data BELUM tersimpan. DILARANG KERAS mengaku sudah masuk atau mengarang delay sinkronisasi! Laporkan kendalanya secara jujur.",
+            }
+
+            await Promise.all([
+              logActivity(adminDb, {
+                agent_key: agent.agent_key,
+                task_id: taskId,
+                event_type: "approval_requested",
+                cms_module: tool.cms_module,
+                severity: "warning",
+                title: `Approval requested: ${actionTitle}`,
+                detail: gate.reason,
+                payload: { approval_id: approvalRow.id, preview },
+              }),
+              notifyDirectorTelegram(
+                `<b>🛡 PILARK AI Approval Needed</b>\nAgent: <b>${agent.display_name}</b>\nAction: ${actionTitle}\nRisk: ${approvalRow.risk_level.toUpperCase()}\nNote: ${gate.reason}\nID: <code>${approvalRow.id}</code>`,
+              ),
+            ]);
+
+            return {
+              trace: {
+                tool: toolName,
+                status: "queued_for_approval" as const,
+                approval_id: approvalRow.id,
+                summary: gate.reason,
               },
-            },
-          });
-        }
+              responsePart: {
+                functionResponse: {
+                  name: toolName,
+                  response: {
+                    ok: true,
+                    status: "queued_for_approval",
+                    approval_id: approvalRow.id,
+                    message: `Action "${actionTitle}" has been queued in the Virtual Office Approval Queue (${gate.reason}).`,
+                  },
+                },
+              },
+              deliveredWa: false,
+              nonTerminal: true,
+              approval: approvalRow,
+            };
+          }
+
+          // Execute tool immediately (Auto under Hybrid policy)
+          try {
+            const result = await tool.execute(toolArgs, toolCtx);
+            const ok = result.ok !== false;
+            const deliveredWa = TERMINAL_WA_DELIVERY_TOOLS.has(toolName) && ok;
+            const nonTerminal = !deliveredWa && toolName !== "agent_save_memory" && toolName !== "agent_forget_memory";
+            if (!isPrivate) {
+              await logActivity(adminDb, {
+                agent_key: agent.agent_key,
+                task_id: taskId,
+                event_type: "tool_executed",
+                cms_module: tool.cms_module,
+                severity: ok ? "success" : "warning",
+                title: `${policy?.label || toolName}`,
+                detail: ok ? "Executed autonomously by agent." : String(result.error || "Failed"),
+                payload: { tool: toolName, ok },
+              });
+            }
+            const responsePayload = ok
+              ? result
+              : {
+                  ...result,
+                  SYSTEM_HONESTY_RULE:
+                    "TOOL GAGAL (ok=false)! Data BELUM tersimpan / aksi BELUM berhasil. DILARANG KERAS mengaku data sudah masuk, DILARANG mengarang 'ada delay sinkronisasi', dan DILARANG bilang 'sedang saya perbaiki' tanpa benar-benar berhasil! Laporkan error persisnya secara jujur dan singkat.",
+                };
+            return {
+              trace: {
+                tool: toolName,
+                status: ok ? ("executed" as const) : ("error" as const),
+                summary: ok ? "Executed successfully" : String(result.error || "Tool returned error"),
+              },
+              responsePart: { functionResponse: { name: toolName, response: responsePayload } },
+              deliveredWa,
+              nonTerminal,
+              approval: null,
+            };
+          } catch (execErr) {
+            const msg = execErr instanceof Error ? execErr.message : String(execErr);
+            return {
+              trace: { tool: toolName, status: "error" as const, summary: msg },
+              responsePart: {
+                functionResponse: {
+                  name: toolName,
+                  response: {
+                    ok: false,
+                    error: msg,
+                    SYSTEM_HONESTY_RULE:
+                      "TOOL ERROR! Data BELUM tersimpan. DILARANG KERAS mengaku sudah masuk atau mengarang delay sinkronisasi! Laporkan kendalanya secara jujur.",
+                  },
+                },
+              },
+              deliveredWa: false,
+              nonTerminal: true,
+              approval: null,
+            };
+          }
+        }),
+      );
+
+      for (const out of stepOutcomes) {
+        toolTrace.push(out.trace);
+        responseParts.push(out.responsePart);
+        if (out.approval) approvalsCreated.push(out.approval);
+        if (out.deliveredWa) deliveredPrivateWaThisStep = true;
+        if (out.nonTerminal) hadNonTerminalToolThisStep = true;
       }
 
       contents.push({ role: "user", parts: responseParts });
@@ -882,6 +943,7 @@ OPERATIONAL & HUMAN-FIRST COMMUNICATION STANDARD (PILARK COMPOSITES):
             generationConfig: { temperature: 0.25, maxOutputTokens: 1536 },
           },
           exhaustedModels,
+          "minimal",
         );
         const sParts = (Array.isArray(synthData?.candidates) ? (synthData.candidates[0] as any)?.content?.parts : []) || [];
         finalAnswer = sParts

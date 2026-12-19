@@ -982,7 +982,7 @@ Deno.serve(async (req: Request) => {
       newDescription?: string;
       noteText?: string;
     }) => {
-      const { name: managerName } = getFinanceManagerConfig();
+      const { name: managerName, phone: managerPhone } = getFinanceManagerConfig();
       const cleanDesc = String(opts.tx.description || "Reimbursement").replace(/^\[Via WA\]\s*/i, "");
       const amountFmt = formatIdr(Number(opts.tx.amount || 0));
       const code = `FIN-${Math.floor(1000 + Math.random() * 9000)}`;
@@ -991,6 +991,7 @@ Deno.serve(async (req: Request) => {
 
       await db.from("finance_odoo_private_confirmations").insert({
         confirmation_code: code,
+        requested_by_wa_id: managerPhone || null,
         model: "hr.expense",
         action_type: opts.requestedAction === "update" ? "write_record" : "unlink_record",
         record_ids: opts.odooId > 0 ? [opts.odooId] : [],

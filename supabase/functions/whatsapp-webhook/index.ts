@@ -432,6 +432,7 @@ Deno.serve(async (req: Request) => {
                       .from("finance_odoo_private_confirmations")
                       .select("id")
                       .eq("status", "pending")
+                      .eq("requested_by_wa_id", normalizedSender)
                       .gt("expires_at", new Date().toISOString())
                       .limit(1),
                   ]);

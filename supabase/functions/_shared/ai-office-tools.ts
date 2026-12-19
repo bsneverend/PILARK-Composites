@@ -2237,7 +2237,7 @@ export const PILARK_TOOLS: Record<string, ToolDeclaration> = {
 
       let imgRes: any = null;
       let pdfRes: any = null;
-      if (deliveryFmt === "image" || deliveryFmt === "both") {
+      if ((deliveryFmt === "image" || deliveryFmt === "both") && rendered.previewPngBytes.length > 0) {
         imgRes = await sendWhatsAppFileMedia(ctx.adminDb, {
           waPhone: targetPhone,
           fileBytes: rendered.previewPngBytes,
@@ -2248,7 +2248,7 @@ export const PILARK_TOOLS: Record<string, ToolDeclaration> = {
           agentKey: ctx.agentKey || "finance",
         });
       }
-      if (deliveryFmt === "pdf" || deliveryFmt === "both") {
+      if (deliveryFmt === "pdf" || deliveryFmt === "both" || !imgRes) {
         pdfRes = await sendWhatsAppFileMedia(ctx.adminDb, {
           waPhone: targetPhone,
           fileBytes: rendered.pdfBytes,
@@ -4449,6 +4449,12 @@ export const PILARK_TOOLS: Record<string, ToolDeclaration> = {
       const effectiveCategory = !isMgmt && agentKey === "finance" ? "fact" : category;
       // Only Management (Director / Finance Manager / CMS Admin) can set company-wide rules; operational/R&D team saves agent-scoped memories only
       const scope = isMgmt && args.scope === "company" ? "company" : "agent";
+      const accessLevel = isMgmt
+        ? (scope === "company" ? "company" : "management")
+        : "private_user";
+      const ownerWaId =
+        normalizeWaPhone(ctx.executiveWaPhone || ctx.researchTeamMember?.phone || "") || null;
+      const scopedMemKey = !isMgmt && ownerWaId ? `u_${ownerWaId.slice(-6)}_${memKey}`.slice(0, 64) : memKey;
       const taughtBy = ctx.executiveName || ctx.researchTeamMember?.name || "Management PILARK";
       const { data, error } = await ctx.adminDb
         .from("ai_office_agent_memories")
@@ -4456,8 +4462,10 @@ export const PILARK_TOOLS: Record<string, ToolDeclaration> = {
           {
             agent_key: agentKey,
             scope,
+            access_level: accessLevel,
+            owner_wa_id: isMgmt ? ownerWaId : ownerWaId,
             category: effectiveCategory,
-            memory_key: memKey,
+            memory_key: scopedMemKey,
             content,
             taught_by: taughtBy,
             is_active: true,
@@ -4465,7 +4473,7 @@ export const PILARK_TOOLS: Record<string, ToolDeclaration> = {
           },
           { onConflict: "agent_key,memory_key" },
         )
-        .select("memory_key, category, scope, content, updated_at")
+        .select("memory_key, category, scope, access_level, content, updated_at")
         .single();
       if (error) return { ok: false, error: error.message };
       return { ok: true, saved: data };
@@ -4498,13 +4506,16 @@ export const PILARK_TOOLS: Record<string, ToolDeclaration> = {
       }
       const memKey = String(args.memory_key || "").trim().toLowerCase();
       if (!memKey) return { ok: false, error: "memory_key wajib diisi." };
+      const ownerWaId =
+        normalizeWaPhone(ctx.executiveWaPhone || ctx.researchTeamMember?.phone || "") || null;
       let q = ctx.adminDb
         .from("ai_office_agent_memories")
         .update({ is_active: false, updated_at: new Date().toISOString() })
         .eq("agent_key", agentKey)
         .eq("memory_key", memKey);
       if (!isMgmt) {
-        q = q.eq("scope", "agent");
+        q = q.eq("scope", "agent").eq("access_level", "private_user");
+        if (ownerWaId) q = q.eq("owner_wa_id", ownerWaId);
       }
       const { error } = await q;
       if (error) return { ok: false, error: error.message };
@@ -5806,17 +5817,14 @@ export const PILARK_TOOLS: Record<string, ToolDeclaration> = {
         const waPhone = normalizeWaPhone(ctx.executiveWaPhone);
         const isFinManager = waPhone === getFinanceManagerConfig().phone || ctx.triggerSource === "finance_private_wa";
         const table = isFinManager ? "finance_whatsapp_private_messages" : "executive_whatsapp_private_messages";
-        let q = ctx.adminDb
+        const { data: recentMediaRows } = await ctx.adminDb
           .from(table)
           .select("message_type, message_text, raw_payload, created_at")
+          .eq("wa_id", waPhone)
           .eq("direction", "inbound")
           .in("message_type", ["document", "image"])
           .order("created_at", { ascending: false })
           .limit(12);
-        if (!isFinManager) {
-          q = q.eq("wa_id", waPhone);
-        }
-        const { data: recentMediaRows } = await q;
         const candidates = ((recentMediaRows || []) as Array<Record<string, unknown>>)
           .map((r) => {
             const payload = (r.raw_payload || {}) as Record<string, any>;

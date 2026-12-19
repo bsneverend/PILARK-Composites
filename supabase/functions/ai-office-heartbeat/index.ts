@@ -63,6 +63,7 @@ async function runPrivateFinanceWhatsAppRoutine(
   const { data: introRows } = await adminDb
     .from("finance_whatsapp_private_messages")
     .select("id, delivery_status, created_at")
+    .eq("wa_id", phone)
     .eq("message_kind", "intro")
     .order("created_at", { ascending: false })
     .limit(3);
@@ -76,6 +77,7 @@ async function runPrivateFinanceWhatsAppRoutine(
     const { data: recentAttempt } = await adminDb
       .from("finance_whatsapp_private_messages")
       .select("created_at")
+      .eq("wa_id", phone)
       .eq("message_kind", "intro_attempt")
       .gte("created_at", new Date(now.getTime() - 30 * 60 * 1000).toISOString())
       .limit(1);
@@ -110,6 +112,7 @@ async function runPrivateFinanceWhatsAppRoutine(
     const { data: todayReports } = await adminDb
       .from("finance_whatsapp_private_messages")
       .select("id")
+      .eq("wa_id", phone)
       .eq("message_kind", "daily_report")
       .gte("created_at", startOfWibDay)
       .limit(1);
@@ -120,6 +123,7 @@ async function runPrivateFinanceWhatsAppRoutine(
         triggerSource: "finance_private_daily",
         priority: "high",
         privateMode: true,
+        executiveWaPhone: phone,
         taskTitle: "Private Daily Finance Morning Report",
         instruction:
           `Tulis update pagi yang hangat dan natural (pukul 08:30 WIB) untuk ${name} (Finance Manager PILARK Composites), persis seperti rekan Finance senior yang mengirim pesan WhatsApp singkat di pagi hari:\n` +
@@ -137,6 +141,7 @@ async function runPrivateFinanceWhatsAppRoutine(
     const { data: recentSent } = await adminDb
       .from("finance_whatsapp_private_messages")
       .select("id")
+      .eq("wa_id", phone)
       .in("message_kind", ["daily_report", "reminder"])
       .gte("created_at", fourHoursAgo)
       .limit(1);

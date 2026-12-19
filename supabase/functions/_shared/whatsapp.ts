@@ -352,12 +352,8 @@ export function isLikelyReimbursementMessage(text: unknown): boolean {
 }
 
 const MEDIA_CLASSIFIER_MODELS = [
-  "gemini-3.1-flash-lite",
   "gemini-3.5-flash-lite",
-  "gemini-3.5-flash",
-  "gemini-3.6-flash",
-  "gemini-3.8-flash",
-  "gemini-2.5-flash-lite",
+  "gemini-3.1-flash-lite",
   "gemini-3-flash-preview",
 ];
 
@@ -442,9 +438,13 @@ export async function classifyWhatsAppMediaForReimbursement(opts: {
                 ],
               },
             ],
-            generationConfig: { temperature: 0, responseMimeType: "application/json" },
+            generationConfig: {
+              temperature: 0,
+              responseMimeType: "application/json",
+              ...(/^gemini-3/i.test(model) ? { thinkingConfig: { thinkingLevel: "minimal" } } : {}),
+            },
           }),
-          signal: AbortSignal.timeout(15000),
+          signal: AbortSignal.timeout(10000),
         },
       );
       if (!res.ok) continue;

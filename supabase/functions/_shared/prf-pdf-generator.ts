@@ -1,88 +1,33 @@
 // ============================================================================
-// PILARK Composites — Official Payment Request Form (PRF) A4 PDF & HD PNG Engine
+// PILARK Composites — Official Payment Request Form (PRF) 100% Native Vector PDF
 // ============================================================================
-// Renders a bespoke, Big-4 / Private Banking grade official PILARK PRF form:
-//   • Obsidian Navy (#0B2239) & Champagne Gold (#C5A25D) executive masthead
-//   • Shared Document Register number (PRF.XXX.DDMM.YY) + live status stamp
-//   • Payee & Bank Transfer instruction card + PO / Vendor Bill reference
+// Renders a razor-sharp, 100% Native Vector A4 PDF via pdf-lib (zero WASM blur!):
+//   • Identical PILARK luxury corporate masthead (navyDeep + gold/cyan rule)
+//   • Official PILARK geometric "P" vector emblem + signature cyan underline bar
+//   • Shared Document Register number (PRF.XXX.DDMM.YY) + live status pill
+//   • Payee & Bank Transfer instruction card + PO / Vendor Bill Odoo reference
 //   • Itemized payment breakdown + Subtotal / Tax / Grand Total + Terbilang ID
-//   • 3-Column Executive Sign-off Matrix (Prepared / Reviewed Ibu Ayu / Approved)
+//   • 3-Column Executive Sign-Off Matrix (Prepared / Finance Manager / Director)
 //   • Optional auto-merged Odoo Bill / Invoice PDF or image attachment pages!
 // ============================================================================
 
 import type { SupabaseClient } from "npm:@supabase/supabase-js@2";
-import { initWasm, Resvg } from "https://esm.sh/@resvg/resvg-wasm@2.6.2";
 import { PDFDocument, StandardFonts, rgb } from "https://esm.sh/pdf-lib@1.17.1";
 import { normalizeOdooRecords, odooJson2 } from "./odoo-client.ts";
 
-let wasmInitialized = false;
-let cachedFontBuffers: Uint8Array[] | null = null;
-
 const A4_PT_W = 595.28;
 const A4_PT_H = 841.89;
-const SVG_W = 1654;
-const SVG_H = 2339;
 
-async function ensureResvgAndFonts(adminDb: SupabaseClient): Promise<Uint8Array[]> {
-  if (!wasmInitialized) {
-    try {
-      const wasmRes = await fetch("https://esm.sh/@resvg/resvg-wasm@2.6.2/index_bg.wasm");
-      if (!wasmRes.ok) throw new Error(`Failed to fetch resvg WASM (${wasmRes.status})`);
-      await initWasm(new Uint8Array(await wasmRes.arrayBuffer()));
-    } catch (err) {
-      if (!/already\s+initialized/i.test(String(err))) throw err;
-    }
-    wasmInitialized = true;
-  }
-  if (!cachedFontBuffers) {
-    const [regRes, boldRes] = await Promise.all([
-      adminDb.storage.from("accounting-ai").download("fonts/LiberationSans-Regular.ttf"),
-      adminDb.storage.from("accounting-ai").download("fonts/LiberationSans-Bold.ttf"),
-    ]);
-    const fonts: Uint8Array[] = [];
-    if (regRes.data) fonts.push(new Uint8Array(await regRes.data.arrayBuffer()));
-    if (boldRes.data) fonts.push(new Uint8Array(await boldRes.data.arrayBuffer()));
-    if (!fonts.length) throw new Error("PILARK Storage fonts/LiberationSans-*.ttf not found.");
-    cachedFontBuffers = fonts;
-  }
-  return cachedFontBuffers;
-}
-
-function escXml(s: unknown): string {
+function asciiSafe(s: unknown): string {
   return String(s ?? "")
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;")
-    .replace(/'/g, "&apos;");
-}
-
-function trunc(s: unknown, max: number): string {
-  const str = String(s ?? "").replace(/\s+/g, " ").trim();
-  return str.length <= max ? str : str.slice(0, Math.max(1, max - 1)).trimEnd() + "...";
-}
-
-function wrapLines(text: string, maxChars: number, maxLines = 3): string[] {
-  const words = String(text || "").replace(/\s+/g, " ").trim().split(" ").filter(Boolean);
-  if (!words.length) return ["—"];
-  const lines: string[] = [];
-  let cur = "";
-  for (const w of words) {
-    if (!cur) {
-      cur = w;
-    } else if ((cur + " " + w).length <= maxChars) {
-      cur += " " + w;
-    } else {
-      lines.push(cur);
-      cur = w;
-      if (lines.length >= maxLines - 1) break;
-    }
-  }
-  if (cur && lines.length < maxLines) lines.push(cur);
-  if (lines.length === maxLines && words.join(" ").length > lines.join(" ").length) {
-    lines[maxLines - 1] = trunc(lines[maxLines - 1], maxChars);
-  }
-  return lines;
+    .replace(/[•·]/g, "|")
+    .replace(/[—–]/g, "-")
+    .replace(/[‘’]/g, "'")
+    .replace(/[“”]/g, '"')
+    .replace(/…/g, "...")
+    .replace(/[^\x20-\x7E]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
 }
 
 function formatIdr(amount: number): string {
@@ -98,7 +43,7 @@ function formatIdr(amount: number): string {
 
 function formatDateId(iso: string | null | undefined): string {
   const s = String(iso || "").slice(0, 10);
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(s)) return s || "—";
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(s)) return asciiSafe(s) || "-";
   const [y, m, d] = s.split("-").map(Number);
   const months = ["Jan", "Feb", "Mar", "Apr", "Mei", "Jun", "Jul", "Agt", "Sep", "Okt", "Nov", "Des"];
   return `${String(d).padStart(2, "0")} ${months[(m - 1) % 12] || "Jan"} ${y}`;
@@ -130,13 +75,26 @@ export function amountToTerbilangIdr(amount: number): string {
   return `${base}${senPart}`.trim();
 }
 
-function statusPill(status: string): { label: string; bg: string; fg: string; border: string } {
+function statusPillRgb(status: string): {
+  label: string;
+  bg: ReturnType<typeof rgb>;
+  fg: ReturnType<typeof rgb>;
+  border: ReturnType<typeof rgb>;
+} {
   const s = String(status || "draft").toLowerCase();
-  if (s === "approved") return { label: "APPROVED", bg: "#ECFDF5", fg: "#065F46", border: "#6EE7B7" };
-  if (s === "paid") return { label: "PAID / LUNAS", bg: "#D1FAE5", fg: "#064E3B", border: "#34D399" };
-  if (s === "submitted") return { label: "SUBMITTED", bg: "#E0F2FE", fg: "#075985", border: "#7DD3FC" };
-  if (s === "rejected" || s === "cancelled") return { label: s.toUpperCase(), bg: "#FEE2E2", fg: "#991B1B", border: "#FCA5A5" };
-  return { label: "DRAFT", bg: "#FEF3C7", fg: "#92400E", border: "#F5D08A" };
+  if (s === "approved") {
+    return { label: "APPROVED", bg: rgb(0.925, 0.992, 0.961), fg: rgb(0.024, 0.373, 0.275), border: rgb(0.431, 0.906, 0.718) };
+  }
+  if (s === "paid") {
+    return { label: "PAID / LUNAS", bg: rgb(0.82, 0.98, 0.898), fg: rgb(0.024, 0.306, 0.231), border: rgb(0.204, 0.827, 0.6) };
+  }
+  if (s === "submitted") {
+    return { label: "SUBMITTED", bg: rgb(0.878, 0.949, 0.996), fg: rgb(0.027, 0.349, 0.522), border: rgb(0.49, 0.827, 0.988) };
+  }
+  if (s === "rejected" || s === "cancelled") {
+    return { label: s.toUpperCase(), bg: rgb(0.996, 0.886, 0.886), fg: rgb(0.6, 0.106, 0.106), border: rgb(0.988, 0.647, 0.647) };
+  }
+  return { label: "DRAFT", bg: rgb(0.996, 0.953, 0.78), fg: rgb(0.573, 0.251, 0.055), border: rgb(0.961, 0.816, 0.541) };
 }
 
 function categoryLabel(cat: string): string {
@@ -150,6 +108,78 @@ function categoryLabel(cat: string): string {
     other: "Pembayaran Umum",
   };
   return map[String(cat || "").toLowerCase()] || "Payment Request";
+}
+
+// Official PILARK Composites geometric "P" emblem + signature cyan bar (identical to Finance & Kopra PDFs!)
+function drawPilarkVectorLogo(page: any, x: number, yBottom: number, size: number) {
+  const s = size / 512;
+  page.drawRectangle({
+    x,
+    y: yBottom,
+    width: size,
+    height: size,
+    color: rgb(0.043, 0.133, 0.224),
+    borderColor: rgb(0.118, 0.294, 0.447),
+    borderWidth: Math.max(0.8, 10 * s),
+  });
+  try {
+    page.drawSvgPath(
+      "M91 336V180l62-53h215l53 42v70l-56 41H169l48-46h125l19-16v-31l-19-15H173l-21 20v144H91z",
+      {
+        x,
+        y: yBottom + size,
+        scale: s,
+        color: rgb(1, 1, 1),
+      },
+    );
+  } catch {
+    page.drawRectangle({ x: x + 95 * s, y: yBottom + 170 * s, width: 65 * s, height: 215 * s, color: rgb(1, 1, 1) });
+    page.drawRectangle({ x: x + 150 * s, y: yBottom + 295 * s, width: 225 * s, height: 90 * s, color: rgb(1, 1, 1) });
+  }
+  page.drawRectangle({
+    x: x + 126 * s,
+    y: yBottom + (512 - 445) * s,
+    width: 260 * s,
+    height: 28 * s,
+    color: rgb(0.031, 0.651, 0.91),
+  });
+}
+
+function fitText(raw: string, font: any, size: number, maxW: number): string {
+  const clean = asciiSafe(raw);
+  if (!clean) return "";
+  if (font.widthOfTextAtSize(clean, size) <= maxW) return clean;
+  let lo = 0;
+  let hi = clean.length;
+  while (lo < hi) {
+    const mid = Math.ceil((lo + hi) / 2);
+    const cand = clean.slice(0, mid) + "...";
+    if (font.widthOfTextAtSize(cand, size) <= maxW) lo = mid;
+    else hi = mid - 1;
+  }
+  return lo > 0 ? clean.slice(0, lo) + "..." : "...";
+}
+
+function wrapText(raw: string, font: any, size: number, maxW: number, maxLines = 3): string[] {
+  const words = asciiSafe(raw).split(" ").filter(Boolean);
+  if (!words.length) return ["-"];
+  const lines: string[] = [];
+  let cur = "";
+  for (const w of words) {
+    const cand = cur ? `${cur} ${w}` : w;
+    if (font.widthOfTextAtSize(cand, size) <= maxW) {
+      cur = cand;
+    } else {
+      if (cur) lines.push(cur);
+      cur = w;
+      if (lines.length >= maxLines) break;
+    }
+  }
+  if (cur && lines.length < maxLines) lines.push(cur);
+  if (lines.length === maxLines) {
+    lines[maxLines - 1] = fitText(lines[maxLines - 1], font, size, maxW);
+  }
+  return lines;
 }
 
 export interface PrfRecord {
@@ -198,8 +228,50 @@ export interface PrfRenderResult {
   mergedAttachmentPages: number;
 }
 
-function renderPrfSvg(prf: PrfRecord, printedAtWib: string): string {
-  const st = statusPill(prf.status);
+export async function generateOfficialPrfPdfAndPng(
+  _adminDb: SupabaseClient,
+  prf: PrfRecord,
+  opts?: { includeOdooAttachment?: boolean },
+): Promise<PrfRenderResult> {
+  const printedAtWib =
+    new Intl.DateTimeFormat("id-ID", {
+      timeZone: "Asia/Jakarta",
+      day: "2-digit",
+      month: "short",
+      year: "numeric",
+      hour: "2-digit",
+      minute: "2-digit",
+    }).format(new Date()) + " WIB";
+
+  const pdfDoc = await PDFDocument.create();
+  pdfDoc.setTitle(`Payment Request Form ${prf.prf_no}`);
+  pdfDoc.setAuthor("PT Panca Integra Laguna Reksa (PILARK Composites)");
+  pdfDoc.setSubject(`Payment Request Form ${prf.prf_no} - ${prf.payee_name}`);
+  pdfDoc.setCreator("PILARK Composites Vector Finance Control Engine");
+
+  const helvBold = await pdfDoc.embedFont(StandardFonts.HelveticaBold);
+  const helvReg = await pdfDoc.embedFont(StandardFonts.Helvetica);
+
+  const page = pdfDoc.addPage([A4_PT_W, A4_PT_H]);
+
+  const navy = rgb(0.043, 0.133, 0.224);
+  const navyDeep = rgb(0.027, 0.086, 0.145);
+  const gold = rgb(0.773, 0.635, 0.365);
+  const goldText = rgb(0.902, 0.788, 0.514);
+  const cyan = rgb(0.031, 0.651, 0.91);
+  const teal = rgb(0.055, 0.455, 0.565);
+  const emerald = rgb(0.024, 0.373, 0.275);
+  const amber = rgb(0.706, 0.325, 0.035);
+  const ink = rgb(0.04, 0.12, 0.2);
+  const slate = rgb(0.36, 0.44, 0.52);
+  const muted = rgb(0.5, 0.57, 0.64);
+  const border = rgb(0.82, 0.87, 0.92);
+  const zebra = rgb(0.973, 0.984, 0.992);
+
+  const tx = 26;
+  const tw = A4_PT_W - 52; // 543.28pt
+
+  const st = statusPillRgb(prf.status);
   const totalAmt = Number(prf.total_amount || 0);
   const subtotalAmt = Number(prf.subtotal || 0) > 0 ? Number(prf.subtotal) : totalAmt - Number(prf.tax_amount || 0);
   const taxAmt = Number(prf.tax_amount || 0);
@@ -221,228 +293,417 @@ function renderPrfSvg(prf: PrfRecord, printedAtWib: string): string {
     ? `${prf.payment_stage}${prf.percentage != null && Number(prf.percentage) > 0 ? ` (${Number(prf.percentage).toFixed(2).replace(/\.00$/, "")}%)` : ""}`
     : "Full Payment";
 
-  const bankLine1 = prf.bank_name ? `${prf.bank_name}` : "Belum diisi";
-  const bankLine2 = prf.bank_account_no ? `No. Rek: ${prf.bank_account_no}` : "No. Rek: —";
-  const bankLine3 = prf.bank_account_holder ? `a.n. ${prf.bank_account_holder}` : `a.n. ${prf.payee_name}`;
+  // 1. Unified PILARK Luxury Masthead (78pt tall + Gold/Cyan Split Rule + Official PILARK "P" Vector Logo!)
+  const mastH = 78;
+  page.drawRectangle({ x: 0, y: A4_PT_H - mastH, width: A4_PT_W, height: mastH, color: navyDeep });
+  page.drawRectangle({ x: 0, y: A4_PT_H - mastH - 2.5, width: A4_PT_W * 0.65, height: 2.5, color: gold });
+  page.drawRectangle({ x: A4_PT_W * 0.65, y: A4_PT_H - mastH - 2.5, width: A4_PT_W * 0.35, height: 2.5, color: cyan });
 
-  const purposeLines = wrapLines(prf.purpose || "—", 76, 2);
-  const terbilangLines = wrapLines(`# ${terbilang} #`, 56, 3);
-  const notesLines = wrapLines(prf.notes || "Mohon proses transfer sesuai rincian rekening tujuan dan lampiran dokumen pendukung di atas.", 82, 3);
+  drawPilarkVectorLogo(page, tx, A4_PT_H - 58, 38);
 
-  const tableTopY = 935;
-  const rowH = 66;
-  const rowsSvg = displayItems
-    .map((it, idx) => {
-      const y = tableTopY + 56 + idx * rowH;
-      const bg = idx % 2 === 0 ? "#FFFFFF" : "#F8FAFC";
-      const desc = trunc(it.description || "Item pembayaran", 56);
-      const qty = Number(it.qty ?? 1);
-      const unit = trunc(it.unit || "Lot", 10);
-      const unitPrice = Number(it.unit_price ?? it.amount ?? 0);
-      const lineAmt = Number(it.amount ?? qty * unitPrice);
-      return `
-        <rect x="84" y="${y}" width="1486" height="${rowH}" fill="${bg}" />
-        <line x1="84" y1="${y + rowH}" x2="1570" y2="${y + rowH}" stroke="#E2E8F0" stroke-width="1.2" />
-        <text x="116" y="${y + 40}" font-family="Liberation Sans" font-size="21" font-weight="700" fill="#475569" text-anchor="middle">${idx + 1}</text>
-        <text x="166" y="${y + 40}" font-family="Liberation Sans" font-size="22" font-weight="600" fill="#0F172A">${escXml(desc)}</text>
-        <text x="955" y="${y + 40}" font-family="Liberation Sans" font-size="21" fill="#334155" text-anchor="middle">${escXml(`${qty} ${unit}`)}</text>
-        <text x="1235" y="${y + 40}" font-family="Liberation Sans" font-size="21" fill="#334155" text-anchor="end">${escXml(formatIdr(unitPrice))}</text>
-        <text x="1548" y="${y + 40}" font-family="Liberation Sans" font-size="22" font-weight="700" fill="#0B2239" text-anchor="end">${escXml(formatIdr(lineAmt))}</text>
-      `;
-    })
-    .join("");
-
-  const totalsTopY = Math.max(tableTopY + 56 + displayItems.length * rowH + 22, 1340);
-  const notesY = totalsTopY + 215;
-  const sigY = 1865;
-
-  return `<?xml version="1.0" encoding="UTF-8"?>
-<svg xmlns="http://www.w3.org/2000/svg" width="${SVG_W}" height="${SVG_H}" viewBox="0 0 ${SVG_W} ${SVG_H}">
-  <defs>
-    <linearGradient id="navyGrad" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0%" stop-color="#071726" />
-      <stop offset="60%" stop-color="#0B2239" />
-      <stop offset="100%" stop-color="#103252" />
-    </linearGradient>
-    <linearGradient id="goldLine" x1="0" y1="0" x2="1" y2="0">
-      <stop offset="0%" stop-color="#C5A25D" />
-      <stop offset="55%" stop-color="#E6C983" />
-      <stop offset="100%" stop-color="#B08942" />
-    </linearGradient>
-  </defs>
-
-  <rect width="${SVG_W}" height="${SVG_H}" fill="#FFFFFF" />
-
-  <!-- Executive Masthead -->
-  <rect x="0" y="0" width="${SVG_W}" height="248" fill="url(#navyGrad)" />
-  <rect x="0" y="248" width="${SVG_W}" height="8" fill="url(#goldLine)" />
-
-  <!-- PILARK Monogram Emblem -->
-  <rect x="84" y="54" width="96" height="96" rx="20" fill="#0D2C49" stroke="#C5A25D" stroke-width="2.5" />
-  <path d="M114 82 L148 82 C158 82 164 88 164 98 C164 108 158 114 148 114 L126 114 L126 130 L114 130 Z M126 93 L126 103 L146 103 C150 103 152 101 152 98 C152 95 150 93 146 93 Z" fill="#FFFFFF" />
-  <rect x="114" y="135" width="46" height="5" rx="2.5" fill="#C5A25D" />
-
-  <text x="204" y="88" font-family="Liberation Sans" font-size="18" font-weight="700" fill="#E6C983" letter-spacing="2.2">PT PANCA INTEGRA LAGUNA REKSA</text>
-  <text x="204" y="128" font-family="Liberation Sans" font-size="34" font-weight="700" fill="#FFFFFF" letter-spacing="1.4">PILARK COMPOSITES</text>
-  <text x="204" y="160" font-family="Liberation Sans" font-size="19" fill="#9BB5CE">Finance &amp; Accounting Control Division · Official Treasury Disbursement Form</text>
-
-  <!-- Right Document Badge -->
-  <rect x="1090" y="48" width="480" height="150" rx="14" fill="#081C30" stroke="#C5A25D" stroke-width="1.8" />
-  <text x="1118" y="82" font-family="Liberation Sans" font-size="16" font-weight="700" fill="#E6C983" letter-spacing="2">DOCUMENT REGISTER · OFFICIAL PRF</text>
-  <text x="1118" y="126" font-family="Liberation Sans" font-size="34" font-weight="700" fill="#FFFFFF">${escXml(prf.prf_no)}</text>
-  <rect x="1118" y="144" width="168" height="36" rx="18" fill="${st.bg}" stroke="${st.border}" stroke-width="1.5" />
-  <text x="1202" y="168" font-family="Liberation Sans" font-size="17" font-weight="700" fill="${st.fg}" text-anchor="middle">${escXml(st.label)}</text>
-  <text x="1544" y="168" font-family="Liberation Sans" font-size="16" fill="#9BB5CE" text-anchor="end">${escXml(formatDateId(prf.prf_date))}</text>
-
-  <!-- Document Title Banner -->
-  <text x="84" y="316" font-family="Liberation Sans" font-size="17" font-weight="700" fill="#0E7490" letter-spacing="2.5">OFFICIAL DISBURSEMENT AUTHORIZATION</text>
-  <text x="84" y="366" font-family="Liberation Sans" font-size="44" font-weight="700" fill="#0B2239">PAYMENT REQUEST FORM (PRF)</text>
-  <text x="84" y="402" font-family="Liberation Sans" font-size="21" fill="#475569">Kategori: ${escXml(categoryLabel(prf.request_category || ""))}  ·  Tahap: ${escXml(stageLabel)}  ·  Mata Uang: ${escXml(prf.currency_code || "IDR")}</text>
-
-  <!-- 2-Column Metadata Cards -->
-  <!-- Left Card: Payee & Bank Transfer Details -->
-  <rect x="84" y="432" width="728" height="316" rx="16" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1.5" />
-  <rect x="84" y="432" width="728" height="48" rx="16" fill="#0B2239" />
-  <rect x="84" y="464" width="728" height="16" fill="#0B2239" />
-  <text x="112" y="464" font-family="Liberation Sans" font-size="18" font-weight="700" fill="#E6C983" letter-spacing="1.4">PENERIMA PEMBAYARAN &amp; REKENING TUJUAN</text>
-
-  <text x="112" y="514" font-family="Liberation Sans" font-size="17" font-weight="700" fill="#64748B">PAYEE / VENDOR</text>
-  <text x="112" y="548" font-family="Liberation Sans" font-size="26" font-weight="700" fill="#0B2239">${escXml(trunc(prf.payee_name, 38))}</text>
-
-  <line x1="112" y1="572" x2="784" y2="572" stroke="#E2E8F0" stroke-width="1.2" />
-  <text x="112" y="604" font-family="Liberation Sans" font-size="17" font-weight="700" fill="#64748B">INSTRUKSI TRANSFER BANK</text>
-  <text x="112" y="638" font-family="Liberation Sans" font-size="22" font-weight="700" fill="#0F172A">${escXml(trunc(bankLine1, 42))}</text>
-  <text x="112" y="672" font-family="Liberation Sans" font-size="22" font-weight="700" fill="#0E7490">${escXml(trunc(bankLine2, 42))}</text>
-  <text x="112" y="706" font-family="Liberation Sans" font-size="20" fill="#334155">${escXml(trunc(bankLine3, 46))}</text>
-
-  <!-- Right Card: Document & ERP Reference -->
-  <rect x="842" y="432" width="728" height="316" rx="16" fill="#F8FAFC" stroke="#CBD5E1" stroke-width="1.5" />
-  <rect x="842" y="432" width="728" height="48" rx="16" fill="#0B2239" />
-  <rect x="842" y="464" width="728" height="16" fill="#0B2239" />
-  <text x="870" y="464" font-family="Liberation Sans" font-size="18" font-weight="700" fill="#E6C983" letter-spacing="1.4">REFERENSI DOKUMEN &amp; KONTROL ODOO ERP</text>
-
-  <text x="870" y="514" font-family="Liberation Sans" font-size="17" font-weight="700" fill="#64748B">TANGGAL PENGAJUAN</text>
-  <text x="1160" y="514" font-family="Liberation Sans" font-size="21" font-weight="700" fill="#0F172A">${escXml(formatDateId(prf.prf_date))}</text>
-
-  <text x="870" y="554" font-family="Liberation Sans" font-size="17" font-weight="700" fill="#64748B">JATUH TEMPO</text>
-  <text x="1160" y="554" font-family="Liberation Sans" font-size="21" font-weight="700" fill="#B45309">${escXml(prf.due_date ? formatDateId(prf.due_date) : "Sesuai Termin")}</text>
-
-  <text x="870" y="594" font-family="Liberation Sans" font-size="17" font-weight="700" fill="#64748B">PURCHASE ORDER</text>
-  <text x="1160" y="594" font-family="Liberation Sans" font-size="21" font-weight="700" fill="#0B2239">${escXml(prf.po_number || "Non-PO / Langsung")}</text>
-
-  <text x="870" y="634" font-family="Liberation Sans" font-size="17" font-weight="700" fill="#64748B">NO. INVOICE / BILL</text>
-  <text x="1160" y="634" font-family="Liberation Sans" font-size="20" font-weight="700" fill="#0F172A">${escXml(trunc(prf.reference_no || prf.odoo_bill_name || "—", 28))}</text>
-
-  <text x="870" y="674" font-family="Liberation Sans" font-size="17" font-weight="700" fill="#64748B">PEMOHON / DIVISI</text>
-  <text x="1160" y="674" font-family="Liberation Sans" font-size="20" fill="#334155">${escXml(trunc(`${prf.requester_name || "Finance"} · ${prf.department || "PILARK"}`, 30))}</text>
-
-  <text x="870" y="714" font-family="Liberation Sans" font-size="17" font-weight="700" fill="#64748B">ODOO PAYMENT REF</text>
-  <text x="1160" y="714" font-family="Liberation Sans" font-size="20" font-weight="700" fill="#065F46">${escXml(trunc(prf.odoo_payment_name || prf.payment_reference || "Menunggu Eksekusi", 28))}</text>
-
-  <!-- Purpose / Subject Strip -->
-  <rect x="84" y="772" width="1486" height="126" rx="14" fill="#EFF6FF" stroke="#BFDBFE" stroke-width="1.5" />
-  <text x="112" y="806" font-family="Liberation Sans" font-size="16" font-weight="700" fill="#1D4ED8" letter-spacing="1.4">PERIHAL / TUJUAN PEMBAYARAN</text>
-  <text x="112" y="844" font-family="Liberation Sans" font-size="24" font-weight="700" fill="#0B2239">${escXml(purposeLines[0] || "—")}</text>
-  ${purposeLines[1] ? `<text x="112" y="876" font-family="Liberation Sans" font-size="22" fill="#334155">${escXml(purposeLines[1])}</text>` : ""}
-
-  <!-- Breakdown Table -->
-  <rect x="84" y="${tableTopY}" width="1486" height="56" rx="10" fill="#0B2239" />
-  <text x="116" y="${tableTopY + 35}" font-family="Liberation Sans" font-size="18" font-weight="700" fill="#E6C983" text-anchor="middle">NO</text>
-  <text x="166" y="${tableTopY + 35}" font-family="Liberation Sans" font-size="18" font-weight="700" fill="#FFFFFF">URAIAN PEMBAYARAN / RINCIAN ITEM</text>
-  <text x="955" y="${tableTopY + 35}" font-family="Liberation Sans" font-size="18" font-weight="700" fill="#FFFFFF" text-anchor="middle">QTY</text>
-  <text x="1235" y="${tableTopY + 35}" font-family="Liberation Sans" font-size="18" font-weight="700" fill="#FFFFFF" text-anchor="end">HARGA SATUAN</text>
-  <text x="1548" y="${tableTopY + 35}" font-family="Liberation Sans" font-size="18" font-weight="700" fill="#E6C983" text-anchor="end">JUMLAH (IDR)</text>
-  ${rowsSvg}
-
-  <!-- Totals + Terbilang Band -->
-  <rect x="84" y="${totalsTopY}" width="880" height="178" rx="14" fill="#FFFBEB" stroke="#FDE68A" stroke-width="1.5" />
-  <text x="112" y="${totalsTopY + 34}" font-family="Liberation Sans" font-size="16" font-weight="700" fill="#92400E" letter-spacing="1.4">TERBILANG (AMOUNT IN WORDS)</text>
-  <text x="112" y="${totalsTopY + 70}" font-family="Liberation Sans" font-size="20" font-weight="700" fill="#0B2239">${escXml(terbilangLines[0] || "")}</text>
-  ${terbilangLines[1] ? `<text x="112" y="${totalsTopY + 98}" font-family="Liberation Sans" font-size="20" font-weight="700" fill="#0B2239">${escXml(terbilangLines[1])}</text>` : ""}
-  ${terbilangLines[2] ? `<text x="112" y="${totalsTopY + 126}" font-family="Liberation Sans" font-size="20" font-weight="700" fill="#0B2239">${escXml(terbilangLines[2])}</text>` : ""}
-  <text x="112" y="${totalsTopY + 158}" font-family="Liberation Sans" font-size="16" fill="#78350F">Valid sesuai urutan resmi Document Register PILARK Composites.</text>
-
-  <rect x="988" y="${totalsTopY}" width="582" height="178" rx="14" fill="#0B2239" />
-  <text x="1018" y="${totalsTopY + 42}" font-family="Liberation Sans" font-size="19" fill="#CBD5E1">Subtotal</text>
-  <text x="1542" y="${totalsTopY + 42}" font-family="Liberation Sans" font-size="21" font-weight="700" fill="#FFFFFF" text-anchor="end">${escXml(formatIdr(subtotalAmt))}</text>
-  <text x="1018" y="${totalsTopY + 78}" font-family="Liberation Sans" font-size="19" fill="#CBD5E1">PPN / Pajak</text>
-  <text x="1542" y="${totalsTopY + 78}" font-family="Liberation Sans" font-size="21" font-weight="700" fill="#FFFFFF" text-anchor="end">${escXml(formatIdr(taxAmt))}</text>
-  <line x1="1018" y1="${totalsTopY + 98}" x2="1542" y2="${totalsTopY + 98}" stroke="#C5A25D" stroke-width="1.6" />
-  <text x="1018" y="${totalsTopY + 144}" font-family="Liberation Sans" font-size="21" font-weight="700" fill="#E6C983">TOTAL BAYAR</text>
-  <text x="1542" y="${totalsTopY + 146}" font-family="Liberation Sans" font-size="34" font-weight="700" fill="#FFFFFF" text-anchor="end">${escXml(formatIdr(totalAmt))}</text>
-
-  <!-- Notes Box -->
-  <rect x="84" y="${notesY}" width="1486" height="130" rx="12" fill="#F8FAFC" stroke="#E2E8F0" stroke-width="1.4" />
-  <text x="112" y="${notesY + 34}" font-family="Liberation Sans" font-size="16" font-weight="700" fill="#475569" letter-spacing="1.2">CATATAN &amp; INSTRUKSI TAMBAHAN</text>
-  <text x="112" y="${notesY + 68}" font-family="Liberation Sans" font-size="20" fill="#334155">${escXml(notesLines[0] || "—")}</text>
-  ${notesLines[1] ? `<text x="112" y="${notesY + 96}" font-family="Liberation Sans" font-size="20" fill="#334155">${escXml(notesLines[1])}</text>` : ""}
-  ${notesLines[2] ? `<text x="112" y="${notesY + 120}" font-family="Liberation Sans" font-size="19" fill="#334155">${escXml(notesLines[2])}</text>` : ""}
-
-  <!-- 3-Column Executive Authorization Sign-off Matrix -->
-  <rect x="84" y="${sigY}" width="474" height="310" rx="14" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.5" />
-  <rect x="84" y="${sigY}" width="474" height="44" rx="14" fill="#F1F5F9" />
-  <text x="321" y="${sigY + 29}" font-family="Liberation Sans" font-size="17" font-weight="700" fill="#334155" text-anchor="middle">DIAJUKAN OLEH (PREPARED BY)</text>
-  <line x1="130" y1="${sigY + 220}" x2="512" y2="${sigY + 220}" stroke="#94A3B8" stroke-width="1.2" />
-  <text x="321" y="${sigY + 252}" font-family="Liberation Sans" font-size="21" font-weight="700" fill="#0B2239" text-anchor="middle">${escXml(trunc(prf.prepared_by || prf.requester_name || "Clara — Finance Controller", 30))}</text>
-  <text x="321" y="${sigY + 282}" font-family="Liberation Sans" font-size="17" fill="#64748B" text-anchor="middle">${escXml(formatDateId(prf.prf_date))}</text>
-
-  <rect x="590" y="${sigY}" width="474" height="310" rx="14" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.5" />
-  <rect x="590" y="${sigY}" width="474" height="44" rx="14" fill="#F1F5F9" />
-  <text x="827" y="${sigY + 29}" font-family="Liberation Sans" font-size="17" font-weight="700" fill="#334155" text-anchor="middle">DIPERIKSA OLEH (REVIEWED BY)</text>
-  ${prf.reviewed_by || prf.submitted_at ? `<text x="827" y="${sigY + 150}" font-family="Liberation Sans" font-size="22" font-weight="700" fill="#065F46" text-anchor="middle">VERIFIED</text>` : ""}
-  <line x1="636" y1="${sigY + 220}" x2="1018" y2="${sigY + 220}" stroke="#94A3B8" stroke-width="1.2" />
-  <text x="827" y="${sigY + 252}" font-family="Liberation Sans" font-size="21" font-weight="700" fill="#0B2239" text-anchor="middle">Finance Manager</text>
-  <text x="827" y="${sigY + 282}" font-family="Liberation Sans" font-size="17" fill="#64748B" text-anchor="middle">${escXml(prf.submitted_at ? formatDateId(prf.submitted_at) : "Tanggal: ____ / ____ / 2026")}</text>
-
-  <rect x="1096" y="${sigY}" width="474" height="310" rx="14" fill="#FFFFFF" stroke="#C5A25D" stroke-width="1.8" />
-  <rect x="1096" y="${sigY}" width="474" height="44" rx="14" fill="#0B2239" />
-  <text x="1333" y="${sigY + 29}" font-family="Liberation Sans" font-size="17" font-weight="700" fill="#E6C983" text-anchor="middle">DISETUJUI OLEH (APPROVED BY)</text>
-  ${prf.status === "approved" || prf.status === "paid" ? `<text x="1333" y="${sigY + 150}" font-family="Liberation Sans" font-size="24" font-weight="700" fill="#065F46" text-anchor="middle">APPROVED</text>` : ""}
-  <line x1="1142" y1="${sigY + 220}" x2="1524" y2="${sigY + 220}" stroke="#94A3B8" stroke-width="1.2" />
-  <text x="1333" y="${sigY + 252}" font-family="Liberation Sans" font-size="21" font-weight="700" fill="#0B2239" text-anchor="middle">Director</text>
-  <text x="1333" y="${sigY + 282}" font-family="Liberation Sans" font-size="17" fill="#64748B" text-anchor="middle">${escXml(prf.approved_at ? formatDateId(prf.approved_at) : "Tanggal: ____ / ____ / 2026")}</text>
-
-  <!-- Footer -->
-  <line x1="84" y1="2224" x2="1570" y2="2224" stroke="#E2E8F0" stroke-width="1.5" />
-  <text x="84" y="2264" font-family="Liberation Sans" font-size="17" font-weight="700" fill="#0B2239">PT Panca Integra Laguna Reksa (PILARK Composites)  ·  Jakarta Barat 11550, Indonesia</text>
-  <text x="1570" y="2264" font-family="Liberation Sans" font-size="16" fill="#64748B" text-anchor="end">Ref: ${escXml(prf.prf_no)}  ·  Dicetak: ${escXml(printedAtWib)}</text>
-</svg>`;
-}
-
-export async function generateOfficialPrfPdfAndPng(
-  adminDb: SupabaseClient,
-  prf: PrfRecord,
-  opts?: { includeOdooAttachment?: boolean },
-): Promise<PrfRenderResult> {
-  const printedAtWib =
-    new Intl.DateTimeFormat("id-ID", {
-      timeZone: "Asia/Jakarta",
-      day: "2-digit",
-      month: "short",
-      year: "numeric",
-      hour: "2-digit",
-      minute: "2-digit",
-    }).format(new Date()) + " WIB";
-
-  const fontBuffers = await ensureResvgAndFonts(adminDb);
-  const svg = renderPrfSvg(prf, printedAtWib);
-  const resvg = new Resvg(svg, {
-    fitTo: { mode: "width", value: 1320 },
-    font: { fontBuffers, loadSystemFonts: false, defaultFontFamily: "Liberation Sans" },
+  page.drawText("PT PANCA INTEGRA LAGUNA REKSA", {
+    x: 74,
+    y: A4_PT_H - 26,
+    size: 7.5,
+    font: helvBold,
+    color: goldText,
   });
-  const rendered = resvg.render();
-  const previewPngBytes = new Uint8Array(rendered.asPng());
-  rendered.free();
+  page.drawText("PILARK COMPOSITES", {
+    x: 74,
+    y: A4_PT_H - 42,
+    size: 14,
+    font: helvBold,
+    color: rgb(1, 1, 1),
+  });
+  page.drawText("Finance & Accounting Control Division  |  Official Treasury Disbursement Form", {
+    x: 74,
+    y: A4_PT_H - 55,
+    size: 7,
+    font: helvReg,
+    color: rgb(0.65, 0.77, 0.87),
+  });
 
-  const pdfDoc = await PDFDocument.create();
-  pdfDoc.setTitle(`Payment Request Form ${prf.prf_no}`);
-  pdfDoc.setAuthor("PT Panca Integra Laguna Reksa (PILARK Composites)");
-  pdfDoc.setSubject(`Payment Request Form ${prf.prf_no} — ${prf.payee_name}`);
-  pdfDoc.setCreator("PILARK Composites Finance Control Engine");
+  // Right Document Register Badge Card
+  const docCardW = 178;
+  const docCardH = 54;
+  const docCardX = A4_PT_W - tx - docCardW;
+  const docCardBottom = A4_PT_H - 66;
+  page.drawRectangle({
+    x: docCardX,
+    y: docCardBottom,
+    width: docCardW,
+    height: docCardH,
+    color: rgb(0.045, 0.13, 0.22),
+    borderColor: gold,
+    borderWidth: 0.7,
+  });
+  page.drawText("DOCUMENT REGISTER  |  OFFICIAL PRF", {
+    x: docCardX + 10,
+    y: docCardBottom + 42,
+    size: 6,
+    font: helvBold,
+    color: goldText,
+  });
+  page.drawText(fitText(prf.prf_no, helvBold, 12.2, docCardW - 20), {
+    x: docCardX + 10,
+    y: docCardBottom + 25,
+    size: 12.2,
+    font: helvBold,
+    color: rgb(1, 1, 1),
+  });
+  // Status pill inside badge
+  const pillW = 68;
+  const pillH = 13.5;
+  page.drawRectangle({
+    x: docCardX + 10,
+    y: docCardBottom + 6.5,
+    width: pillW,
+    height: pillH,
+    color: st.bg,
+    borderColor: st.border,
+    borderWidth: 0.6,
+  });
+  const stW = helvBold.widthOfTextAtSize(st.label, 6.2);
+  page.drawText(st.label, {
+    x: docCardX + 10 + (pillW - stW) / 2,
+    y: docCardBottom + 10.7,
+    size: 6.2,
+    font: helvBold,
+    color: st.fg,
+  });
+  const prfDateTxt = formatDateId(prf.prf_date);
+  page.drawText(prfDateTxt, {
+    x: docCardX + docCardW - 10 - helvReg.widthOfTextAtSize(prfDateTxt, 6.8),
+    y: docCardBottom + 10.5,
+    size: 6.8,
+    font: helvReg,
+    color: rgb(0.68, 0.8, 0.9),
+  });
 
-  const p1Img = await pdfDoc.embedPng(previewPngBytes);
-  const p1 = pdfDoc.addPage([A4_PT_W, A4_PT_H]);
-  p1.drawImage(p1Img, { x: 0, y: 0, width: A4_PT_W, height: A4_PT_H });
+  // 2. Document Title Banner
+  let curY = A4_PT_H - mastH - 20;
+  page.drawText("OFFICIAL DISBURSEMENT AUTHORIZATION", {
+    x: tx,
+    y: curY,
+    size: 7.2,
+    font: helvBold,
+    color: teal,
+  });
+  curY -= 18;
+  page.drawText("PAYMENT REQUEST FORM (PRF)", {
+    x: tx,
+    y: curY,
+    size: 16,
+    font: helvBold,
+    color: navy,
+  });
+  curY -= 13;
+  page.drawText(
+    fitText(
+      `Kategori: ${categoryLabel(prf.request_category || "")}  |  Tahap: ${stageLabel}  |  Mata Uang: ${prf.currency_code || "IDR"}`,
+      helvReg,
+      7.6,
+      tw,
+    ),
+    { x: tx, y: curY, size: 7.6, font: helvReg, color: slate },
+  );
+
+  // 3. 2-Column Metadata Cards (Payee/Bank Transfer & Document/Odoo ERP Reference)
+  curY -= 12;
+  const cardGap = 11;
+  const cardW = (tw - cardGap) / 2; // ~266pt
+  const cardH = 114;
+  const cardHdrH = 18;
+  const cardBottom = curY - cardH;
+
+  // Left Card
+  page.drawRectangle({ x: tx, y: cardBottom, width: cardW, height: cardH, color: zebra, borderColor: border, borderWidth: 0.7 });
+  page.drawRectangle({ x: tx, y: curY - cardHdrH, width: cardW, height: cardHdrH, color: navy });
+  page.drawText("PENERIMA PEMBAYARAN & REKENING TUJUAN", {
+    x: tx + 10,
+    y: curY - 12.2,
+    size: 6.6,
+    font: helvBold,
+    color: goldText,
+  });
+  page.drawText("PAYEE / VENDOR", { x: tx + 10, y: curY - 30, size: 6.2, font: helvBold, color: muted });
+  page.drawText(fitText(prf.payee_name, helvBold, 10, cardW - 20), { x: tx + 10, y: curY - 43, size: 10, font: helvBold, color: navy });
+  page.drawLine({ start: { x: tx + 10, y: curY - 51 }, end: { x: tx + cardW - 10, y: curY - 51 }, thickness: 0.5, color: border });
+  page.drawText("INSTRUKSI TRANSFER BANK", { x: tx + 10, y: curY - 62, size: 6.2, font: helvBold, color: muted });
+  const bankLine1 = prf.bank_name ? prf.bank_name : "Belum diisi";
+  const bankLine2 = prf.bank_account_no ? `No. Rek: ${prf.bank_account_no}` : "No. Rek: -";
+  const bankLine3 = prf.bank_account_holder ? `a.n. ${prf.bank_account_holder}` : `a.n. ${prf.payee_name}`;
+  page.drawText(fitText(bankLine1, helvBold, 8.2, cardW - 20), { x: tx + 10, y: curY - 75, size: 8.2, font: helvBold, color: ink });
+  page.drawText(fitText(bankLine2, helvBold, 8.2, cardW - 20), { x: tx + 10, y: curY - 88, size: 8.2, font: helvBold, color: teal });
+  page.drawText(fitText(bankLine3, helvReg, 7.6, cardW - 20), { x: tx + 10, y: curY - 101, size: 7.6, font: helvReg, color: slate });
+
+  // Right Card
+  const rx = tx + cardW + cardGap;
+  page.drawRectangle({ x: rx, y: cardBottom, width: cardW, height: cardH, color: zebra, borderColor: border, borderWidth: 0.7 });
+  page.drawRectangle({ x: rx, y: curY - cardHdrH, width: cardW, height: cardHdrH, color: navy });
+  page.drawText("REFERENSI DOKUMEN & KONTROL ODOO ERP", {
+    x: rx + 10,
+    y: curY - 12.2,
+    size: 6.6,
+    font: helvBold,
+    color: goldText,
+  });
+  const refRows: Array<{ label: string; value: string; color: ReturnType<typeof rgb>; bold?: boolean }> = [
+    { label: "TANGGAL PENGAJUAN", value: formatDateId(prf.prf_date), color: ink, bold: true },
+    { label: "JATUH TEMPO", value: prf.due_date ? formatDateId(prf.due_date) : "Sesuai Termin", color: amber, bold: true },
+    { label: "PURCHASE ORDER", value: prf.po_number || "Non-PO / Langsung", color: navy, bold: true },
+    { label: "NO. INVOICE / BILL", value: prf.reference_no || prf.odoo_bill_name || "-", color: ink, bold: true },
+    { label: "PEMOHON / DIVISI", value: `${prf.requester_name || "Finance"} | ${prf.department || "PILARK"}`, color: slate, bold: false },
+    { label: "ODOO PAYMENT REF", value: prf.odoo_payment_name || prf.payment_reference || "Menunggu Eksekusi", color: emerald, bold: true },
+  ];
+  refRows.forEach((rr, i) => {
+    const ry = curY - 31 - i * 14.2;
+    page.drawText(rr.label, { x: rx + 10, y: ry, size: 6.2, font: helvBold, color: muted });
+    const f = rr.bold ? helvBold : helvReg;
+    page.drawText(fitText(rr.value, f, 7.6, cardW - 114), { x: rx + 104, y: ry, size: 7.6, font: f, color: rr.color });
+  });
+
+  // 4. Purpose / Subject Strip
+  curY = cardBottom - 10;
+  const purposeLines = wrapText(prf.purpose || "-", helvBold, 8.6, tw - 20, 2);
+  const purposeH = purposeLines.length > 1 ? 44 : 34;
+  page.drawRectangle({
+    x: tx,
+    y: curY - purposeH,
+    width: tw,
+    height: purposeH,
+    color: rgb(0.937, 0.965, 1),
+    borderColor: rgb(0.749, 0.859, 0.996),
+    borderWidth: 0.7,
+  });
+  page.drawText("PERIHAL / TUJUAN PEMBAYARAN", {
+    x: tx + 10,
+    y: curY - 12,
+    size: 6.2,
+    font: helvBold,
+    color: rgb(0.114, 0.306, 0.847),
+  });
+  page.drawText(purposeLines[0] || "-", { x: tx + 10, y: curY - 25, size: 8.6, font: helvBold, color: navy });
+  if (purposeLines[1]) {
+    page.drawText(purposeLines[1], { x: tx + 10, y: curY - 37, size: 8, font: helvReg, color: slate });
+  }
+
+  // 5. Itemized Breakdown Table (crisp vector!)
+  const tableTop = curY - purposeH - 12;
+  const headH = 21;
+  const rowH = 23;
+  const xNo = tx;
+  const xDesc = tx + 28;
+  const xQty = tx + 286;
+  const xUnitR = tx + 440;
+  const xAmtR = tx + tw - 8;
+
+  page.drawRectangle({ x: tx, y: tableTop - headH, width: tw, height: headH, color: navy });
+  const hY = tableTop - 13.8;
+  page.drawText("NO", { x: xNo + 9, y: hY, size: 6.8, font: helvBold, color: goldText });
+  page.drawText("URAIAN PEMBAYARAN / RINCIAN ITEM", { x: xDesc + 4, y: hY, size: 6.8, font: helvBold, color: rgb(1, 1, 1) });
+  page.drawText("QTY", { x: xQty + 22, y: hY, size: 6.8, font: helvBold, color: rgb(1, 1, 1) });
+  const upHead = "HARGA SATUAN";
+  page.drawText(upHead, { x: xUnitR - helvBold.widthOfTextAtSize(upHead, 6.8), y: hY, size: 6.8, font: helvBold, color: rgb(1, 1, 1) });
+  const jmlHead = "JUMLAH (IDR)";
+  page.drawText(jmlHead, { x: xAmtR - helvBold.widthOfTextAtSize(jmlHead, 6.8), y: hY, size: 6.8, font: helvBold, color: goldText });
+
+  let curTop = tableTop - headH;
+  displayItems.forEach((it, idx) => {
+    const rowBottom = curTop - rowH;
+    if (idx % 2 === 1) {
+      page.drawRectangle({ x: tx, y: rowBottom, width: tw, height: rowH, color: zebra });
+    }
+    page.drawLine({ start: { x: tx, y: rowBottom }, end: { x: tx + tw, y: rowBottom }, thickness: 0.5, color: border });
+
+    const qty = Number(it.qty ?? 1);
+    const unit = asciiSafe(it.unit || "Lot").slice(0, 10);
+    const unitPrice = Number(it.unit_price ?? it.amount ?? 0);
+    const lineAmt = Number(it.amount ?? qty * unitPrice);
+
+    const noTxt = String(idx + 1);
+    page.drawText(noTxt, { x: xNo + 14 - helvBold.widthOfTextAtSize(noTxt, 7.6) / 2, y: rowBottom + 8.5, size: 7.6, font: helvBold, color: slate });
+    page.drawText(fitText(it.description || "Item pembayaran", helvBold, 7.6, 250), { x: xDesc + 4, y: rowBottom + 8.5, size: 7.6, font: helvBold, color: ink });
+    const qtyTxt = fitText(`${qty} ${unit}`, helvReg, 7.4, 62);
+    page.drawText(qtyTxt, { x: xQty + 30 - helvReg.widthOfTextAtSize(qtyTxt, 7.4) / 2, y: rowBottom + 8.5, size: 7.4, font: helvReg, color: slate });
+    const upTxt = formatIdr(unitPrice);
+    page.drawText(upTxt, { x: xUnitR - helvReg.widthOfTextAtSize(upTxt, 7.4), y: rowBottom + 8.5, size: 7.4, font: helvReg, color: slate });
+    const amtTxt = formatIdr(lineAmt);
+    page.drawText(amtTxt, { x: xAmtR - helvBold.widthOfTextAtSize(amtTxt, 7.8), y: rowBottom + 8.5, size: 7.8, font: helvBold, color: navy });
+
+    curTop = rowBottom;
+  });
+
+  page.drawRectangle({
+    x: tx,
+    y: curTop,
+    width: tw,
+    height: tableTop - curTop,
+    borderColor: rgb(0.78, 0.84, 0.9),
+    borderWidth: 0.7,
+  });
+
+  // 6. Totals + Terbilang Band
+  const totalsTop = Math.min(curTop - 14, 378);
+  const totalsH = 68;
+  const terbW = 314;
+  const sumW = tw - terbW - 10;
+
+  page.drawRectangle({
+    x: tx,
+    y: totalsTop - totalsH,
+    width: terbW,
+    height: totalsH,
+    color: rgb(1, 0.984, 0.922),
+    borderColor: rgb(0.992, 0.902, 0.541),
+    borderWidth: 0.7,
+  });
+  page.drawText("TERBILANG (AMOUNT IN WORDS)", {
+    x: tx + 10,
+    y: totalsTop - 13,
+    size: 6.2,
+    font: helvBold,
+    color: rgb(0.573, 0.251, 0.055),
+  });
+  const terbLines = wrapText(`# ${terbilang} #`, helvBold, 7.6, terbW - 20, 3);
+  terbLines.forEach((ln, li) => {
+    page.drawText(ln, { x: tx + 10, y: totalsTop - 26 - li * 10.5, size: 7.6, font: helvBold, color: navy });
+  });
+  page.drawText("Valid sesuai urutan resmi Document Register PILARK Composites.", {
+    x: tx + 10,
+    y: totalsTop - totalsH + 6.5,
+    size: 6.2,
+    font: helvReg,
+    color: rgb(0.471, 0.208, 0.059),
+  });
+
+  const sumX = tx + terbW + 10;
+  page.drawRectangle({ x: sumX, y: totalsTop - totalsH, width: sumW, height: totalsH, color: navy });
+  page.drawRectangle({ x: sumX, y: totalsTop - totalsH, width: 4, height: totalsH, color: gold });
+  page.drawText("Subtotal", { x: sumX + 12, y: totalsTop - 16, size: 7.4, font: helvReg, color: rgb(0.796, 0.835, 0.882) });
+  const subTxt = formatIdr(subtotalAmt);
+  page.drawText(subTxt, { x: sumX + sumW - 10 - helvBold.widthOfTextAtSize(subTxt, 8), y: totalsTop - 16, size: 8, font: helvBold, color: rgb(1, 1, 1) });
+  page.drawText("PPN / Pajak", { x: sumX + 12, y: totalsTop - 30, size: 7.4, font: helvReg, color: rgb(0.796, 0.835, 0.882) });
+  const taxTxt = formatIdr(taxAmt);
+  page.drawText(taxTxt, { x: sumX + sumW - 10 - helvBold.widthOfTextAtSize(taxTxt, 8), y: totalsTop - 30, size: 8, font: helvBold, color: rgb(1, 1, 1) });
+  page.drawLine({ start: { x: sumX + 12, y: totalsTop - 38 }, end: { x: sumX + sumW - 10, y: totalsTop - 38 }, thickness: 0.7, color: gold });
+  page.drawText("TOTAL BAYAR", { x: sumX + 12, y: totalsTop - 55, size: 8, font: helvBold, color: goldText });
+  const totTxt = formatIdr(totalAmt);
+  const totSize = helvBold.widthOfTextAtSize(totTxt, 12.5) > sumW - 86 ? 10.5 : 12.5;
+  page.drawText(totTxt, { x: sumX + sumW - 10 - helvBold.widthOfTextAtSize(totTxt, totSize), y: totalsTop - 56, size: totSize, font: helvBold, color: rgb(1, 1, 1) });
+
+  // 7. Notes Box
+  const notesTop = totalsTop - totalsH - 12;
+  const notesLines = wrapText(
+    prf.notes || "Mohon proses transfer sesuai rincian rekening tujuan dan lampiran dokumen pendukung di atas.",
+    helvReg,
+    7.4,
+    tw - 20,
+    3,
+  );
+  const notesH = 22 + notesLines.length * 10.5 + 6;
+  page.drawRectangle({ x: tx, y: notesTop - notesH, width: tw, height: notesH, color: zebra, borderColor: border, borderWidth: 0.7 });
+  page.drawText("CATATAN & INSTRUKSI TAMBAHAN", { x: tx + 10, y: notesTop - 12.5, size: 6.4, font: helvBold, color: slate });
+  notesLines.forEach((ln, li) => {
+    page.drawText(ln, { x: tx + 10, y: notesTop - 25 - li * 10.5, size: 7.4, font: helvReg, color: ink });
+  });
+
+  // 8. 3-Column Executive Authorization Sign-Off Matrix (Job Titles Only for Finance Manager & Director!)
+  const sigH = 104;
+  const sigTop = Math.min(notesTop - notesH - 16, 168);
+  const sigGap = 10;
+  const sigW = (tw - sigGap * 2) / 3;
+
+  const sigCols = [
+    {
+      header: "DIAJUKAN OLEH (PREPARED BY)",
+      isGold: false,
+      stamp: null as string | null,
+      name: fitText(prf.prepared_by || prf.requester_name || "Clara - Finance Controller", helvBold, 8.2, sigW - 16),
+      dateSub: formatDateId(prf.prf_date),
+    },
+    {
+      header: "DIPERIKSA OLEH (REVIEWED BY)",
+      isGold: false,
+      stamp: prf.reviewed_by || prf.submitted_at ? "VERIFIED" : null,
+      name: "Finance Manager",
+      dateSub: prf.submitted_at ? formatDateId(prf.submitted_at) : "Tanggal: ____ / ____ / 2026",
+    },
+    {
+      header: "DISETUJUI OLEH (APPROVED BY)",
+      isGold: true,
+      stamp: prf.status === "approved" || prf.status === "paid" ? "APPROVED" : null,
+      name: "Director",
+      dateSub: prf.approved_at ? formatDateId(prf.approved_at) : "Tanggal: ____ / ____ / 2026",
+    },
+  ];
+
+  sigCols.forEach((sc, i) => {
+    const sx = tx + i * (sigW + sigGap);
+    const sBottom = sigTop - sigH;
+    page.drawRectangle({
+      x: sx,
+      y: sBottom,
+      width: sigW,
+      height: sigH,
+      color: rgb(1, 1, 1),
+      borderColor: sc.isGold ? gold : border,
+      borderWidth: sc.isGold ? 0.9 : 0.7,
+    });
+    page.drawRectangle({
+      x: sx,
+      y: sigTop - 17,
+      width: sigW,
+      height: 17,
+      color: sc.isGold ? navy : rgb(0.945, 0.961, 0.976),
+    });
+    const hW = helvBold.widthOfTextAtSize(sc.header, 6.2);
+    page.drawText(sc.header, {
+      x: sx + (sigW - hW) / 2,
+      y: sigTop - 11.2,
+      size: 6.2,
+      font: helvBold,
+      color: sc.isGold ? goldText : slate,
+    });
+    if (sc.stamp) {
+      const stpW = helvBold.widthOfTextAtSize(sc.stamp, 9);
+      page.drawText(sc.stamp, {
+        x: sx + (sigW - stpW) / 2,
+        y: sBottom + 48,
+        size: 9,
+        font: helvBold,
+        color: emerald,
+      });
+    }
+    page.drawLine({
+      start: { x: sx + 16, y: sBottom + 32 },
+      end: { x: sx + sigW - 16, y: sBottom + 32 },
+      thickness: 0.6,
+      color: muted,
+    });
+    const nW = helvBold.widthOfTextAtSize(sc.name, 8.2);
+    page.drawText(sc.name, { x: sx + (sigW - nW) / 2, y: sBottom + 19, size: 8.2, font: helvBold, color: navy });
+    const dW = helvReg.widthOfTextAtSize(sc.dateSub, 6.6);
+    page.drawText(sc.dateSub, { x: sx + (sigW - dW) / 2, y: sBottom + 8, size: 6.6, font: helvReg, color: slate });
+  });
+
+  // 9. Crisp Vector Footer
+  page.drawLine({ start: { x: tx, y: 34 }, end: { x: A4_PT_W - tx, y: 34 }, thickness: 0.7, color: border });
+  page.drawText("PT Panca Integra Laguna Reksa (PILARK Composites)  |  Jakarta Barat 11550, Indonesia", {
+    x: tx,
+    y: 21,
+    size: 7,
+    font: helvBold,
+    color: navy,
+  });
+  const ftRight = asciiSafe(`Ref: ${prf.prf_no}  |  Dicetak: ${printedAtWib}`);
+  page.drawText(ftRight, {
+    x: A4_PT_W - tx - helvReg.widthOfTextAtSize(ftRight, 6.8),
+    y: 21,
+    size: 6.8,
+    font: helvReg,
+    color: slate,
+  });
 
   let mergedAttachmentPages = 0;
 
@@ -462,7 +723,6 @@ export async function generateOfficialPrfPdfAndPng(
           order: "id desc",
         }).catch(() => []),
       );
-      const helvBold = await pdfDoc.embedFont(StandardFonts.HelveticaBold);
       for (const a of atts as any[]) {
         const rp = a.raw ?? a.datas ?? "";
         const rawStr = rp && typeof rp === "object" ? String(rp.content ?? rp.data ?? "") : String(rp || "");
@@ -485,28 +745,40 @@ export async function generateOfficialPrfPdfAndPng(
         } else if (isPng || isJpg) {
           const img = isPng ? await pdfDoc.embedPng(bytes) : await pdfDoc.embedJpg(bytes);
           const ap = pdfDoc.addPage([A4_PT_W, A4_PT_H]);
-          ap.drawRectangle({ x: 0, y: A4_PT_H - 48, width: A4_PT_W, height: 48, color: rgb(0.043, 0.133, 0.224) });
-          ap.drawText(`LAMPIRAN DOKUMEN PENDUKUNG — ${prf.prf_no}`, {
-            x: 28,
-            y: A4_PT_H - 30,
-            size: 11,
+          ap.drawRectangle({ x: 0, y: A4_PT_H - 52, width: A4_PT_W, height: 52, color: navyDeep });
+          ap.drawRectangle({ x: 0, y: A4_PT_H - 54.5, width: A4_PT_W * 0.65, height: 2.5, color: gold });
+          ap.drawRectangle({ x: A4_PT_W * 0.65, y: A4_PT_H - 54.5, width: A4_PT_W * 0.35, height: 2.5, color: cyan });
+          drawPilarkVectorLogo(ap, tx, A4_PT_H - 41, 30);
+          ap.drawText(`LAMPIRAN DOKUMEN PENDUKUNG  |  ${asciiSafe(prf.prf_no)}`, {
+            x: 64,
+            y: A4_PT_H - 22,
+            size: 7.5,
             font: helvBold,
-            color: rgb(0.902, 0.788, 0.514),
+            color: goldText,
+          });
+          ap.drawText(fitText(String(a.name || "Lampiran Invoice"), helvBold, 10.5, 480), {
+            x: 64,
+            y: A4_PT_H - 38,
+            size: 10.5,
+            font: helvBold,
+            color: rgb(1, 1, 1),
           });
           const maxW = A4_PT_W - 56;
           const maxH = A4_PT_H - 96;
-          const sc = Math.min(maxW / img.width, maxH / img.height);
+          const scale = Math.min(maxW / img.width, maxH / img.height, 1);
+          const w = img.width * scale;
+          const h = img.height * scale;
           ap.drawImage(img, {
-            x: (A4_PT_W - img.width * sc) / 2,
-            y: 28 + (maxH - img.height * sc) / 2,
-            width: img.width * sc,
-            height: img.height * sc,
+            x: (A4_PT_W - w) / 2,
+            y: 28 + (maxH - h) / 2,
+            width: w,
+            height: h,
           });
           mergedAttachmentPages += 1;
         }
       }
-    } catch {
-      // Non-fatal attachment merge
+    } catch (err) {
+      console.warn("Optional PRF Odoo attachment merge skipped:", err);
     }
   }
 
@@ -514,11 +786,11 @@ export async function generateOfficialPrfPdfAndPng(
   const safeNo = String(prf.prf_no || "PRF").replace(/[^a-zA-Z0-9._-]+/g, "_");
   return {
     pdfBytes,
-    previewPngBytes,
+    previewPngBytes: new Uint8Array(0),
     pdfFilename: `PILARK-${safeNo}.pdf`,
-    pngFilename: `PILARK-${safeNo}-Preview.png`,
+    pngFilename: `PILARK-${safeNo}.png`,
     prfNo: prf.prf_no,
-    totalAmountIdr: Number(prf.total_amount || 0),
+    totalAmountIdr: totalAmt,
     mergedAttachmentPages,
   };
 }

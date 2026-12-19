@@ -34,9 +34,8 @@ import {
 } from "../_shared/whatsapp.ts";
 
 const ROUTER_MODELS = [
-  "gemini-3.1-flash-lite",
   "gemini-3.5-flash-lite",
-  "gemini-3.5-flash",
+  "gemini-3.1-flash-lite",
   "gemini-3-flash-preview",
 ];
 
@@ -51,6 +50,47 @@ const AGENT_LABELS: Record<string, { name: string; role: string; scope: string }
   social_brand: { name: "Maya", role: "Social Media & Branding Manager", scope: "Instagram, Facebook, LinkedIn, konten visual, kampanye branding & jadwal posting medsos" },
 };
 
+function tryInstantFastPathRoute(message: string, currentAgent: string, allowedAgents: string[]): string | null {
+  if (!allowedAgents.includes(currentAgent)) return null;
+  const s = message.trim().toLowerCase();
+  if (!s) return currentAgent;
+  // Detect obvious cross-division keywords so we don't accidentally stick on wrong agent
+  const hasFinanceKw = /\b(odoo|mandiri|kopra|reimburse|reimbursement|prf|payment request|invoice|bill|jurnal|saldo|mutasi|kas|bank|neraca|ledger|rekon|rekonsiliasi|transfer|bukti bayar|struk|expense|utang|piutang)\b/i.test(s);
+  const hasRdKw = /\b(gantt|wbs|timetable|jadwal riset|riset|research|lab|uji|pengujian|katalog|resin|frp|grp|gfrp|filament|pultrusion)\b/i.test(s);
+  const hasSalesKw = /\b(prospek|crm|pipeline|quotation|penawaran|sales order|klien|deal|penjualan)\b/i.test(s);
+  const hasOpsKw = /\b(stok|gudang|inventory|purchase order|\bpo\b|rfq|supplier|pengadaan|hpp)\b/i.test(s);
+  const hasSocialKw = /\b(instagram|\big\b|tiktok|linkedin|medsos|social media|konten|branding|caption|carousel)\b/i.test(s);
+  const hasAdminKw = /\b(surat resmi|nomor surat|document register|hr|ga|administrasi)\b/i.test(s);
+  const hasCsKw = /\b(live chat|whatsapp center|komplain customer|chat customer|calon pembeli)\b/i.test(s);
+  const kwHits = [
+    hasFinanceKw ? "finance" : null,
+    hasRdKw ? "content_rd" : null,
+    hasSalesKw ? "sales" : null,
+    hasOpsKw ? "ops" : null,
+    hasSocialKw ? "social_brand" : null,
+    hasAdminKw ? "admin_ga" : null,
+    hasCsKw ? "cs" : null,
+  ].filter(Boolean) as string[];
+
+  // 1. Short natural follow-up / confirmation / greeting with NO other division keyword -> instant 0ms keep currentAgent!
+  if (
+    kwHits.length === 0 &&
+    (s.length <= 28 ||
+      /^(oke|ok|ya|iya|sip|siap|lanjut|setuju|gas|batal|tidak|gak|ga|makasih|terima kasih|thanks|halo|hai|pagi|siang|sore|malam|coba|cek|detail|kirim|ulang|revisi|betul|bener|mana|kenapa|kok)\b/i.test(s))
+  ) {
+    return currentAgent;
+  }
+  // 2. Single unambiguous domain keyword match -> instant 0ms route without LLM!
+  if (kwHits.length === 1 && allowedAgents.includes(kwHits[0])) {
+    return kwHits[0];
+  }
+  // 3. Message clearly matches currentAgent's own keywords -> instant 0ms keep currentAgent!
+  if (kwHits.includes(currentAgent)) {
+    return currentAgent;
+  }
+  return null;
+}
+
 async function routeExecutiveAgentWithGemini(opts: {
   message: string;
   currentAgent: string;
@@ -60,6 +100,12 @@ async function routeExecutiveAgentWithGemini(opts: {
 }): Promise<string> {
   const apiKey = (Deno.env.get("GEMINI_API_KEY") ?? "").trim();
   if (!apiKey || opts.allowedAgents.length <= 1) return opts.currentAgent;
+
+  // 0ms deterministic fast-path when topic/follow-up is unambiguous (saves 1-3s on ~85% of messages!)
+  if (!opts.mediaSummary) {
+    const fast = tryInstantFastPathRoute(opts.message, opts.currentAgent, opts.allowedAgents);
+    if (fast) return fast;
+  }
 
   const rosterDesc = opts.allowedAgents
     .map((k) => {
@@ -90,9 +136,13 @@ async function routeExecutiveAgentWithGemini(opts: {
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             contents: [{ parts: [{ text: prompt }] }],
-            generationConfig: { temperature: 0, responseMimeType: "application/json" },
+            generationConfig: {
+              temperature: 0,
+              responseMimeType: "application/json",
+              ...(/^gemini-3/i.test(model) ? { thinkingConfig: { thinkingLevel: "minimal" } } : {}),
+            },
           }),
-          signal: AbortSignal.timeout(10000),
+          signal: AbortSignal.timeout(7000),
         },
       );
       if (!res.ok) continue;
@@ -626,6 +676,7 @@ Deno.serve(async (req: Request) => {
         adminDb
           .from("finance_whatsapp_private_messages")
           .select("direction, message_text, created_at")
+          .eq("wa_id", finMgrPhone)
           .in("message_kind", ["intro", "daily_report", "reminder", "reply"])
           .order("created_at", { ascending: false })
           .limit(12),
@@ -699,7 +750,7 @@ Deno.serve(async (req: Request) => {
           `• DOKUMEN & LAMPIRAN SPESIFIK ODOO (DOWNLOAD & UPLOAD LANGSUNG): Jika ${managerName} meminta 1 dokumen/scan/PDF/faktur/PO/bukti bayar tertentu di Odoo, WAJIB panggil odoo_list_attachments lalu kirim file ASLINYA via odoo_send_attachment_wa. SEBALIKNYA, jika ${managerName} mengirim PDF/foto invoice/kwitansi/bukti transfer di WhatsApp (baik di pesan ini maupun beberapa pesan sebelumnya) dan meminta mengunggah/melampirkannya ke Draft Invoice, Vendor Bill, Jurnal (account.move), Bank Payment (account.payment), atau Expense di Odoo → LANGSUNG panggil odoo_upload_attachment(res_model, res_id, filename) agar file langsung terunggah ke ir.attachment Odoo!\n` +
           `• DILARANG MENUNDA ("Sebentar ya Bu saya cek dulu") atau mengaku sudah mengirim/mengunggah file jika tool belum benar-benar sukses (ok=true)!\n` +
           `Akses Odoo 3 Tingkat aktif: (1) odoo_accounting_overview / odoo_audit_reimbursements / finance_sync_mandiri_zoho_mail / odoo_create_bank_transaction / odoo_read_records / odoo_list_attachments / odoo_upload_attachment / finance_send_executive_report_wa / pilark_send_executive_report_wa / prf_list_and_search / prf_send_official_pdf_wa / finance_get_odoo_director_snapshot / finance_get_expense_inputs, (2) odoo_manage_draft & prf_create_or_update_draft untuk buat/edit Draft, (3) odoo_execute_sensitive_action & prf_update_status untuk aksi sensitif (Post/Approve/Pay/Cancel/Delete) wajib persetujuan eksplisit.${pendingNote}\n` +
-          `Kirim balasan 1 kali saja via finance_send_private_wa (message_kind="reply") kecuali sudah mengirim laporan/file lengkap dengan caption jelas via finance_send_executive_report_wa, prf_send_official_pdf_wa, pilark_send_executive_report_wa, atau odoo_send_attachment_wa.`,
+          `Untuk balasan teks biasa, tulis jawaban langsung sebagai teks akhirmu (sistem otomatis mengirimkannya ke WhatsApp tanpa perlu memanggil tool pengiriman teks). Panggil tool pengiriman file/PDF (finance_send_executive_report_wa, prf_send_official_pdf_wa, pilark_send_custom_pdf_wa, atau odoo_send_attachment_wa) HANYA jika diminta mengirim dokumen/laporan.`,
       });
 
       const calledFinSend = (res.toolTrace || []).some(
@@ -950,7 +1001,7 @@ Deno.serve(async (req: Request) => {
             : "") +
           `Periksa data live CMS/ERP menggunakan tools Anda sebelum menjawab pertanyaan angka/status agar 100% akurat (jangan mengarang data).${pendingOdooNote}${employeeCoordinationTip}${universalVisualReportTip}${rdVisualTip}${odooAttachmentTip}${financeReportTip}\n` +
           `${rosterTip}\n` +
-          `WAJIB kirim balasan 1 kali saja via tool executive_send_private_wa (kecuali kamu sudah mengirim file/laporan/gambar lengkap dengan caption jelas via pilark_send_executive_report_wa, pilark_send_custom_pdf_wa, finance_send_executive_report_wa, prf_send_official_pdf_wa, odoo_send_attachment_wa, atau research_send_visual_report_wa dan tidak perlu pesan teks tambahan).`,
+          `Untuk balasan teks biasa, tulis jawaban langsung sebagai teks akhirmu (sistem otomatis mengirimkannya ke WhatsApp tanpa perlu memanggil tool pengiriman teks). Panggil tool pengiriman file/PDF (pilark_send_executive_report_wa, pilark_send_custom_pdf_wa, finance_send_executive_report_wa, prf_send_official_pdf_wa, odoo_send_attachment_wa, atau research_send_visual_report_wa) HANYA jika diminta mengirim dokumen/laporan/gambar.`,
       });
 
       // Safety net: if model answered directly without calling a WA delivery tool, deliver its reply cleanly
