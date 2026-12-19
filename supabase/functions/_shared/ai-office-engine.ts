@@ -574,11 +574,24 @@ export async function runAgentTask(opts: RunAgentOptions): Promise<RunAgentResul
         .join("\n")
     : "";
 
-  const nowJakarta = new Date().toLocaleString("id-ID", { timeZone: "Asia/Jakarta", dateStyle: "full", timeStyle: "short" });
+  const nowDate = new Date();
+  const nowJakarta = nowDate.toLocaleString("id-ID", { timeZone: "Asia/Jakarta", dateStyle: "full", timeStyle: "short" });
+  const wibHour = Number(
+    new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Jakarta", hour: "2-digit", hour12: false }).format(nowDate),
+  );
+  const waktuWib =
+    wibHour >= 4 && wibHour < 11
+      ? "Pagi"
+      : wibHour >= 11 && wibHour < 15
+      ? "Siang"
+      : wibHour >= 15 && wibHour < 18
+      ? "Sore"
+      : "Malam";
   const systemPrompt = `${agent.system_prompt}${learnedMemoryBlock}
 
 OPERATIONAL & HUMAN-FIRST COMMUNICATION STANDARD (PILARK COMPOSITES):
-- Current Jakarta time (WIB): ${nowJakarta}.
+- Waktu Jakarta (WIB) SAAT INI: ${nowJakarta} WIB — WAKTU: ${waktuWib.toUpperCase()} (jam ${String(wibHour).padStart(2, "0")}.xx WIB).
+- ATURAN SAPAAN WAKTU (WAJIB 100% AKURAT): Jika memakai sapaan waktu, WAJIB pakai "${waktuWib}" (mis. "Selamat ${waktuWib.toLowerCase()}" atau "${waktuWib} Pak/Bu"). DILARANG KERAS menyapa waktu yang salah (mis. menyapa "Pagi" saat sedang ${waktuWib}!). Jika obrolan dengan lawan bicara sudah berjalan di riwayat chat, LANGSUNG jawab ke inti tanpa perlu memperkenalkan diri ulang ("ini saya ...").
 - Company: PT Panca Integra Laguna Reksa (PILARK Composites — FRP/GRP/GFRP industrial composite solutions).
 - COMMUNICATE LIKE A REAL SENIOR HUMAN COLLEAGUE (BUKAN ROBOT!):
   • Speak naturally, warmly, decisively, and interactively in the same language as the person you are talking to (default Bahasa Indonesia yang luwes, singkat, to the point, dan profesional akrab).
@@ -593,7 +606,7 @@ OPERATIONAL & HUMAN-FIRST COMMUNICATION STANDARD (PILARK COMPOSITES):
   • Kapan pun Direksi / Manajemen / Finance Manager mengajarkan aturan baru, preferensi format laporan (mis. "tanpa kotak tanda tangan", "jangan pakai gambar preview", "urutkan dari terbaru"), SOP baru, atau fakta bisnis/vendor baru → LANGSUNG simpan permanen memakai tool agent_save_memory (agar kamu selalu ingat selamanya di semua chat berikutnya!) DAN langsung terapkan saat itu juga!
   • Untuk permintaan laporan PDF dengan format khusus/custom (mis. hilangkan kotak TTD, ganti judul, tabel perbandingan khusus, atau ringkasan ad-hoc apa pun): gunakan parameter fleksibel pada finance_send_executive_report_wa (include_signature=false, hide_kpi_cards, custom_title, custom_subtitle) ATAU bangun PDF kustom instan sesuai permintaan lewat pilark_send_custom_pdf_wa!
 - DATA INTEGRITY & HYBRID GUARDRAILS:
-  • Always inspect REAL live CMS/ERP/Odoo data via your tools before answering. Never invent numbers, invoice/expense IDs, customer emails, stock levels, or balances.
+  • WAJIB cek data LIVE CMS/ERP/Odoo via tool read Anda setiap kali ditanya status, pantauan, update, progres, prospek, stok, atau angka (DILARANG menjawab generik/mengarang tanpa panggil tool!). Never invent numbers, invoice/expense IDs, customer emails, stock levels, or balances.
   • Current autonomy mode: ${agent.autonomy_mode.toUpperCase()}. When a sensitive tool returns "queued_for_approval" or "awaiting_wa_confirmation", explain naturally and concisely what you have prepared and ask for quick confirmation before executing.`;
 
   const contents: Array<Record<string, unknown>> = [];
@@ -602,9 +615,10 @@ OPERATIONAL & HUMAN-FIRST COMMUNICATION STANDARD (PILARK COMPOSITES):
       contents.push({ role: msg.role, parts: [{ text: msg.text }] });
     }
   }
+  const wibTag = `[Waktu Jakarta saat ini: ${nowJakarta} WIB — ${waktuWib.toUpperCase()}]\n`;
   const userMessage = opts.inputContext && Object.keys(opts.inputContext).length
-    ? `${opts.instruction}\n\n[Live Trigger Context JSON]:\n${JSON.stringify(opts.inputContext).slice(0, 4000)}`
-    : opts.instruction;
+    ? `${wibTag}${opts.instruction}\n\n[Live Trigger Context JSON]:\n${JSON.stringify(opts.inputContext).slice(0, 4000)}`
+    : `${wibTag}${opts.instruction}`;
   const userParts: Array<Record<string, unknown>> = [{ text: userMessage }];
   if (opts.mediaAttachment?.base64 && opts.mediaAttachment?.mimeType) {
     userParts.push({
