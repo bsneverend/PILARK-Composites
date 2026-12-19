@@ -1,0 +1,967 @@
+/* ============================================================================
+   PILARK Composites — Executive Quotation Word Studio & A4 Preview CSS
+   Global Enterprise CPQ Document Composer (Word Ribbon + Rulers + Live Sync)
+   ============================================================================ */
+
+.qw-shell {
+  display: grid;
+  gap: 0;
+  border: 1px solid #d4e3ee;
+  border-radius: 16px;
+  overflow: hidden;
+  background: #e6eef4;
+  box-shadow: 0 12px 32px rgba(7, 22, 34, 0.08);
+}
+
+/* --- Smart Live-Sync Command Bar (Top Executive Strip) --- */
+.qw-syncbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 10px 14px;
+  background: linear-gradient(135deg, #07131d 0%, #0f2737 100%);
+  border-bottom: 1px solid rgba(148, 197, 220, 0.22);
+  color: #dcebf3;
+}
+.qw-syncbar-left,
+.qw-syncbar-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.qw-sync-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 5px 11px;
+  border-radius: 999px;
+  background: rgba(16, 185, 129, 0.16);
+  border: 1px solid rgba(52, 211, 153, 0.35);
+  color: #a7f3d0;
+  font: 700 0.71rem/1 Inter, sans-serif;
+  letter-spacing: 0.03em;
+}
+.qw-sync-pill i {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #34d399;
+  box-shadow: 0 0 8px rgba(52, 211, 153, 0.8);
+}
+.qw-sync-pill.is-custom {
+  background: rgba(242, 215, 146, 0.16);
+  border-color: rgba(242, 215, 146, 0.42);
+  color: #f8e5b0;
+}
+.qw-sync-pill.is-custom i {
+  background: #f2d792;
+  box-shadow: 0 0 8px rgba(242, 215, 146, 0.8);
+}
+
+.qw-lang-switch {
+  display: inline-flex;
+  padding: 2px;
+  border-radius: 9px;
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid rgba(148, 197, 220, 0.2);
+}
+.qw-lang-btn {
+  appearance: none;
+  border: 0;
+  background: transparent;
+  color: #a9c4d4;
+  padding: 5px 10px;
+  border-radius: 7px;
+  font: 700 0.7rem/1 Inter, sans-serif;
+  cursor: pointer;
+  transition: background 0.14s ease, color 0.14s ease;
+}
+.qw-lang-btn.active {
+  background: #08a6e8;
+  color: #fff;
+  box-shadow: 0 2px 8px rgba(8, 166, 232, 0.35);
+}
+
+.qw-cmd-btn {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 31px;
+  padding: 0 11px;
+  border-radius: 9px;
+  border: 1px solid rgba(148, 197, 220, 0.28);
+  background: rgba(255, 255, 255, 0.08);
+  color: #e8f3f9;
+  font: 700 0.72rem/1 Inter, sans-serif;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 0.14s ease, border-color 0.14s ease, transform 0.12s ease;
+}
+.qw-cmd-btn:hover {
+  background: rgba(255, 255, 255, 0.16);
+  border-color: rgba(148, 197, 220, 0.5);
+}
+.qw-cmd-btn--gold {
+  background: linear-gradient(135deg, #c8a24a 0%, #a8822d 100%);
+  border-color: rgba(242, 215, 146, 0.45);
+  color: #07121a;
+  box-shadow: 0 4px 12px rgba(200, 162, 74, 0.28);
+}
+.qw-cmd-btn--gold:hover {
+  background: linear-gradient(135deg, #d9b55d 0%, #be9539 100%);
+  transform: translateY(-1px);
+}
+.qw-cmd-btn--cyan {
+  background: linear-gradient(135deg, #0ea5e9 0%, #0369a1 100%);
+  border-color: rgba(125, 211, 252, 0.4);
+  color: #fff;
+  box-shadow: 0 4px 12px rgba(8, 166, 232, 0.28);
+}
+.qw-cmd-btn--cyan:hover {
+  filter: brightness(1.08);
+  transform: translateY(-1px);
+}
+
+.qw-snippet-select {
+  height: 31px !important;
+  padding: 0 10px !important;
+  border-radius: 9px !important;
+  border: 1px solid rgba(148, 197, 220, 0.3) !important;
+  background: rgba(255, 255, 255, 0.1) !important;
+  color: #fff !important;
+  font: 700 0.72rem/1 Inter, sans-serif !important;
+  cursor: pointer;
+  width: auto !important;
+  min-width: 148px;
+}
+.qw-snippet-select option {
+  background: #0a1c28;
+  color: #fff;
+}
+
+/* --- Word-Style Formatting Ribbon --- */
+.qw-ribbon {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+  padding: 9px 12px;
+  background: linear-gradient(180deg, #ffffff 0%, #f5f9fc 100%);
+  border-bottom: 1px solid #d8e5ee;
+}
+.qw-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding-right: 7px;
+  margin-right: 3px;
+  border-right: 1px solid #dde8f0;
+}
+.qw-group:last-child {
+  border-right: 0;
+  padding-right: 0;
+  margin-right: 0;
+}
+.qw-btn {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-width: 30px;
+  height: 30px;
+  padding: 0 7px;
+  border-radius: 7px;
+  border: 1px solid transparent;
+  background: transparent;
+  color: #172b38;
+  font: 700 0.76rem/1 Inter, sans-serif;
+  cursor: pointer;
+  transition: background 0.12s ease, border-color 0.12s ease, color 0.12s ease;
+}
+.qw-btn:hover {
+  background: #e9f3f9;
+  border-color: #c8dfed;
+}
+.qw-btn.is-active {
+  background: #07121a;
+  color: #fff;
+  border-color: #07121a;
+}
+.qw-select {
+  height: 30px !important;
+  padding: 0 8px !important;
+  border-radius: 7px !important;
+  border: 1px solid #cfe0eb !important;
+  background: #fff !important;
+  color: #0a1c28 !important;
+  font: 600 0.74rem/1 Inter, sans-serif !important;
+  width: auto !important;
+  min-width: 0 !important;
+}
+.qw-color-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 30px;
+  border-radius: 7px;
+  cursor: pointer;
+  font: 800 0.75rem/1 Inter, sans-serif;
+  color: #0f2534;
+}
+.qw-color-wrap:hover {
+  background: #e9f3f9;
+}
+.qw-color-wrap input[type="color"] {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  cursor: pointer;
+  width: 100%;
+  height: 100%;
+  border: 0;
+  padding: 0;
+}
+.qw-toggle {
+  display: inline-flex !important;
+  flex-direction: row !important;
+  align-items: center !important;
+  gap: 5px !important;
+  font: 700 0.71rem/1 Inter, sans-serif !important;
+  text-transform: none !important;
+  letter-spacing: 0 !important;
+  color: #365061 !important;
+  padding: 4px 8px;
+  border-radius: 7px;
+  background: #eef5fa;
+  border: 1px solid #d5e4ee;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.qw-toggle input {
+  margin: 0 !important;
+  width: 13px !important;
+  height: 13px !important;
+}
+
+/* --- A4 Stage + Interactive Horizontal & Vertical Rulers --- */
+.qw-stage {
+  position: relative;
+  padding: 20px 24px 28px;
+  background:
+    radial-gradient(circle at 18% 0%, rgba(8, 166, 232, 0.08), transparent 45%),
+    linear-gradient(180deg, #dde7ef 0%, #d3dfe9 100%);
+  overflow-x: auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+.qw-ruler-frame {
+  display: grid;
+  grid-template-columns: 26px 794px;
+  grid-template-rows: 26px auto;
+  gap: 0;
+  width: 820px;
+  position: relative;
+}
+.qw-ruler-frame.hide-rulers {
+  grid-template-columns: 0 794px;
+  grid-template-rows: 0 auto;
+  width: 794px;
+}
+.qw-ruler-frame.hide-rulers .qw-ruler-corner,
+.qw-ruler-frame.hide-rulers .qw-ruler-h,
+.qw-ruler-frame.hide-rulers .qw-ruler-v {
+  display: none;
+}
+
+.qw-ruler-corner {
+  position: relative;
+  width: 26px;
+  height: 26px;
+  background: #f0f5f9;
+  border: 1px solid #c5d6e2;
+  border-right: 0;
+  border-bottom: 0;
+  border-radius: 6px 0 0 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font: 800 9px/1 Inter, sans-serif;
+  color: #3a5466;
+  cursor: pointer;
+  user-select: none;
+}
+.qw-ruler-corner:hover {
+  background: #07121a;
+  color: #f2d792;
+}
+.qw-margin-popover {
+  position: absolute;
+  top: 28px;
+  left: 0;
+  z-index: 40;
+  width: 220px;
+  padding: 12px;
+  border-radius: 12px;
+  background: #ffffff;
+  border: 1px solid #cadbe7;
+  box-shadow: 0 16px 36px rgba(7, 22, 34, 0.2);
+  display: grid;
+  gap: 6px;
+  color: #0a1c28;
+}
+.qw-margin-popover[hidden] {
+  display: none !important;
+}
+.qw-margin-popover b {
+  font: 800 0.72rem/1.2 Inter, sans-serif;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: #546c7b;
+  margin-bottom: 2px;
+}
+.qw-margin-preset-btn {
+  appearance: none;
+  text-align: left;
+  padding: 7px 9px;
+  border-radius: 8px;
+  border: 1px solid #dce8f0;
+  background: #f8fbfd;
+  color: #0a1c28;
+  font: 600 0.74rem/1.2 Inter, sans-serif;
+  cursor: pointer;
+}
+.qw-margin-preset-btn:hover {
+  background: #07121a;
+  color: #fff;
+  border-color: #07121a;
+}
+
+.qw-ruler-h {
+  position: relative;
+  width: 794px;
+  height: 26px;
+  background: #f5f9fc;
+  border: 1px solid #c5d6e2;
+  border-bottom: 0;
+  border-radius: 0 6px 0 0;
+  user-select: none;
+  overflow: visible;
+}
+.qw-ruler-v {
+  position: relative;
+  width: 26px;
+  min-height: 1123px;
+  background: #f5f9fc;
+  border: 1px solid #c5d6e2;
+  border-right: 0;
+  border-radius: 0 0 0 6px;
+  user-select: none;
+  overflow: visible;
+}
+.qw-ruler-shade-h {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  background: rgba(15, 39, 55, 0.11);
+  pointer-events: none;
+}
+.qw-ruler-shade-v {
+  position: absolute;
+  left: 0;
+  right: 0;
+  background: rgba(15, 39, 55, 0.11);
+  pointer-events: none;
+}
+.qw-ruler-ticks-h,
+.qw-ruler-ticks-v {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+.qw-tick-h {
+  position: absolute;
+  bottom: 0;
+  width: 1px;
+  background: #7c95a6;
+}
+.qw-tick-h span {
+  position: absolute;
+  top: 2px;
+  left: 3px;
+  font: 700 8.5px/1 Inter, sans-serif;
+  color: #4f6777;
+}
+.qw-tick-v {
+  position: absolute;
+  right: 0;
+  height: 1px;
+  background: #7c95a6;
+}
+.qw-tick-v span {
+  position: absolute;
+  left: 2px;
+  top: 2px;
+  font: 700 8px/1 Inter, sans-serif;
+  color: #4f6777;
+}
+
+.qw-handle {
+  position: absolute;
+  z-index: 12;
+  background: #08a6e8;
+  border: 1.5px solid #07121a;
+  box-shadow: 0 2px 6px rgba(7, 18, 26, 0.28);
+  transition: transform 0.1s ease, background 0.12s ease;
+}
+.qw-handle:hover,
+.qw-handle.is-dragging {
+  background: #c8a24a;
+  transform: scale(1.14);
+}
+.qw-handle--left,
+.qw-handle--right {
+  bottom: 0;
+  width: 11px;
+  height: 13px;
+  margin-left: -5.5px;
+  border-radius: 3px 3px 6px 6px;
+  cursor: ew-resize;
+}
+.qw-handle--top,
+.qw-handle--bottom {
+  right: 0;
+  width: 13px;
+  height: 11px;
+  margin-top: -5.5px;
+  border-radius: 3px 6px 6px 3px;
+  cursor: ns-resize;
+}
+
+.qw-guide-h {
+  position: absolute;
+  top: 26px;
+  bottom: 0;
+  width: 1px;
+  border-left: 1.5px dashed #08a6e8;
+  pointer-events: none;
+  z-index: 25;
+  display: none;
+}
+.qw-guide-v {
+  position: absolute;
+  left: 26px;
+  right: 0;
+  height: 1px;
+  border-top: 1.5px dashed #08a6e8;
+  pointer-events: none;
+  z-index: 25;
+  display: none;
+}
+.qw-ruler-tooltip {
+  position: absolute;
+  z-index: 35;
+  padding: 4px 8px;
+  border-radius: 7px;
+  background: #07121a;
+  color: #f2d792;
+  font: 700 10.5px/1 "Space Grotesk", Inter, sans-serif;
+  pointer-events: none;
+  display: none;
+  white-space: nowrap;
+  box-shadow: 0 6px 14px rgba(7, 18, 26, 0.3);
+}
+
+/* --- A4 Paper Surface --- */
+.qw-paper {
+  position: relative;
+  width: 794px;
+  min-height: 1123px;
+  background: #ffffff;
+  border: 1px solid #c5d6e2;
+  box-shadow: 0 18px 46px rgba(7, 22, 34, 0.16);
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  --qw-ml: 60px;
+  --qw-mr: 60px;
+  --qw-mt: 42px;
+  --qw-mb: 68px;
+}
+
+.qw-live-head {
+  padding: var(--qw-mt) var(--qw-mr) 10px var(--qw-ml);
+  flex: 0 0 auto;
+}
+.qw-paper.no-letterhead .qw-live-head,
+.qw-paper.no-letterhead .qw-live-footer {
+  display: none;
+}
+
+/* Editable Word Body Canvas */
+.qw-editor {
+  flex: 1 1 auto;
+  padding: 10px var(--qw-mr) 24px var(--qw-ml);
+  outline: none;
+  color: #12212b;
+  font-family: Arial, Helvetica, sans-serif;
+  font-size: 9.8pt;
+  line-height: 1.48;
+  min-height: 780px;
+  box-sizing: border-box;
+}
+.qw-paper.no-letterhead .qw-editor {
+  padding-top: var(--qw-mt);
+  padding-bottom: var(--qw-mb);
+}
+
+/* --- Official PILARK Quotation Document Typography & Blocks inside Editor & PDF --- */
+.qw-doc-content {
+  color: #12212b;
+  word-wrap: break-word;
+}
+.qw-doc-content p {
+  margin: 0 0 8px;
+}
+.qw-doc-title-band {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 8px 0 7px;
+  margin-bottom: 12px;
+  border-bottom: 2px solid #07121a;
+}
+.qw-doc-title-band h1 {
+  margin: 0;
+  font-family: "Space Grotesk", Arial, sans-serif;
+  font-size: 15.5pt;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  color: #07121a;
+  text-transform: uppercase;
+}
+.qw-doc-title-ref {
+  font-family: "Space Grotesk", Arial, sans-serif;
+  font-size: 9.5pt;
+  font-weight: 700;
+  color: #0369a1;
+  letter-spacing: 0.02em;
+}
+
+/* Meta Two-Column Grid */
+.qw-meta-table {
+  width: 100%;
+  border-collapse: collapse;
+  margin: 0 0 12px;
+  font-size: 9.2pt;
+}
+.qw-meta-table td {
+  vertical-align: top;
+  padding: 3px 6px 3px 0;
+  border: 0 !important;
+}
+.qw-meta-box {
+  background: #f6fafc;
+  border: 1px solid #d7e5ef !important;
+  border-radius: 6px;
+  padding: 9px 12px !important;
+}
+.qw-meta-kicker {
+  font-size: 7.4pt;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: #0369a1;
+  margin-bottom: 4px;
+}
+.qw-meta-line {
+  margin: 2px 0;
+  line-height: 1.38;
+}
+.qw-meta-line b {
+  color: #07121a;
+}
+
+/* Commercial Line Items Table */
+.qw-items-table {
+  width: 100%;
+  border-collapse: collapse;
+  margin: 10px 0 12px;
+  font-size: 8.8pt;
+}
+.qw-items-table thead th {
+  background: #07121a;
+  color: #ffffff;
+  font-weight: 700;
+  font-size: 7.8pt;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  padding: 7px 7px;
+  border: 1px solid #07121a;
+  text-align: left;
+}
+.qw-items-table thead th.num,
+.qw-items-table tbody td.num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.qw-items-table thead th.ctr,
+.qw-items-table tbody td.ctr {
+  text-align: center;
+}
+.qw-items-table tbody td {
+  padding: 7px 7px;
+  border: 1px solid #d2e0ea;
+  vertical-align: top;
+  color: #142530;
+}
+.qw-items-table tbody tr:nth-child(even) td {
+  background: #f9fcfe;
+}
+.qw-item-title {
+  font-weight: 700;
+  color: #07121a;
+}
+.qw-item-desc {
+  margin-top: 2px;
+  font-size: 8.2pt;
+  color: #465d6c;
+  white-space: pre-line;
+}
+.qw-totals-row td {
+  background: #f4f8fb !important;
+  font-weight: 700;
+  color: #0d2230;
+  padding: 6px 8px !important;
+}
+.qw-grand-row td {
+  background: #07121a !important;
+  color: #ffffff !important;
+  border-color: #07121a !important;
+  font-weight: 800;
+  font-size: 9.6pt;
+  padding: 8px 8px !important;
+}
+.qw-grand-row td.qw-grand-label {
+  color: #f2d792 !important;
+  letter-spacing: 0.04em;
+}
+
+/* Commercial Summary & Terms */
+.qw-section-heading {
+  font-family: "Space Grotesk", Arial, sans-serif;
+  font-size: 9.2pt;
+  font-weight: 800;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: #07121a;
+  margin: 12px 0 6px;
+  padding-bottom: 3px;
+  border-bottom: 1.5px solid #cde0ec;
+}
+.qw-terms-grid {
+  width: 100%;
+  border-collapse: collapse;
+  margin: 0 0 10px;
+  font-size: 8.8pt;
+}
+.qw-terms-grid td {
+  padding: 5px 8px;
+  border: 1px solid #dce8f0;
+  vertical-align: top;
+}
+.qw-terms-grid td.qw-tk {
+  width: 24%;
+  background: #f4f8fb;
+  font-weight: 700;
+  color: #163042;
+}
+.qw-callout-box {
+  background: #f4faff;
+  border-left: 3.5px solid #08a6e8;
+  border-top: 1px solid #d4e8f5;
+  border-right: 1px solid #d4e8f5;
+  border-bottom: 1px solid #d4e8f5;
+  border-radius: 0 6px 6px 0;
+  padding: 8px 12px;
+  margin: 8px 0 10px;
+  font-size: 8.7pt;
+}
+.qw-terms-list {
+  font-size: 8.5pt;
+  line-height: 1.46;
+  color: #263d4b;
+  white-space: pre-line;
+  margin: 4px 0 10px;
+}
+
+/* Dual Signatory Block (PILARK + Client Acceptance) */
+.qw-sign-table {
+  width: 100%;
+  border-collapse: collapse;
+  margin-top: 16px;
+  font-size: 8.9pt;
+  page-break-inside: avoid;
+}
+.qw-sign-table td {
+  width: 50%;
+  vertical-align: top;
+  padding: 4px 12px 4px 0;
+  border: 0 !important;
+}
+.qw-sign-space {
+  height: 54px;
+}
+.qw-sign-line {
+  display: inline-block;
+  min-width: 185px;
+  border-top: 1px solid #163042;
+  padding-top: 4px;
+  font-weight: 700;
+  color: #07121a;
+}
+
+/* Subtle visual hover hint on synced slots inside the editor (NOT in PDF) */
+.qw-editor [data-q-slot] {
+  border-radius: 6px;
+  transition: outline-color 0.14s ease;
+}
+.qw-editor [data-q-slot]:hover {
+  outline: 1px dashed rgba(8, 166, 232, 0.45);
+  outline-offset: 3px;
+}
+.qw-editor [data-q-slot].is-slot-manual:hover {
+  outline-color: rgba(200, 162, 74, 0.7);
+}
+
+/* Generic user-inserted tables inside Word canvas */
+.qw-doc-content table:not(.qw-meta-table):not(.qw-items-table):not(.qw-terms-grid):not(.qw-sign-table) {
+  width: 100%;
+  border-collapse: collapse;
+  margin: 8px 0 10px;
+  font-size: 8.8pt;
+}
+.qw-doc-content table:not(.qw-meta-table):not(.qw-items-table):not(.qw-terms-grid):not(.qw-sign-table) td,
+.qw-doc-content table:not(.qw-meta-table):not(.qw-items-table):not(.qw-terms-grid):not(.qw-sign-table) th {
+  border: 1px solid #cbd9e4;
+  padding: 6px 8px;
+  vertical-align: top;
+}
+.qw-doc-content table:not(.qw-meta-table):not(.qw-items-table):not(.qw-terms-grid):not(.qw-sign-table) th {
+  background: #f1f6fa;
+  font-weight: 700;
+}
+
+/* Manual Page Break Marker inside Editor */
+.qw-page-break {
+  position: relative;
+  margin: 16px 0;
+  border-top: 2px dashed #08a6e8;
+  text-align: center;
+  user-select: none;
+}
+.qw-page-break::after {
+  content: "PAGE BREAK — NEXT A4 SHEET";
+  display: inline-block;
+  transform: translateY(-9px);
+  padding: 2px 10px;
+  border-radius: 999px;
+  background: #e0f4fe;
+  color: #0369a1;
+  font: 800 9px/1.2 Inter, sans-serif;
+  letter-spacing: 0.08em;
+}
+
+/* Live Footer on A4 Paper */
+.qw-live-footer {
+  flex: 0 0 auto;
+  margin-top: auto;
+  padding: 0 0 10px;
+  text-align: center;
+}
+.qw-live-footer img {
+  display: block;
+  width: 100%;
+  height: 44px;
+  object-fit: cover;
+}
+.qw-live-footer-site {
+  margin-top: 3px;
+  font: 700 8.5pt/1 Inter, sans-serif;
+  color: #0b4c7a;
+  letter-spacing: 0.03em;
+}
+
+/* Status Footer Bar of Editor */
+.qw-statusbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 8px 14px;
+  background: #f2f7fa;
+  border-top: 1px solid #d4e3ee;
+  font: 600 0.72rem/1.3 Inter, sans-serif;
+  color: #4f6777;
+}
+.qw-statusbar b {
+  color: #07121a;
+}
+
+/* --- Quotation Preview Button in Top Header & Save Bar --- */
+#view-sales .fin-preview-btn {
+  display: inline-flex !important;
+  align-items: center !important;
+  justify-content: center !important;
+  gap: 7px !important;
+  width: auto !important;
+  min-width: 0 !important;
+  height: 42px;
+  padding: 0 18px !important;
+  border-radius: 12px !important;
+  border: 1px solid #08a6e8 !important;
+  background: linear-gradient(135deg, #f0f9ff 0%, #e0f2fe 100%) !important;
+  color: #0369a1 !important;
+  font: 700 0.8rem/1 Inter, sans-serif !important;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 0.14s ease, color 0.14s ease, transform 0.12s ease, box-shadow 0.14s ease;
+}
+#view-sales .fin-preview-btn:hover {
+  background: linear-gradient(135deg, #0ea5e9 0%, #0369a1 100%) !important;
+  color: #ffffff !important;
+  transform: translateY(-1px);
+  box-shadow: 0 8px 18px rgba(8, 166, 232, 0.24);
+}
+#view-sales .quotation-editor-panel .panel-head > div:first-child {
+  flex: 1 1 360px;
+  min-width: 0;
+}
+.qw-head-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  flex: 0 0 auto;
+}
+
+/* --- Multi-Page A4 Preview Modal (mirrors Company Letters) --- */
+.qw-preview-modal {
+  position: fixed;
+  inset: 0;
+  z-index: 950;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 18px;
+}
+.qw-preview-modal[hidden] {
+  display: none !important;
+}
+.qw-preview-backdrop {
+  position: absolute;
+  inset: 0;
+  background: rgba(5, 16, 24, 0.72);
+  backdrop-filter: blur(5px);
+}
+.qw-preview-card {
+  position: relative;
+  z-index: 2;
+  width: min(960px, 100%);
+  max-height: 94vh;
+  display: flex;
+  flex-direction: column;
+  border-radius: 20px;
+  overflow: hidden;
+  background: #edf3f8;
+  border: 1px solid rgba(148, 197, 220, 0.25);
+  box-shadow: 0 28px 80px rgba(3, 12, 20, 0.5);
+}
+.qw-preview-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  flex-wrap: wrap;
+  padding: 16px 22px;
+  background:
+    radial-gradient(460px 180px at 90% 0%, rgba(8, 166, 232, 0.22), transparent 65%),
+    linear-gradient(135deg, #06111a 0%, #0d2230 100%);
+  color: #fff;
+  border-bottom: 1px solid rgba(148, 197, 220, 0.2);
+}
+.qw-preview-head h2 {
+  margin: 0;
+  font-family: "Space Grotesk", Inter, sans-serif;
+  font-size: 1.12rem;
+  color: #fff;
+}
+.qw-preview-head p {
+  margin: 3px 0 0;
+  font-size: 0.78rem;
+  color: #a9c4d4;
+}
+.qw-preview-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.qw-preview-actions .primary-btn {
+  width: auto !important;
+  height: 38px;
+  padding: 0 16px !important;
+  border-radius: 10px;
+  background: linear-gradient(135deg, #0ea5e9 0%, #0369a1 100%);
+  color: #fff;
+  font: 700 0.78rem/1 Inter, sans-serif;
+  border: 0;
+  cursor: pointer;
+}
+.qw-preview-actions .accounting-small-btn {
+  width: auto !important;
+  height: 38px;
+  padding: 0 14px !important;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.12);
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  color: #fff;
+  font: 700 0.76rem/1 Inter, sans-serif;
+  cursor: pointer;
+}
+.qw-preview-actions .accounting-small-btn:hover {
+  background: rgba(255, 255, 255, 0.22);
+}
+.qw-preview-viewport {
+  flex: 1 1 auto;
+  overflow: auto;
+  padding: 24px 18px 34px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 22px;
+}
+.qw-preview-sheet-wrap {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+}
+.qw-preview-page-tag {
+  font: 800 0.68rem/1 "Space Grotesk", Inter, sans-serif;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #546d7d;
+}

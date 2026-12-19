@@ -98,6 +98,7 @@
     if(!error&&data){
       if(el('quotationNo'))el('quotationNo').value=data;
       if(el('quotationRefBadge'))el('quotationRefBadge').textContent=data;
+      window.PILARK_QUOTATION_EDITOR?.syncFromForm(['title','meta']);
     }
   }
   async function loadQuotationLogos(){
@@ -113,6 +114,8 @@
       name:f.name,path:'logos/'+f.name,
       url:client().storage.from('quotation-assets').getPublicUrl('logos/'+f.name).data.publicUrl
     }));
+    const activeLogo=logos.find(l=>l.path===selectedPath)||logos[0];
+    if(activeLogo?.url)window.PILARK_QUOTATION_EDITOR?.setLogoUrl(activeLogo.url);
     box.innerHTML=logos.length?logos.map(l=>'<div class="quotation-logo-card '+(l.path===selectedPath?'selected':'')+'" data-logo-path="'+esc(l.path)+'" data-logo-name="'+esc(l.name)+'"><img src="'+esc(l.url)+'" alt="'+esc(l.name)+'"><span class="quotation-logo-name">'+esc(l.name)+'</span>'+(l.path===selectedPath?'<span class="quotation-logo-selected">SELECTED</span>':'')+'</div>').join(''):'<div class="quotation-logo-empty">No uploaded logos yet. Upload a PNG or JPG logo to begin.</div>';
     box.querySelectorAll('.quotation-logo-card').forEach(card=>card.onclick=()=>selectQuotationLogo(card.dataset.logoPath,card.dataset.logoName));
   }
@@ -141,6 +144,7 @@
     const title=form.closest('.quotation-editor-panel')?.querySelector('.panel-head h2');if(title)title.textContent='New Quotation';
     const save=form.querySelector('button[type="submit"]');if(save)save.textContent='Save Quotation →';
     const cancel=el('cancelQuotationEdit');if(cancel)cancel.hidden=true;updateQuotationTotals();
+    window.PILARK_QUOTATION_EDITOR?.reset();
     prepareQuotationNumber().catch(()=>{});
   }
   async function editSalesQuotation(id){
@@ -173,7 +177,9 @@
     const title=el('quotationForm').closest('.quotation-editor-panel')?.querySelector('.panel-head h2');if(title)title.textContent='Edit Quotation · '+q.quotation_no;
     const save=el('quotationForm').querySelector('button[type="submit"]');if(save)save.textContent='Save Changes →';
     const cancel=el('cancelQuotationEdit');if(cancel)cancel.hidden=false;
-    updateQuotationTotals();el('quotationForm').scrollIntoView({behavior:'smooth',block:'start'});
+    updateQuotationTotals();
+    window.PILARK_QUOTATION_EDITOR?.setValue(q.custom_document_html||'');
+    el('quotationForm').scrollIntoView({behavior:'smooth',block:'start'});
   }
   async function createSalesQuotationDocument(e){
     e.preventDefault();
@@ -181,18 +187,25 @@
     if(!partner||!date||!lines.length||lines.some(l=>!l.item_name||l.quantity<=0||l.unit_price<0))return alert('Complete customer, date and all quotation items.');
     const subtotal=lines.reduce((a,l)=>a+l.line_total,0),taxRate=SALES_QUOTATION_VAT_RATE,tax=Math.round(subtotal*taxRate)/100,total=subtotal+tax;
     const {data:userData}=await client().auth.getUser();
-    const payload={quotation_date:date,project_name:el('quotationProject')?.value.trim()||null,partner_id:partner,reference:el('quotationReference')?.value.trim()||null,currency_code:'IDR',subtotal,tax_rate:taxRate,tax_amount:tax,total_amount:total,delivery_time:el('quotationDeliveryTime')?.value.trim()||'TBA',offer_period:el('quotationOfferPeriod')?.value.trim()||null,delivery_term:el('quotationDeliveryTerm')?.value.trim()||null,warranty:el('quotationWarranty')?.value.trim()||null,notes:el('quotationNotes')?.value.trim()||null,terms_conditions:el('quotationTerms')?.value.trim()||null,salesperson_name:el('quotationSalesperson')?.value.trim()||'Sales Engineer',updated_at:new Date().toISOString(),updated_by:userData?.user?.id||null};
+    const customDocHtml=window.PILARK_QUOTATION_EDITOR?.getValue()||null;
+    const payload={quotation_date:date,project_name:el('quotationProject')?.value.trim()||null,partner_id:partner,reference:el('quotationReference')?.value.trim()||null,currency_code:'IDR',subtotal,tax_rate:taxRate,tax_amount:tax,total_amount:total,delivery_time:el('quotationDeliveryTime')?.value.trim()||'TBA',offer_period:el('quotationOfferPeriod')?.value.trim()||null,delivery_term:el('quotationDeliveryTerm')?.value.trim()||null,warranty:el('quotationWarranty')?.value.trim()||null,notes:el('quotationNotes')?.value.trim()||null,terms_conditions:el('quotationTerms')?.value.trim()||null,salesperson_name:el('quotationSalesperson')?.value.trim()||'Sales Engineer',custom_document_html:customDocHtml,updated_at:new Date().toISOString(),updated_by:userData?.user?.id||null};
     if(state.editingQuotationId){
       const id=state.editingQuotationId,qn=el('quotationNo')?.value||'';
       const {error:he}=await client().from('sales_quotations').update(payload).eq('id',id);if(he)return alert('Quotation update failed: '+he.message);
       const {error:de}=await client().from('sales_quotation_lines').delete().eq('quotation_id',id);if(de)return alert('Header updated, but item lines could not be replaced: '+de.message);
       const {error:le}=await client().from('sales_quotation_lines').insert(lines.map(l=>({...l,quotation_id:id})));if(le)return alert('Header updated, but item lines could not be saved: '+le.message);
+      window.dispatchEvent(new CustomEvent('pilark:quotation-saved'));
       resetQuotationEditor();await load();showTab('quotations');alert('Quotation '+qn+' updated. Number and status preserved.');return;
     }
     const {data:qn,error:ne}=await client().rpc('next_sales_quotation_no',{p_date:date});if(ne)return alert(ne.message);
-    const createPayload={...payload,quotation_no:qn,status:'draft',created_by:userData?.user?.id||null};
+    // Update the final assigned number inside the custom document before inserting!
+    if(el('quotationNo'))el('quotationNo').value=qn;
+    window.PILARK_QUOTATION_EDITOR?.syncFromForm(['title','meta']);
+    const finalCustomDocHtml=window.PILARK_QUOTATION_EDITOR?.getValue()||customDocHtml;
+    const createPayload={...payload,custom_document_html:finalCustomDocHtml,quotation_no:qn,status:'draft',created_by:userData?.user?.id||null};
     const {data:q,error}=await client().from('sales_quotations').insert(createPayload).select().single();if(error)return alert(error.message);
     const {error:le}=await client().from('sales_quotation_lines').insert(lines.map(l=>({...l,quotation_id:q.id})));if(le){await client().from('sales_quotations').delete().eq('id',q.id);return alert(le.message);}
+    window.dispatchEvent(new CustomEvent('pilark:quotation-saved'));
     resetQuotationEditor();await load();showTab('quotations');alert('Quotation '+qn+' saved as Draft.');
   }
   const clState={tier:'all'};
@@ -417,9 +430,9 @@
     window.PILARK_LETTER_EDITOR?.init();
     prepareCompanyLetterNo();
   }
-  async function printQuotation(id){
+  async function legacyPrintQuotation(id){
     const w=window.open('about:blank','_blank','width=900,height=900');if(!w)return alert('Please allow pop-ups for Print / PDF.');
-    w.document.write('<!doctype html><html><body style="font-family:Arial;padding:40px">Generating quotation PDF…</body></html>');
+    w.document.write('<!doctype html><html><body style="font-family:Arial;padding:40px">Generating classic server quotation PDF…</body></html>');
     try{
       const {data,error}=await client().functions.invoke('generate-quotation-pdf',{body:{quotation_id:id}});
       if(error)throw error;
@@ -428,6 +441,19 @@
       const blob=new Blob([await data.arrayBuffer()],{type:'application/pdf'}),url=URL.createObjectURL(blob);
       w.location.href=url;setTimeout(()=>URL.revokeObjectURL(url),60000);
     }catch(err){w.close();alert('Quotation PDF failed: '+(err?.message||'Unknown error'));}
+  }
+  window.PILARK_LEGACY_PRINT_QUOTATION=legacyPrintQuotation;
+  async function printQuotation(id){
+    const q=state.quotations.find(x=>x.id===id);
+    if(!q||!window.PILARK_QUOTATION_EDITOR)return legacyPrintQuotation(id);
+    try{
+      const {data:lines,error}=await client().from('sales_quotation_lines').select('*').eq('quotation_id',id).order('line_no');
+      if(error)throw error;
+      await window.PILARK_QUOTATION_EDITOR.openPreview(q,lines||[]);
+    }catch(err){
+      console.warn('A4 preview fallback to server PDF:',err);
+      legacyPrintQuotation(id);
+    }
   }
   const qhState={tier:'all'};
   function qhSeqOf(q){
@@ -455,7 +481,7 @@
       const saveRow=form.querySelector('.quotation-save-row');
       if(saveRow&&!el('cancelQuotationEdit')){const cancel=document.createElement('button');cancel.type='button';cancel.id='cancelQuotationEdit';cancel.className='accounting-small-btn';cancel.textContent='Cancel Edit';cancel.hidden=true;saveRow.appendChild(cancel);}
       el('cancelQuotationEdit')?.addEventListener('click',resetQuotationEditor);
-      el('addQuotationLine')?.addEventListener('click',()=>{const box=el('quotationLines');if(box){box.insertAdjacentHTML('beforeend',quotationLineHtml(box.children.length));updateQuotationTotals();}});
+      el('addQuotationLine')?.addEventListener('click',()=>{const box=el('quotationLines');if(box){box.insertAdjacentHTML('beforeend',quotationLineHtml(box.children.length));updateQuotationTotals();window.PILARK_QUOTATION_EDITOR?.syncFromForm(['items']);}});
       el('quotationDate')?.addEventListener('change',prepareQuotationNumber);
       el('quotationLogoFile')?.addEventListener('change',e=>uploadQuotationLogo(e.target.files?.[0]).catch(err=>alert(err.message||'Logo upload failed.')));
       el('qhSearchInput')?.addEventListener('input',renderSalesQuotations);
@@ -467,6 +493,7 @@
     if(el('quotationDate')&&!el('quotationDate').value)el('quotationDate').value=today();
     bindQuotationLines();
     updateQuotationTotals();
+    window.PILARK_QUOTATION_EDITOR?.init();
     prepareQuotationNumber().catch(()=>{});
     loadQuotationLogos().catch(err=>console.warn('Quotation logo library:',err));
   }
