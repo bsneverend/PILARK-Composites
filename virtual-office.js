@@ -1497,7 +1497,7 @@
     {
       id: "vid04",
       title: "Bedah 4 Ruang O-MAX IPAL Komunal FRP — Kedap Air & Tahan Gas H₂S",
-      meta: "MP4 1080×1920 · 47 dtk · 30fps Bedah 3D X-Ray Cutaway R1–R4 · Native IG/TikTok/YT (tanpa overlay Subscribe)",
+      meta: "MP4 1080×1920 · 69 dtk · 30fps Full 3D HDR CBD Perkantoran + X-Ray Cutaway R1–R4 · VO Charon + SFX (-15 LUFS)",
       file: "assets/social/videos/video-04-ipal-komunal.mp4",
       poster: "assets/social/covers/3d-04-ipal-komunal.jpg?v=20261219-reelcover",
       igCaption: "Khawatir limbah cair gedung atau kawasan perkantoran merembes dan mencemari air tanah? 💧🏢\n\nTonton bedah 4 ruang O-MAX IPAL Komunal FRP dari PILARK Composites:\n✅ 4 Kompartemen bertingkat (R1 Pengendapan → R2 Media Bio-Ball Anaerob → R3 Filter Sarang Lebah → R4 Air Lebih Jernih)\n✅ Struktur komposit FRP monolitik — 100% kedap air, bebas retak & tahan korosi gas limbah H₂S puluhan tahun\n✅ Sistem modular rapi, pemasangan cepat untuk kawasan perkantoran, rumah sakit, hotel & gedung komersial (standar TKDN & ISO 9001)\n\n📘 Unduh Katalog 2026 & konsultasi kapasitas proyek di link bio (pilarkomposit.com/links.html) atau email support@pilarkomposit.com! 👇\n\n#IPALKomunal #OMAX #BioSepticTank #SanitasiModern #WastewaterTreatment #FRP #TKDN #TeknikSipil #PILARKComposites",
