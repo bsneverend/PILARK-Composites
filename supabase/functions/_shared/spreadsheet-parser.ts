@@ -7,6 +7,319 @@
 // ============================================================================
 
 import { unzipSync } from "https://esm.sh/fflate@0.8.2";
+import * as XLSX from "npm:xlsx@0.18.5";
+
+export interface KopraMandiriTxRow {
+  date: string;
+  valueDate: string | null;
+  description: string;
+  reference: string | null;
+  debit: number;
+  credit: number;
+  amountSigned: number;
+  runningBalance: number | null;
+}
+
+export interface ParsedKopraMandiriReport {
+  ok: boolean;
+  reportKind: "account_balances" | "account_statement" | "generic_spreadsheet";
+  filename: string;
+  reportDate: string | null;
+  reportTime: string | null;
+  companyName: string | null;
+  accountNo: string | null;
+  accountName: string | null;
+  accountType: string | null;
+  branch: string | null;
+  currency: string;
+  availableBalance: number | null;
+  holdAmount: number | null;
+  currentBalance: number | null;
+  openingBalance: number | null;
+  closingBalance: number | null;
+  totalCredit: number;
+  totalDebit: number;
+  transactions: KopraMandiriTxRow[];
+  rawRowsPreview: string[];
+  error?: string;
+}
+
+function isLegacyOleBinaryXls(bytes: Uint8Array): boolean {
+  return (
+    bytes.length >= 8 &&
+    bytes[0] === 0xd0 &&
+    bytes[1] === 0xcf &&
+    bytes[2] === 0x11 &&
+    bytes[3] === 0xe0 &&
+    bytes[4] === 0xa1 &&
+    bytes[5] === 0xb1 &&
+    bytes[6] === 0x1a &&
+    bytes[7] === 0xe1
+  );
+}
+
+function parseFlexibleIdrNumber(raw: unknown): number | null {
+  if (typeof raw === "number" && Number.isFinite(raw)) return raw;
+  const s = String(raw ?? "")
+    .replace(/IDR|RP|Rp|\s+/gi, "")
+    .trim();
+  if (!s || s === "-" || s === "—") return null;
+  // Detect "20,220,710.41" (US/Kopra) vs "20.220.710,41" (ID)
+  const hasComma = s.includes(",");
+  const hasDot = s.includes(".");
+  let norm = s;
+  if (hasComma && hasDot) {
+    if (s.lastIndexOf(".") > s.lastIndexOf(",")) {
+      norm = s.replace(/,/g, "");
+    } else {
+      norm = s.replace(/\./g, "").replace(",", ".");
+    }
+  } else if (hasComma && !hasDot) {
+    const parts = s.split(",");
+    norm = parts[parts.length - 1].length === 2 ? s.replace(",", ".") : s.replace(/,/g, "");
+  } else if (hasDot && !hasComma) {
+    const parts = s.split(".");
+    norm = parts.length > 2 || parts[parts.length - 1].length === 3 ? s.replace(/\./g, "") : s;
+  }
+  const n = Number(norm);
+  return Number.isFinite(n) ? n : null;
+}
+
+function normalizeKopraDate(raw: unknown): string {
+  if (typeof raw === "number" && raw >= 35000 && raw <= 60000) {
+    return excelSerialToIso(raw) || String(raw);
+  }
+  const s = String(raw ?? "").trim();
+  if (!s) return "";
+  if (/^\d{4}-\d{2}-\d{2}/.test(s)) return s.slice(0, 10);
+  // DD/MM/YYYY or DD-MM-YYYY
+  const dmy = s.match(/^(\d{1,2})[\/\-](\d{1,2})[\/\-](\d{2,4})/);
+  if (dmy) {
+    const dd = dmy[1].padStart(2, "0");
+    const mm = dmy[2].padStart(2, "0");
+    const yyyy = dmy[3].length === 2 ? `20${dmy[3]}` : dmy[3];
+    return `${yyyy}-${mm}-${dd}`;
+  }
+  // "18 Dec 2026" or "18 December 2026"
+  const parsed = Date.parse(s);
+  if (!Number.isNaN(parsed)) {
+    return new Date(parsed).toISOString().slice(0, 10);
+  }
+  return s;
+}
+
+function readTabularRowsViaSheetJs(bytes: Uint8Array): Array<{ name: string; rows: unknown[][] }> {
+  const wb = XLSX.read(bytes, { type: "array", cellDates: false });
+  return wb.SheetNames.slice(0, 8).map((name) => {
+    const ws = wb.Sheets[name];
+    const rows = XLSX.utils.sheet_to_json(ws, { header: 1, raw: true, defval: "" }) as unknown[][];
+    return { name, rows };
+  });
+}
+
+export function parseKopraMandiriSpreadsheet(
+  bytes: Uint8Array,
+  filename: string,
+  mimeType = "",
+): ParsedKopraMandiriReport {
+  const lowerName = String(filename || "").toLowerCase();
+  const lowerMime = String(mimeType || "").toLowerCase();
+
+  let sheets: Array<{ name: string; rows: unknown[][] }> = [];
+  try {
+    if (lowerName.endsWith(".csv") || lowerMime.includes("csv") || lowerMime.includes("text/plain")) {
+      const txt = new TextDecoder().decode(bytes.slice(0, 400_000));
+      const wb = XLSX.read(txt, { type: "string" });
+      sheets = wb.SheetNames.slice(0, 4).map((name) => ({
+        name,
+        rows: XLSX.utils.sheet_to_json(wb.Sheets[name], { header: 1, raw: true, defval: "" }) as unknown[][],
+      }));
+    } else {
+      sheets = readTabularRowsViaSheetJs(bytes);
+    }
+  } catch (err) {
+    return {
+      ok: false,
+      reportKind: "generic_spreadsheet",
+      filename,
+      reportDate: null,
+      reportTime: null,
+      companyName: null,
+      accountNo: null,
+      accountName: null,
+      accountType: null,
+      branch: null,
+      currency: "IDR",
+      availableBalance: null,
+      holdAmount: null,
+      currentBalance: null,
+      openingBalance: null,
+      closingBalance: null,
+      totalCredit: 0,
+      totalDebit: 0,
+      transactions: [],
+      rawRowsPreview: [],
+      error: `Gagal membaca file "${filename}": ${err instanceof Error ? err.message : String(err)}`,
+    };
+  }
+
+  const allRows: unknown[][] = sheets[0]?.rows || [];
+  const rawRowsPreview: string[] = [];
+  let reportDate: string | null = null;
+  let reportTime: string | null = null;
+  let companyName: string | null = null;
+  let accountNo: string | null = null;
+  let accountName: string | null = null;
+  let accountType: string | null = null;
+  let branch: string | null = null;
+  let currency = "IDR";
+  let availableBalance: number | null = null;
+  let holdAmount: number | null = null;
+  let currentBalance: number | null = null;
+  let openingBalance: number | null = null;
+  let closingBalance: number | null = null;
+  let totalCredit = 0;
+  let totalDebit = 0;
+  const transactions: KopraMandiriTxRow[] = [];
+
+  let isBalanceHistory = /account_balance|balance\s*history|account\s*information/i.test(lowerName);
+  let headerRowIdx = -1;
+  let colMap: Record<string, number> = {};
+
+  for (let i = 0; i < allRows.length; i++) {
+    const row = allRows[i].map((c) => String(c ?? "").trim());
+    const nonEmpty = row.filter(Boolean);
+    if (nonEmpty.length === 0) continue;
+    const joined = nonEmpty.join(" | ");
+    if (rawRowsPreview.length < 45) rawRowsPreview.push(`R${i + 1}: ${joined.slice(0, 220)}`);
+
+    if (/balance\s*history|total\s*asset\s*amount/i.test(joined)) isBalanceHistory = true;
+
+    // Extract key-value header metadata
+    for (let c = 0; c < row.length; c++) {
+      const cell = row[c];
+      const nextVal = row[c + 1] === ":" ? row[c + 2] : row[c + 1];
+      if (!cell) continue;
+      if (/^date$/i.test(cell) && nextVal && !reportDate) reportDate = normalizeKopraDate(nextVal);
+      if (/^time$/i.test(cell) && nextVal && !reportTime) reportTime = nextVal;
+      if (/^company$/i.test(cell) && nextVal && !companyName) companyName = nextVal;
+      if (/^account\s*no\.?$/i.test(cell) && nextVal && !accountNo && /^\d{8,20}$/.test(nextVal.replace(/\s+/g, ""))) {
+        accountNo = nextVal.replace(/\s+/g, "");
+      }
+      if (/^opening\s*balance|saldo\s*awal/i.test(cell) && nextVal) {
+        const v = parseFlexibleIdrNumber(nextVal);
+        if (v !== null) openingBalance = v;
+      }
+      if (/^closing\s*balance|ending\s*balance|saldo\s*akhir|total\s*asset\s*amount/i.test(cell) && nextVal) {
+        const v = parseFlexibleIdrNumber(nextVal);
+        if (v !== null) closingBalance = v;
+      }
+    }
+
+    // Detect table header row (Account Balances OR Account Statement)
+    const lowerCells = row.map((x) => x.toLowerCase());
+    if (
+      headerRowIdx === -1 &&
+      ((lowerCells.some((x) => x.includes("available balance")) && lowerCells.some((x) => x.includes("account no"))) ||
+        (lowerCells.some((x) => x.includes("debit") || x.includes("credit")) &&
+          lowerCells.some((x) => x.includes("date") || x.includes("tanggal") || x.includes("description") || x.includes("remark"))))
+    ) {
+      headerRowIdx = i;
+      lowerCells.forEach((h, idx) => {
+        if (h.includes("available balance")) colMap.availableBalance = idx;
+        else if (h.includes("hold amount")) colMap.holdAmount = idx;
+        else if (h.includes("current balance")) colMap.currentBalance = idx;
+        else if (h.includes("account no")) colMap.accountNo = idx;
+        else if (h.includes("account name")) colMap.accountName = idx;
+        else if (h.includes("account type")) colMap.accountType = idx;
+        else if (h.includes("branch")) colMap.branch = idx;
+        else if (h.includes("currency")) colMap.currency = idx;
+        else if (h.includes("value date") || h.includes("val date")) colMap.valueDate = idx;
+        else if ((h === "date" || h.includes("posting date") || h.includes("transaction date") || h.includes("tanggal")) && colMap.date == null) colMap.date = idx;
+        else if (h.includes("description") || h.includes("remark") || h.includes("uraian") || h.includes("keterangan") || h.includes("narrative")) colMap.description = idx;
+        else if (h.includes("ref") || h.includes("cheque") || h.includes("voucher")) colMap.reference = idx;
+        else if (h.includes("debit") || h === "dr") colMap.debit = idx;
+        else if (h.includes("credit") || h === "cr") colMap.credit = idx;
+        else if (h.includes("balance") || h.includes("saldo")) colMap.balance = idx;
+      });
+      continue;
+    }
+
+    if (headerRowIdx >= 0 && i > headerRowIdx) {
+      // Account Balances row
+      if (colMap.availableBalance != null || colMap.currentBalance != null) {
+        const av = colMap.availableBalance != null ? parseFlexibleIdrNumber(allRows[i][colMap.availableBalance]) : null;
+        const cu = colMap.currentBalance != null ? parseFlexibleIdrNumber(allRows[i][colMap.currentBalance]) : null;
+        if (av !== null || cu !== null) {
+          if (colMap.accountNo != null && row[colMap.accountNo]) accountNo = row[colMap.accountNo];
+          if (colMap.accountName != null && row[colMap.accountName]) accountName = row[colMap.accountName];
+          if (colMap.accountType != null && row[colMap.accountType]) accountType = row[colMap.accountType];
+          if (colMap.branch != null && row[colMap.branch]) branch = row[colMap.branch];
+          if (colMap.currency != null && row[colMap.currency]) currency = row[colMap.currency];
+          if (colMap.date != null && row[colMap.date]) reportDate = normalizeKopraDate(allRows[i][colMap.date]);
+          if (colMap.holdAmount != null) holdAmount = parseFlexibleIdrNumber(allRows[i][colMap.holdAmount]);
+          availableBalance = av ?? cu;
+          currentBalance = cu ?? av;
+          if (closingBalance === null) closingBalance = currentBalance;
+        }
+      } else if (colMap.debit != null || colMap.credit != null) {
+        // Account Statement transaction row
+        const rawDate = colMap.date != null ? allRows[i][colMap.date] : allRows[i][0];
+        const dt = normalizeKopraDate(rawDate);
+        const dr = colMap.debit != null ? Math.abs(parseFlexibleIdrNumber(allRows[i][colMap.debit]) || 0) : 0;
+        const cr = colMap.credit != null ? Math.abs(parseFlexibleIdrNumber(allRows[i][colMap.credit]) || 0) : 0;
+        const bal = colMap.balance != null ? parseFlexibleIdrNumber(allRows[i][colMap.balance]) : null;
+        const desc = colMap.description != null ? row[colMap.description] : nonEmpty.slice(1).join(" ");
+        const ref = colMap.reference != null ? (row[colMap.reference] || null) : null;
+        if ((dr > 0 || cr > 0) && !/total|opening\s*balance|closing\s*balance|saldo\s*awal|saldo\s*akhir/i.test(desc)) {
+          totalDebit += dr;
+          totalCredit += cr;
+          if (bal !== null) closingBalance = bal;
+          transactions.push({
+            date: dt || reportDate || "",
+            valueDate: colMap.valueDate != null ? normalizeKopraDate(allRows[i][colMap.valueDate]) : null,
+            description: desc || "Mutasi Bank Mandiri",
+            reference: ref,
+            debit: dr,
+            credit: cr,
+            amountSigned: Math.round((cr - dr) * 100) / 100,
+            runningBalance: bal,
+          });
+        }
+      }
+    }
+  }
+
+  const reportKind: ParsedKopraMandiriReport["reportKind"] =
+    transactions.length > 0
+      ? "account_statement"
+      : isBalanceHistory || availableBalance !== null || currentBalance !== null
+      ? "account_balances"
+      : "generic_spreadsheet";
+
+  return {
+    ok: true,
+    reportKind,
+    filename,
+    reportDate,
+    reportTime,
+    companyName,
+    accountNo,
+    accountName,
+    accountType,
+    branch,
+    currency,
+    availableBalance,
+    holdAmount,
+    currentBalance,
+    openingBalance,
+    closingBalance: closingBalance ?? currentBalance ?? availableBalance,
+    totalCredit: Math.round(totalCredit * 100) / 100,
+    totalDebit: Math.round(totalDebit * 100) / 100,
+    transactions,
+    rawRowsPreview,
+  };
+}
 
 function decodeXmlEntities(s: string): string {
   return s
@@ -116,12 +429,41 @@ export function extractSpreadsheetSummaryFromBytes(
 
   // Plain CSV / TSV support
   if (lowerName.endsWith(".csv") || lowerMime.includes("csv") || lowerMime.includes("text/plain")) {
+    const kopra = parseKopraMandiriSpreadsheet(bytes, filename, mimeType);
     const txt = new TextDecoder().decode(bytes.slice(0, 120_000));
     const lines = txt.split(/\r?\n/).filter((l) => l.trim()).slice(0, 120);
+    const kopraHeader =
+      kopra.ok && kopra.reportKind !== "generic_spreadsheet"
+        ? `[DETEKSI OTOMATIS KOPRA MANDIRI (${kopra.reportKind.toUpperCase()})]: Rekening=${kopra.accountNo || "-"} | Tanggal=${kopra.reportDate || "-"} | Saldo Akhir=Rp ${(kopra.closingBalance ?? 0).toLocaleString("id-ID")} | Transaksi=${kopra.transactions.length} baris (Masuk Rp ${kopra.totalCredit.toLocaleString("id-ID")}, Keluar Rp ${kopra.totalDebit.toLocaleString("id-ID")})\n`
+        : "";
     return {
       ok: true,
       sheetCount: 1,
-      summaryText: `[ISI FILE CSV "${filename}" (${lines.length} baris ditampilkan)]:\n${lines.join("\n").slice(0, 10000)}`,
+      summaryText: `${kopraHeader}[ISI FILE CSV "${filename}" (${lines.length} baris ditampilkan)]:\n${lines.join("\n").slice(0, 10000)}`,
+    };
+  }
+
+  // Legacy binary Excel (.xls / BIFF8 / Kopra by Mandiri)
+  if (isLegacyOleBinaryXls(bytes) || (lowerName.endsWith(".xls") && !lowerName.endsWith(".xlsx"))) {
+    const kopra = parseKopraMandiriSpreadsheet(bytes, filename, mimeType);
+    if (!kopra.ok) {
+      return { ok: false, sheetCount: 0, summaryText: `[${kopra.error || "Gagal membaca file .xls"}]` };
+    }
+    const headerLines = [
+      `[HASIL EKSTRAKSI AKURAT FILE EXCEL .XLS "${filename}" — FORMAT: ${kopra.reportKind.toUpperCase()}]:`,
+      kopra.companyName ? `• Perusahaan: ${kopra.companyName}` : "",
+      kopra.accountNo ? `• Rekening: ${kopra.accountNo} (${kopra.accountType || "Bank Mandiri"} · ${kopra.accountName || ""} · ${kopra.branch || ""})` : "",
+      kopra.reportDate ? `• Tanggal Laporan: ${kopra.reportDate}${kopra.reportTime ? ` ${kopra.reportTime} WIB` : ""}` : "",
+      kopra.closingBalance !== null ? `• Saldo Akhir / Available Balance: Rp ${kopra.closingBalance.toLocaleString("id-ID", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` : "",
+      kopra.transactions.length > 0
+        ? `• Total Mutasi: ${kopra.transactions.length} transaksi | Total Masuk (Credit): Rp ${kopra.totalCredit.toLocaleString("id-ID")} | Total Keluar (Debit): Rp ${kopra.totalDebit.toLocaleString("id-ID")}`
+        : "",
+      `\nDETAIL BARIS FILE:\n${kopra.rawRowsPreview.join("\n")}`,
+    ].filter(Boolean);
+    return {
+      ok: true,
+      sheetCount: 1,
+      summaryText: headerLines.join("\n").slice(0, 14000),
     };
   }
 

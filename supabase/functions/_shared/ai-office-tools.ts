@@ -51,6 +51,16 @@ import {
   odooReadRecords,
   odooSearchAttachments,
 } from "./odoo-client.ts";
+import {
+  fetchZohoMessageContentAndAttachments,
+  getZohoMailSession,
+  searchZohoMailMessages,
+} from "./zoho-mail-client.ts";
+import {
+  parseKopraMandiriSpreadsheet,
+  type KopraMandiriTxRow,
+  type ParsedKopraMandiriReport,
+} from "./spreadsheet-parser.ts";
 
 export interface ToolContext {
   adminDb: SupabaseClient;
@@ -5072,6 +5082,623 @@ export const PILARK_TOOLS: Record<string, ToolDeclaration> = {
         recipient_name: matched.name,
         recipient_role: matched.role,
         recent_messages_newest_first: merged,
+      };
+    },
+  },
+
+  finance_sync_mandiri_zoho_mail: {
+    name: "finance_sync_mandiri_zoho_mail",
+    description:
+      "BANK MANDIRI KOPRA RECONCILIATION & PILARK PDF ENGINE (MANAGEMENT / FINANCE MANAGER ONLY): Reads Bank Mandiri Kopra reports (.xls/.xlsx/.csv) directly from PILARK's connected Zoho Mail (sales@pilarkomposit.com) OR reconciles Kopra data received via WhatsApp (source_mode='manual_data'), cross-checks closing balance and row-by-row mutations against LIVE Odoo 20 Bank Mandiri General Ledger + open Draft Bills/Reimbursements, optionally syncs Account Statement mutations into CMS bank_transactions, and can IMMEDIATELY send an official PILARK-standard Executive Bank Mandiri Reconciliation PDF to WhatsApp (send_pdf=true).",
+    cms_module: "finance",
+    parameters: {
+      type: "OBJECT",
+      properties: {
+        source_mode: {
+          type: "STRING",
+          description: "Use 'zoho_mail' (default) to fetch latest Bank Mandiri / Kopra email & Excel/CSV attachment from Zoho Mail, OR 'manual_data' when reconciling a Kopra .XLS/.XLSX/.CSV file that Management sent directly in WhatsApp.",
+        },
+        search_query: {
+          type: "STRING",
+          description: "Optional Zoho Mail search keyword (default automatically searches Kopra / Mandiri / Account Statement / Account Balance / recent inbox).",
+        },
+        kopra_balance_idr: {
+          type: "NUMBER",
+          description: "For source_mode='manual_data': closing / available balance from Kopra file in IDR (e.g. 20220710.41).",
+        },
+        kopra_report_date: {
+          type: "STRING",
+          description: "For source_mode='manual_data': report date YYYY-MM-DD (e.g. '2026-12-18').",
+        },
+        kopra_report_kind: {
+          type: "STRING",
+          description: "For source_mode='manual_data': 'account_balances' or 'account_statement'.",
+        },
+        kopra_account_no: {
+          type: "STRING",
+          description: "Optional Bank Mandiri account number (default '1270088688864').",
+        },
+        kopra_company_name: {
+          type: "STRING",
+          description: "Optional company/account holder name from Kopra header.",
+        },
+        kopra_branch: {
+          type: "STRING",
+          description: "Optional branch name from Kopra header (e.g. 'KCP - Jakarta Cipete').",
+        },
+        source_filename: {
+          type: "STRING",
+          description: "Optional original filename (e.g. 'account_balances_19122026031840.XLS').",
+        },
+        kopra_transactions_json: {
+          type: "STRING",
+          description: "Optional JSON array of Kopra Account Statement rows for manual_data mode: [{\"date\":\"2026-12-18\",\"description\":\"...\",\"debit\":0,\"credit\":5000000,\"runningBalance\":20220710.41}].",
+        },
+        save_to_cms: {
+          type: "BOOLEAN",
+          description: "Default TRUE. If Kopra report contains Account Statement transaction rows, saves new rows idempotently into CMS bank_transactions.",
+        },
+        send_pdf: {
+          type: "BOOLEAN",
+          description: "Set TRUE to immediately render and send the official PILARK-standard Executive Bank Mandiri Reconciliation PDF to the current WhatsApp chat.",
+        },
+        include_signature: {
+          type: "BOOLEAN",
+          description: "Default TRUE (includes job-title-only signature block: Clara / Finance Manager / Director). Set FALSE only if Management asks for no signature box.",
+        },
+        caption: {
+          type: "STRING",
+          description: "Optional warm, concise plain-text Indonesian caption for the WhatsApp PDF message (no Markdown).",
+        },
+      },
+    },
+    execute: async (args, ctx) => {
+      if (!isManagementCaller(ctx)) {
+        return {
+          ok: false,
+          error: "Akses rekonsiliasi Bank Mandiri & Zoho Mail khusus untuk Direksi dan Finance Manager PILARK.",
+        };
+      }
+
+      const fmtRp = (n: number): string => {
+        const neg = n < 0;
+        const abs = Math.abs(n);
+        return `${neg ? "-" : ""}Rp ${abs.toLocaleString("id-ID", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+      };
+
+      const sourceMode = String(args.source_mode || "zoho_mail").toLowerCase().trim();
+      let parsedReport: ParsedKopraMandiriReport | null = null;
+      let matchedEmailMeta: Record<string, unknown> | null = null;
+      let zohoMailboxEmail: string | null = null;
+      let zohoCheckedMessages: Array<Record<string, unknown>> = [];
+
+      if (sourceMode === "manual_data") {
+        let manualTxs: KopraMandiriTxRow[] = [];
+        if (args.kopra_transactions_json) {
+          try {
+            const raw = JSON.parse(String(args.kopra_transactions_json));
+            if (Array.isArray(raw)) {
+              manualTxs = raw.map((r: any) => {
+                const dr = Math.abs(Number(r?.debit || 0));
+                const cr = Math.abs(Number(r?.credit || 0));
+                return {
+                  date: String(r?.date || args.kopra_report_date || ""),
+                  valueDate: r?.valueDate ? String(r.valueDate) : null,
+                  description: String(r?.description || "Mutasi Bank Mandiri"),
+                  reference: r?.reference ? String(r.reference) : null,
+                  debit: dr,
+                  credit: cr,
+                  amountSigned: Math.round((cr - dr) * 100) / 100,
+                  runningBalance: r?.runningBalance != null ? Number(r.runningBalance) : null,
+                };
+              });
+            }
+          } catch {
+            // ignore malformed manual JSON
+          }
+        }
+        const bal = args.kopra_balance_idr != null && Number.isFinite(Number(args.kopra_balance_idr))
+          ? Number(args.kopra_balance_idr)
+          : null;
+        if (bal === null && manualTxs.length === 0) {
+          return {
+            ok: false,
+            error: "Untuk mode manual_data, wajib isi kopra_balance_idr atau kopra_transactions_json.",
+          };
+        }
+        const totalCredit = manualTxs.reduce((s, t) => s + t.credit, 0);
+        const totalDebit = manualTxs.reduce((s, t) => s + t.debit, 0);
+        parsedReport = {
+          ok: true,
+          reportKind:
+            String(args.kopra_report_kind || "").toLowerCase() === "account_statement" || manualTxs.length > 0
+              ? "account_statement"
+              : "account_balances",
+          filename: String(args.source_filename || "kopra_mandiri_whatsapp.xls"),
+          reportDate: args.kopra_report_date ? String(args.kopra_report_date) : new Date().toISOString().slice(0, 10),
+          reportTime: null,
+          companyName: String(args.kopra_company_name || "PANCA INTEGRA LAGUNA REKSA"),
+          accountNo: String(args.kopra_account_no || "1270088688864"),
+          accountName: "PANCA INTEGRA LAGUNA",
+          accountType: "Saving Account",
+          branch: String(args.kopra_branch || "KCP - Jakarta Cipete"),
+          currency: "IDR",
+          availableBalance: bal,
+          holdAmount: 0,
+          currentBalance: bal,
+          openingBalance: null,
+          closingBalance: bal,
+          totalCredit: Math.round(totalCredit * 100) / 100,
+          totalDebit: Math.round(totalDebit * 100) / 100,
+          transactions: manualTxs,
+          rawRowsPreview: [],
+        };
+      } else {
+        // Default: Zoho Mail live fetch from connected mailbox (sales@pilarkomposit.com)
+        const sessRes = await getZohoMailSession(ctx.adminDb);
+        if (!sessRes.ok || !sessRes.session) {
+          return {
+            ok: false,
+            error: sessRes.error || "Gagal terhubung ke Zoho Mail PILARK.",
+          };
+        }
+        const session = sessRes.session;
+        zohoMailboxEmail = session.mailboxEmail;
+
+        const customQuery = String(args.search_query || "").trim();
+        const candidateMessages: Array<{
+          messageId: string;
+          folderId: string;
+          subject: string;
+          sender: string;
+          fromAddress: string;
+          receivedTimeMs: number;
+          receivedWib: string;
+          hasAttachment: boolean;
+          summary: string;
+        }> = [];
+        const seenIds = new Set<string>();
+
+        const searchKeys = customQuery
+          ? [`entire:${customQuery}`, ""]
+          : ["entire:mandiri", "entire:kopra", ""];
+        for (const sk of searchKeys) {
+          const r = await searchZohoMailMessages(session, { searchKey: sk || undefined, limit: 15 });
+          if (r.ok && r.messages.length > 0) {
+            for (const m of r.messages) {
+              if (!seenIds.has(m.messageId)) {
+                seenIds.add(m.messageId);
+                candidateMessages.push(m);
+              }
+            }
+          }
+        }
+
+        candidateMessages.sort((a, b) => b.receivedTimeMs - a.receivedTimeMs);
+        zohoCheckedMessages = candidateMessages.slice(0, 8).map((m) => ({
+          subject: m.subject,
+          from: m.fromAddress || m.sender,
+          received_wib: m.receivedWib,
+          has_attachment: m.hasAttachment,
+        }));
+
+        const kopraKeywords = /mandiri|kopra|mcm|account\s*statement|account\s*balance|balance\s*history|mutasi|auto\s*report|rekening\s*koran/i;
+        const prioritized = candidateMessages.filter(
+          (m) =>
+            kopraKeywords.test(`${m.subject} ${m.fromAddress} ${m.sender} ${m.summary}`) ||
+            (customQuery && `${m.subject} ${m.fromAddress} ${m.summary}`.toLowerCase().includes(customQuery.toLowerCase())),
+        );
+
+        for (const msg of prioritized.slice(0, 6)) {
+          const detail = await fetchZohoMessageContentAndAttachments(session, msg.folderId, msg.messageId);
+          if (!detail.ok) continue;
+          const spreadsheetAtts = detail.attachments.filter((a) => /\.(xls|xlsx|csv)$/i.test(a.attachmentName));
+          for (const att of spreadsheetAtts) {
+            const parsed = parseKopraMandiriSpreadsheet(att.bytes, att.attachmentName);
+            if (parsed.ok && (parsed.closingBalance !== null || parsed.transactions.length > 0)) {
+              parsedReport = parsed;
+              matchedEmailMeta = {
+                subject: msg.subject,
+                from: msg.fromAddress || msg.sender,
+                received_wib: msg.receivedWib,
+                attachment_name: att.attachmentName,
+                attachment_size_bytes: att.attachmentSize,
+              };
+              break;
+            }
+          }
+          if (parsedReport) break;
+        }
+
+        if (!parsedReport) {
+          return {
+            ok: true,
+            kopra_email_found: false,
+            zoho_mailbox: zohoMailboxEmail,
+            checked_recent_emails: zohoCheckedMessages,
+            message:
+              `Zoho Mail (${zohoMailboxEmail}) sudah tersambung & dicek, tetapi belum ditemukan email laporan Bank Mandiri / Kopra yang berisi lampiran .XLS/.XLSX/.CSV. Pastikan Auto Report Kopra sudah ditujukan ke ${zohoMailboxEmail}, atau kirim langsung file .XLS/.CSV Kopra ke chat WhatsApp ini agar Clara langsung menelaah & membuat PDF rekonsiliasi.`,
+          };
+        }
+      }
+
+      // Fetch LIVE Odoo 20 Bank Mandiri Book Balance, Posted GL Lines, Draft Reimbursements & Draft Vendor Bills
+      const [overview, reimAudit, postedLinesRes, draftBillsRes] = await Promise.all([
+        odooAccountingOverview().catch(() => null),
+        odooAuditReimbursements().catch(() => null),
+        odooReadRecords({
+          model: "account.move.line",
+          domain: [["parent_state", "=", "posted"]],
+          fields: ["id", "date", "move_name", "name", "partner_id", "account_id", "debit", "credit", "balance"],
+          limit: 300,
+          order: "date desc, id desc",
+        }).catch(() => ({ ok: false, records: [] })),
+        odooReadRecords({
+          model: "account.move",
+          domain: [["move_type", "=", "in_invoice"], ["state", "=", "draft"]],
+          fields: ["id", "name", "ref", "invoice_date", "partner_id", "amount_total"],
+          limit: 50,
+          order: "invoice_date desc, id desc",
+        }).catch(() => ({ ok: false, records: [] })),
+      ]);
+
+      const tbAccounts = Array.isArray((overview as any)?.trial_balance_accounts)
+        ? ((overview as any).trial_balance_accounts as Array<Record<string, unknown>>)
+        : [];
+      const mandiriTb =
+        tbAccounts.find((a) => /mandiri/i.test(String(a.account || ""))) ||
+        tbAccounts.find((a) => /^1102|^1110|bank/i.test(String(a.account || "")));
+
+      const allPostedLines = Array.isArray((postedLinesRes as any)?.records)
+        ? ((postedLinesRes as any).records as Array<Record<string, unknown>>)
+        : [];
+      const mandiriGlLines = allPostedLines
+        .filter((ln) => {
+          const acc = Array.isArray(ln.account_id) ? String(ln.account_id[1] || "") : String(ln.account_id || "");
+          return /mandiri/i.test(acc) || (mandiriTb && acc === String(mandiriTb.account || ""));
+        })
+        .map((ln) => ({
+          id: Number(ln.id || 0),
+          date: String(ln.date || ""),
+          move_name: String(ln.move_name || ""),
+          label: String(ln.name || ""),
+          partner: Array.isArray(ln.partner_id) ? String(ln.partner_id[1] || "-") : "-",
+          debit: Number(ln.debit || 0),
+          credit: Number(ln.credit || 0),
+          balance: Number(ln.balance ?? Number(ln.debit || 0) - Number(ln.credit || 0)),
+        }));
+
+      const odooMandiriAccountLabel = mandiriTb ? String(mandiriTb.account || "Bank Mandiri") : "Bank Mandiri (Odoo 20)";
+      const odooBookBalanceIdr = mandiriTb
+        ? Math.round(Number(mandiriTb.balance || 0) * 100) / 100
+        : Math.round(mandiriGlLines.reduce((s, l) => s + l.balance, 0) * 100) / 100;
+      const latestOdooMandiriDate = mandiriGlLines.length > 0 ? mandiriGlLines[0].date : null;
+
+      const kopraBalanceIdr = parsedReport.closingBalance ?? parsedReport.currentBalance ?? parsedReport.availableBalance ?? 0;
+      const varianceIdr = Math.round((kopraBalanceIdr - odooBookBalanceIdr) * 100) / 100;
+      const isBalanced = Math.abs(varianceIdr) < 1;
+
+      const draftBills = Array.isArray((draftBillsRes as any)?.records)
+        ? ((draftBillsRes as any).records as Array<Record<string, unknown>>)
+        : [];
+      const draftBillsTotal = Math.round(
+        draftBills.reduce((s, b) => s + Number(b.amount_total || 0), 0) * 100,
+      ) / 100;
+
+      const reimSummary = (reimAudit as any)?.summary || {};
+      const draftReimCount = Number(reimSummary.draft_total_count ?? reimSummary.hr_expense_draft_count ?? 0);
+      const draftReimTotal = Math.round(Number(reimSummary.draft_total_idr ?? reimSummary.hr_expense_draft_idr ?? 0) * 100) / 100;
+
+      // Row-by-row matching if Account Statement transactions exist
+      const matchedTxs: Array<Record<string, unknown>> = [];
+      const unrecordedTxs: Array<Record<string, unknown>> = [];
+      const usedOdooLineIds = new Set<number>();
+
+      if (parsedReport.transactions.length > 0) {
+        for (const tx of parsedReport.transactions) {
+          const txTime = tx.date ? new Date(tx.date).getTime() : NaN;
+          const match = mandiriGlLines.find((gl) => {
+            if (usedOdooLineIds.has(gl.id)) return false;
+            if (Math.abs(gl.balance - tx.amountSigned) > 2) return false;
+            if (Number.isFinite(txTime) && gl.date) {
+              const diffDays = Math.abs(new Date(gl.date).getTime() - txTime) / 86_400_000;
+              return diffDays <= 7;
+            }
+            return true;
+          });
+          if (match) {
+            usedOdooLineIds.add(match.id);
+            matchedTxs.push({
+              date: tx.date,
+              description: tx.description,
+              debit: tx.debit,
+              credit: tx.credit,
+              odoo_move: match.move_name,
+              odoo_date: match.date,
+              status: "MATCHED",
+            });
+          } else {
+            unrecordedTxs.push({
+              date: tx.date,
+              description: tx.description,
+              debit: tx.debit,
+              credit: tx.credit,
+              amount_signed: tx.amountSigned,
+              status: "BELUM TERCATAT DI ODOO",
+            });
+          }
+        }
+      }
+
+      // Optional idempotent sync of Account Statement rows into CMS bank_transactions
+      let cmsInsertedCount = 0;
+      let cmsSkippedCount = 0;
+      if (args.save_to_cms !== false && parsedReport.transactions.length > 0) {
+        const { data: bankJournal } = await ctx.adminDb
+          .from("accounting_journals")
+          .select("id")
+          .eq("journal_type", "bank")
+          .limit(1)
+          .maybeSingle();
+        if (bankJournal?.id) {
+          const { data: existingTx } = await ctx.adminDb
+            .from("bank_transactions")
+            .select("transaction_date, amount, description")
+            .eq("journal_id", bankJournal.id)
+            .order("transaction_date", { ascending: false })
+            .limit(400);
+          const existingKey = new Set(
+            ((existingTx || []) as Array<Record<string, unknown>>).map(
+              (r) => `${String(r.transaction_date)}|${Number(r.amount).toFixed(2)}|${String(r.description || "").trim().slice(0, 80)}`,
+            ),
+          );
+          const toInsert: Array<Record<string, unknown>> = [];
+          for (const tx of parsedReport.transactions) {
+            const txDate = /^\d{4}-\d{2}-\d{2}$/.test(tx.date) ? tx.date : (parsedReport.reportDate || new Date().toISOString().slice(0, 10));
+            const key = `${txDate}|${tx.amountSigned.toFixed(2)}|${tx.description.trim().slice(0, 80)}`;
+            if (existingKey.has(key)) {
+              cmsSkippedCount += 1;
+              continue;
+            }
+            existingKey.add(key);
+            toInsert.push({
+              transaction_date: txDate,
+              journal_id: bankJournal.id,
+              reference: tx.reference || `KOPRA-${parsedReport.accountNo || "MANDIRI"}`,
+              description: tx.description.slice(0, 240),
+              amount: tx.amountSigned,
+              reconciled: false,
+            });
+          }
+          if (toInsert.length > 0) {
+            const { error: insErr } = await ctx.adminDb.from("bank_transactions").insert(toInsert);
+            if (!insErr) cmsInsertedCount = toInsert.length;
+          }
+        }
+      }
+
+      // Build PILARK-Standard Executive Reconciliation Notes
+      const executiveNotes: string[] = [];
+      if (parsedReport.reportKind === "account_balances") {
+        executiveNotes.push(
+          `Jenis file Kopra: Balance History / Account Balances (hanya saldo akhir 1 baris per ${parsedReport.reportDate || "-"}, belum memuat rincian transaksi Debit/Credit per baris).`,
+        );
+      } else {
+        executiveNotes.push(
+          `Jenis file Kopra: Account Statement (${parsedReport.transactions.length} baris mutasi — ${matchedTxs.length} cocok di Odoo 20, ${unrecordedTxs.length} belum tercatat/beda tanggal di Odoo 20).`,
+        );
+      }
+      if (isBalanced) {
+        executiveNotes.push(
+          `Saldo real Bank Mandiri di Kopra (${fmtRp(kopraBalanceIdr)}) 100% SESUAI (balanced) dengan saldo buku Odoo 20 (${fmtRp(odooBookBalanceIdr)}).`,
+        );
+      } else if (varianceIdr < 0) {
+        executiveNotes.push(
+          `Saldo real Kopra lebih RENDAH ${fmtRp(Math.abs(varianceIdr))} dibanding saldo buku Odoo 20 (${fmtRp(odooBookBalanceIdr)}). Indikasi utama: ada pengeluaran aktual di Bank Mandiri (transfer vendor/reimburse/operasional/biaya admin) setelah cut-off posting Odoo terakhir (${latestOdooMandiriDate || "-"}) yang belum dijurnal/diposting.`,
+        );
+      } else {
+        executiveNotes.push(
+          `Saldo real Kopra lebih TINGGI ${fmtRp(varianceIdr)} dibanding saldo buku Odoo 20 (${fmtRp(odooBookBalanceIdr)}). Indikasi utama: ada penerimaan dana/pelunasan customer di Bank Mandiri yang belum dicatat sebagai inbound payment di Odoo 20.`,
+        );
+      }
+      if (draftReimCount > 0 || draftBills.length > 0) {
+        executiveNotes.push(
+          `Antrean belum posting di Odoo saat ini: ${draftReimCount} Draft Reimbursement (${fmtRp(draftReimTotal)}) dan ${draftBills.length} Draft Vendor Bills (${fmtRp(draftBillsTotal)}) — perlu diverifikasi apakah sebagian sudah dibayar dari Bank Mandiri.`,
+        );
+      }
+      if (parsedReport.reportKind === "account_balances") {
+        executiveNotes.push(
+          `Rekomendasi tindak lanjut: ekspor Report Type "Account Statement" (bukan Account Balances) dari Kopra by Mandiri dalam format .CSV/.XLS agar Clara dapat mencocokkan selisih ${fmtRp(Math.abs(varianceIdr))} baris per baris secara otomatis.`,
+        );
+      }
+
+      // Optional PILARK-Standard Executive PDF Delivery on WhatsApp
+      let pdfResult: Record<string, unknown> | null = null;
+      if (args.send_pdf === true) {
+        const targetPhone = ctx.executiveWaPhone || "";
+        if (!ctx.privateMode || !targetPhone) {
+          pdfResult = { ok: false, error: "Pengiriman PDF hanya tersedia di chat WhatsApp internal Manajemen." };
+        } else {
+          const isStatement = parsedReport.transactions.length > 0;
+          const columns = isStatement
+            ? [
+                { label: "TANGGAL", widthPct: 14 },
+                { label: "URAIAN MUTASI BANK MANDIRI", widthPct: 40 },
+                { label: "MASUK (CR)", align: "right" as const, widthPct: 15 },
+                { label: "KELUAR (DR)", align: "right" as const, widthPct: 15 },
+                { label: "STATUS ODOO 20", align: "center" as const, widthPct: 16 },
+              ]
+            : [
+                { label: "KOMPONEN REKONSILIASI", widthPct: 30 },
+                { label: "SUMBER / REFERENSI", widthPct: 24 },
+                { label: "NOMINAL (IDR)", align: "right" as const, widthPct: 20 },
+                { label: "TELAAH & STATUS", widthPct: 26 },
+              ];
+
+          const tableRows: string[][] = isStatement
+            ? parsedReport.transactions.slice(0, 60).map((tx) => {
+                const isMatched = matchedTxs.some(
+                  (m) => m.date === tx.date && m.description === tx.description && Number(m.debit) === tx.debit && Number(m.credit) === tx.credit,
+                );
+                return [
+                  tx.date || parsedReport!.reportDate || "-",
+                  tx.description.slice(0, 75),
+                  tx.credit > 0 ? fmtRp(tx.credit) : "-",
+                  tx.debit > 0 ? fmtRp(tx.debit) : "-",
+                  isMatched ? "COCOK (ODOO)" : "BELUM DI ODOO",
+                ];
+              })
+            : [
+                [
+                  "Saldo Real Bank Mandiri (Kopra)",
+                  `Rek. ${parsedReport.accountNo || "1270088688864"} · ${parsedReport.reportDate || "-"}`,
+                  fmtRp(kopraBalanceIdr),
+                  `${parsedReport.accountType || "Saving"} · ${parsedReport.branch || "Mandiri"} (Hold Rp 0)`,
+                ],
+                [
+                  "Saldo Buku Bank Mandiri (Odoo 20)",
+                  `${odooMandiriAccountLabel}`,
+                  fmtRp(odooBookBalanceIdr),
+                  `Posted GL (${mandiriGlLines.length} entri · terakhir ${latestOdooMandiriDate || "-"})`,
+                ],
+                [
+                  "Selisih Bersih (Kopra - Odoo 20)",
+                  isBalanced ? "Rekonsiliasi Sesuai" : "Perlu Penelusuran Mutasi",
+                  fmtRp(varianceIdr),
+                  isBalanced
+                    ? "100% Sesuai (Balanced)"
+                    : varianceIdr < 0
+                    ? "Real Bank lebih rendah dari Buku Odoo"
+                    : "Real Bank lebih tinggi dari Buku Odoo",
+                ],
+                [
+                  "Draft Reimbursement (Belum Posting)",
+                  "Odoo HR Expense & MISC",
+                  fmtRp(draftReimTotal),
+                  `${draftReimCount} transaksi draft menunggu review/posting`,
+                ],
+                [
+                  "Draft Vendor Bills AP (Belum Posting)",
+                  "Odoo Vendor Bills (in_invoice)",
+                  fmtRp(draftBillsTotal),
+                  `${draftBills.length} tagihan vendor masih berstatus Draft`,
+                ],
+                ...mandiriGlLines.slice(0, 8).map((gl) => [
+                  `GL Odoo: ${gl.date} (${gl.move_name})`,
+                  gl.partner !== "-" ? gl.partner.slice(0, 32) : "Jurnal Bank Mandiri",
+                  fmtRp(gl.balance),
+                  gl.label.slice(0, 46) || (gl.balance >= 0 ? "Dana Masuk (Posted)" : "Dana Keluar (Posted)"),
+                ]),
+              ];
+
+          const kpis = [
+            {
+              label: "SALDO REAL KOPRA MANDIRI",
+              value: fmtRp(kopraBalanceIdr),
+              sub: `Rek. ${parsedReport.accountNo || "1270088688864"} · ${parsedReport.reportDate || "-"}`,
+            },
+            {
+              label: "SALDO BUKU ODOO 20",
+              value: fmtRp(odooBookBalanceIdr),
+              sub: `Cut-off GL: ${latestOdooMandiriDate || "-"}`,
+            },
+            {
+              label: "SELISIH REKONSILIASI",
+              value: fmtRp(varianceIdr),
+              sub: isBalanced ? "Balanced (Rp 0)" : varianceIdr < 0 ? "Kopra < Odoo (Unbooked Outflow)" : "Kopra > Odoo (Unbooked Inflow)",
+            },
+            {
+              label: isStatement ? "HASIL PENCOCOKAN" : "JENIS FILE KOPRA",
+              value: isStatement ? `${matchedTxs.length}/${parsedReport.transactions.length} Cocok` : "Account Balances",
+              sub: isStatement ? `${unrecordedTxs.length} belum di Odoo` : "Saldo Akhir 1 Baris (No Tx Detail)",
+            },
+          ];
+
+          const rendered = await generateFlexibleCustomPdf(ctx.adminDb, {
+            title: "Rekonsiliasi & Telaah Bank Mandiri (Kopra vs Odoo 20)",
+            subtitle: `PT Panca Integra Laguna Reksa · Rek. ${parsedReport.accountNo || "1270088688864"} (${parsedReport.branch || "Bank Mandiri"}) · Per ${parsedReport.reportDate || "-"}`,
+            kicker: "PILARK COMPOSITES · EXECUTIVE BANK RECONCILIATION REPORT",
+            divisionLabel: "Finance & Accounting Control Division",
+            columns,
+            rows: tableRows,
+            kpis,
+            summaryFooter: {
+              label: "SELISIH REKONSILIASI BERSIH (KOPRA − ODOO 20)",
+              value: fmtRp(varianceIdr),
+              note: isBalanced
+                ? "Saldo kas Bank Mandiri sesuai penuh antara Kopra by Mandiri dan buku besar Odoo 20."
+                : `Terdapat selisih ${fmtRp(Math.abs(varianceIdr))} yang memerlukan verifikasi mutasi Account Statement Kopra terhadap jurnal Odoo 20.`,
+            },
+            notes: executiveNotes,
+            includeSignature: args.include_signature !== false,
+            filenameSlug: `rekonsiliasi-mandiri-kopra-${parsedReport.reportDate || "terbaru"}`,
+          });
+
+          const channel: "executive_private" | "finance_private" =
+            ctx.agentKey === "finance" && targetPhone === getFinanceManagerConfig().phone
+              ? "finance_private"
+              : "executive_private";
+
+          const sendRes = await sendWhatsAppFileMedia(ctx.adminDb, {
+            waPhone: targetPhone,
+            fileBytes: rendered.pdfBytes,
+            mimeType: "application/pdf",
+            filename: rendered.pdfFilename,
+            caption: args.caption
+              ? String(args.caption)
+              : `Laporan Rekonsiliasi & Telaah Bank Mandiri (Kopra vs Odoo 20) per ${parsedReport.reportDate || "-"} — Saldo Kopra ${fmtRp(kopraBalanceIdr)}, Saldo Odoo ${fmtRp(odooBookBalanceIdr)}, Selisih ${fmtRp(varianceIdr)}.`,
+            channel,
+            agentKey: ctx.agentKey || "finance",
+          });
+
+          pdfResult = {
+            ok: Boolean(sendRes.ok),
+            pdf_filename: rendered.pdfFilename,
+            page_count: rendered.pageCount,
+            include_signature: args.include_signature !== false,
+            error: sendRes.ok ? null : (sendRes.error || "Gagal mengirim PDF rekonsiliasi."),
+          };
+        }
+      }
+
+      return {
+        ok: true,
+        source_mode: sourceMode,
+        zoho_mailbox: zohoMailboxEmail,
+        matched_email: matchedEmailMeta,
+        kopra_report: {
+          report_kind: parsedReport.reportKind,
+          filename: parsedReport.filename,
+          report_date: parsedReport.reportDate,
+          company_name: parsedReport.companyName,
+          account_no: parsedReport.accountNo,
+          account_type: parsedReport.accountType,
+          branch: parsedReport.branch,
+          closing_balance_idr: kopraBalanceIdr,
+          transaction_count: parsedReport.transactions.length,
+          total_credit_idr: parsedReport.totalCredit,
+          total_debit_idr: parsedReport.totalDebit,
+        },
+        reconciliation: {
+          odoo_account: odooMandiriAccountLabel,
+          odoo_book_balance_idr: odooBookBalanceIdr,
+          odoo_last_posted_date: latestOdooMandiriDate,
+          kopra_real_balance_idr: kopraBalanceIdr,
+          variance_idr: varianceIdr,
+          is_balanced: isBalanced,
+          matched_tx_count: matchedTxs.length,
+          unrecorded_tx_count: unrecordedTxs.length,
+          unrecorded_transactions: unrecordedTxs.slice(0, 25),
+          odoo_draft_reimbursements: { count: draftReimCount, total_idr: draftReimTotal },
+          odoo_draft_vendor_bills: { count: draftBills.length, total_idr: draftBillsTotal },
+          recent_odoo_mandiri_gl: mandiriGlLines.slice(0, 10),
+        },
+        cms_bank_transactions_sync: {
+          inserted: cmsInsertedCount,
+          skipped_duplicates: cmsSkippedCount,
+        },
+        executive_review_notes: executiveNotes,
+        pdf_delivery: pdfResult,
       };
     },
   },
