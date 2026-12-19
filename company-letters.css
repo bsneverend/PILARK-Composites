@@ -1,0 +1,964 @@
+/* ============================================================================
+   PILARK Executive Correspondence Suite — Company Letters Stylesheet
+   Cohesive luxury enterprise design paired with Master Document Register
+   (#050e15 Obsidian, #0a1c28 Midnight Navy, #08a6e8 Precision Cyan, #c8a24a Gold)
+   ============================================================================ */
+
+#view-company-letters .cl-shell{
+  display:grid;
+  grid-template-columns:minmax(0,1fr);
+  gap:18px;
+  max-width:100%;
+  min-width:0;
+}
+
+/* --- Executive Command Banner --- */
+#view-company-letters .cl-hero{
+  position:relative;
+  overflow:hidden;
+  display:flex;
+  justify-content:space-between;
+  align-items:flex-end;
+  gap:24px;
+  padding:28px 30px;
+  border-radius:24px;
+  background:
+    radial-gradient(640px 260px at 92% -10%,rgba(8,166,232,.22),transparent 62%),
+    radial-gradient(460px 220px at 14% 115%,rgba(200,162,74,.14),transparent 60%),
+    linear-gradient(135deg,#050e15 0%,#0a1c28 56%,#0e293a 100%);
+  border:1px solid rgba(148,197,220,.18);
+  box-shadow:0 22px 48px rgba(5,16,24,.16),inset 0 1px 0 rgba(255,255,255,.07);
+  color:#fff;
+}
+#view-company-letters .cl-hero::before{
+  content:"";
+  position:absolute;
+  inset:0;
+  background-image:
+    linear-gradient(rgba(255,255,255,.03) 1px,transparent 1px),
+    linear-gradient(90deg,rgba(255,255,255,.03) 1px,transparent 1px);
+  background-size:44px 44px;
+  mask-image:linear-gradient(135deg,rgba(0,0,0,.55),transparent 72%);
+  -webkit-mask-image:linear-gradient(135deg,rgba(0,0,0,.55),transparent 72%);
+  pointer-events:none;
+}
+#view-company-letters .cl-hero-main{
+  position:relative;
+  z-index:1;
+  display:grid;
+  gap:8px;
+  min-width:0;
+}
+#view-company-letters .cl-eyebrow-row{
+  display:flex;
+  align-items:center;
+  flex-wrap:wrap;
+  gap:8px;
+}
+#view-company-letters .cl-gov-pill{
+  display:inline-flex;
+  align-items:center;
+  gap:8px;
+  padding:5px 12px;
+  border-radius:999px;
+  background:rgba(200,162,74,.14);
+  border:1px solid rgba(226,193,108,.34);
+  color:#f3dc9b;
+  font-size:.69rem;
+  font-weight:800;
+  letter-spacing:.11em;
+  text-transform:uppercase;
+}
+#view-company-letters .cl-gov-dot{
+  width:7px;
+  height:7px;
+  border-radius:50%;
+  background:#10b981;
+  box-shadow:0 0 0 4px rgba(16,185,129,.22);
+}
+#view-company-letters .cl-next-badge{
+  display:inline-flex;
+  align-items:center;
+  gap:6px;
+  padding:5px 11px;
+  border-radius:999px;
+  background:rgba(8,166,232,.14);
+  border:1px solid rgba(56,189,248,.30);
+  color:#a8e6ff;
+  font-family:"Space Grotesk",Inter,sans-serif;
+  font-size:.71rem;
+  font-weight:700;
+  letter-spacing:.04em;
+}
+#view-company-letters .cl-hero h2{
+  margin:2px 0 0;
+  color:#fff;
+  font-family:"Space Grotesk",Inter,sans-serif;
+  font-size:1.85rem;
+  font-weight:700;
+  line-height:1.15;
+  letter-spacing:-.035em;
+}
+#view-company-letters .cl-hero p{
+  margin:0;
+  max-width:680px;
+  color:#a9c0ce;
+  font-size:.87rem;
+  line-height:1.55;
+}
+#view-company-letters .cl-hero-actions{
+  position:relative;
+  z-index:1;
+  display:flex;
+  align-items:center;
+  gap:10px;
+  flex-wrap:wrap;
+  flex-shrink:0;
+}
+#view-company-letters .cl-btn-ghost,
+#view-company-letters .cl-btn-primary{
+  display:inline-flex;
+  align-items:center;
+  justify-content:center;
+  gap:8px;
+  min-height:42px;
+  padding:10px 16px;
+  border-radius:13px;
+  font:700 .8rem/1 Inter,sans-serif;
+  letter-spacing:-.01em;
+  cursor:pointer;
+  white-space:nowrap;
+  transition:transform .16s ease,background .16s ease,border-color .16s ease,box-shadow .16s ease,filter .16s ease;
+}
+#view-company-letters .cl-btn-ghost{
+  background:rgba(255,255,255,.07);
+  border:1px solid rgba(255,255,255,.18);
+  color:#e7f3f9;
+  backdrop-filter:blur(8px);
+}
+#view-company-letters .cl-btn-ghost:hover{
+  background:rgba(255,255,255,.14);
+  border-color:rgba(186,230,253,.42);
+  color:#fff;
+  transform:translateY(-1px);
+}
+#view-company-letters .cl-btn-primary{
+  border:0;
+  background:linear-gradient(135deg,#0ea5e9 0%,#0369a1 100%);
+  color:#fff;
+  box-shadow:0 10px 24px rgba(8,166,232,.30),inset 0 1px 0 rgba(255,255,255,.26);
+}
+#view-company-letters .cl-btn-primary:hover{
+  filter:brightness(1.07);
+  transform:translateY(-1px);
+  box-shadow:0 14px 28px rgba(8,166,232,.38);
+}
+
+/* --- Executive KPI Ribbon --- */
+#view-company-letters .cl-kpis{
+  display:grid;
+  grid-template-columns:repeat(4,minmax(0,1fr));
+  gap:14px;
+}
+#view-company-letters .cl-kpi{
+  position:relative;
+  overflow:hidden;
+  text-align:left;
+  width:100%;
+  background:linear-gradient(180deg,#ffffff 0%,#fbfdfe 100%);
+  border:1px solid #dce8ef;
+  border-radius:19px;
+  padding:19px 21px 18px;
+  display:grid;
+  gap:6px;
+  cursor:pointer;
+  box-shadow:0 6px 20px rgba(7,22,34,.04);
+  transition:transform .16s ease,border-color .16s ease,box-shadow .16s ease;
+}
+#view-company-letters .cl-kpi::before{
+  content:"";
+  position:absolute;
+  top:0;
+  left:0;
+  right:0;
+  height:3px;
+  background:var(--cl-accent,#0b1e2b);
+  opacity:.85;
+}
+#view-company-letters .cl-kpi:hover{
+  transform:translateY(-2px);
+  border-color:#b6d5e6;
+  box-shadow:0 14px 30px rgba(7,22,34,.08);
+}
+#view-company-letters .cl-kpi.is-selected{
+  border-color:var(--cl-accent,#08a6e8);
+  box-shadow:0 0 0 3px color-mix(in srgb,var(--cl-accent,#08a6e8) 14%,transparent),0 14px 28px rgba(7,22,34,.08);
+}
+#view-company-letters .cl-kpi-top{
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:8px;
+}
+#view-company-letters .cl-kpi-label{
+  font-size:.71rem;
+  font-weight:800;
+  letter-spacing:.09em;
+  text-transform:uppercase;
+  color:#647886;
+}
+#view-company-letters .cl-kpi-tag{
+  font-size:.67rem;
+  font-weight:800;
+  padding:3px 8px;
+  border-radius:999px;
+  background:#eef5f9;
+  color:#385364;
+  white-space:nowrap;
+  flex-shrink:0;
+}
+#view-company-letters .cl-kpi-val{
+  font-family:"Space Grotesk",Inter,sans-serif;
+  font-size:2rem;
+  font-weight:700;
+  line-height:1.08;
+  letter-spacing:-.04em;
+  color:#07121a;
+  font-variant-numeric:tabular-nums;
+}
+#view-company-letters .cl-kpi-sub{
+  font-size:.76rem;
+  font-weight:600;
+  color:#5b7180;
+  line-height:1.35;
+}
+#view-company-letters .cl-kpi--total{--cl-accent:#0a2538}
+#view-company-letters .cl-kpi--active{--cl-accent:#059669}
+#view-company-letters .cl-kpi--active .cl-kpi-tag{background:#ecfdf5;color:#047857}
+#view-company-letters .cl-kpi--draft{--cl-accent:#d97706}
+#view-company-letters .cl-kpi--draft .cl-kpi-tag{background:#fffbeb;color:#b45309}
+#view-company-letters .cl-kpi--void{--cl-accent:#dc2626}
+#view-company-letters .cl-kpi--void .cl-kpi-tag{background:#fef2f2;color:#b91c1c}
+
+/* --- Executive Composer Card --- */
+#view-company-letters .cl-composer-card{
+  background:#fff;
+  border:1px solid #dce8ef;
+  border-radius:22px;
+  box-shadow:0 12px 34px rgba(7,22,34,.05);
+  overflow:hidden;
+  padding:0;
+}
+#view-company-letters .cl-card-head{
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:16px;
+  flex-wrap:wrap;
+  padding:20px 24px 18px;
+  border-bottom:1px solid #e9f1f6;
+  background:linear-gradient(180deg,#fafdfe 0%,#ffffff 100%);
+}
+#view-company-letters .cl-card-head-left{
+  display:grid;
+  gap:4px;
+  min-width:0;
+}
+#view-company-letters .cl-mode-row{
+  display:flex;
+  align-items:center;
+  gap:8px;
+  flex-wrap:wrap;
+}
+#view-company-letters .cl-mode-pill{
+  display:inline-flex;
+  align-items:center;
+  gap:6px;
+  padding:4px 10px;
+  border-radius:999px;
+  background:#e0f2fe;
+  border:1px solid #bae6fd;
+  color:#0369a1;
+  font-size:.66rem;
+  font-weight:800;
+  letter-spacing:.085em;
+  text-transform:uppercase;
+}
+#view-company-letters .cl-mode-pill.is-editing{
+  background:#fffbeb;
+  border-color:#fde68a;
+  color:#b45309;
+}
+#view-company-letters .cl-card-head h2{
+  margin:0;
+  font-family:"Space Grotesk",Inter,sans-serif;
+  font-size:1.35rem;
+  font-weight:700;
+  letter-spacing:-.025em;
+  color:#07121a;
+}
+#view-company-letters .cl-card-head p{
+  margin:0;
+  font-size:.82rem;
+  color:#5f7483;
+}
+#view-company-letters .cl-ref-showcase{
+  display:inline-flex;
+  align-items:center;
+  gap:10px;
+  padding:9px 14px;
+  border-radius:13px;
+  background:linear-gradient(135deg,#07131d 0%,#0f2737 100%);
+  border:1px solid rgba(148,197,220,.26);
+  color:#fff;
+  box-shadow:0 8px 20px rgba(7,18,26,.14);
+}
+#view-company-letters .cl-ref-showcase small{
+  display:block;
+  font-size:.6rem;
+  font-weight:800;
+  letter-spacing:.1em;
+  text-transform:uppercase;
+  color:#f2d792;
+  line-height:1.1;
+}
+#view-company-letters .cl-ref-showcase b{
+  display:block;
+  margin-top:2px;
+  font-family:"Space Grotesk",Inter,sans-serif;
+  font-size:.95rem;
+  font-weight:700;
+  letter-spacing:.01em;
+  color:#fff;
+  font-variant-numeric:tabular-nums;
+}
+
+/* Composer Form Sections */
+#view-company-letters #companyLetterForm{
+  display:grid;
+  grid-template-columns:minmax(0,1fr);
+  gap:16px;
+  padding:20px 24px 24px;
+}
+#view-company-letters .cl-form-section{
+  background:#f8fbfd;
+  border:1px solid #e4eef4;
+  border-radius:16px;
+  padding:16px 18px 18px;
+  display:grid;
+  gap:13px;
+  min-width:0;
+}
+#view-company-letters .cl-form-section--editor{
+  background:#fff;
+  border-color:#dce8f0;
+  padding:16px 18px 18px;
+}
+#view-company-letters .cl-section-head{
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:10px;
+  flex-wrap:wrap;
+  padding-bottom:10px;
+  border-bottom:1px solid #e7f0f5;
+}
+#view-company-letters .cl-section-title{
+  display:inline-flex;
+  align-items:center;
+  gap:9px;
+  font-size:.76rem;
+  font-weight:800;
+  letter-spacing:.075em;
+  text-transform:uppercase;
+  color:#0c2231;
+}
+#view-company-letters .cl-step-num{
+  display:inline-flex;
+  align-items:center;
+  justify-content:center;
+  width:22px;
+  height:22px;
+  border-radius:7px;
+  background:#07121a;
+  color:#f2d792;
+  font-family:"Space Grotesk",Inter,sans-serif;
+  font-size:.69rem;
+  font-weight:700;
+}
+#view-company-letters .cl-section-note{
+  font-size:.73rem;
+  font-weight:600;
+  color:#6c8290;
+}
+
+#view-company-letters .cl-grid-3{
+  display:grid;
+  grid-template-columns:repeat(3,minmax(0,1fr));
+  gap:12px 14px;
+}
+#view-company-letters .cl-grid-2{
+  display:grid;
+  grid-template-columns:repeat(2,minmax(0,1fr));
+  gap:12px 14px;
+}
+#view-company-letters .cl-grid-4{
+  display:grid;
+  grid-template-columns:repeat(4,minmax(0,1fr));
+  gap:12px 14px;
+}
+#view-company-letters .cl-span-full{
+  grid-column:1 / -1;
+}
+
+#view-company-letters #companyLetterForm label:not(.letter-toggle-chip){
+  display:flex;
+  flex-direction:column;
+  gap:6px;
+  min-width:0;
+  margin:0;
+  font-size:.71rem;
+  font-weight:800;
+  letter-spacing:.05em;
+  text-transform:uppercase;
+  color:#4f6675;
+}
+#view-company-letters #companyLetterForm input:not([type="checkbox"]),
+#view-company-letters #companyLetterForm select{
+  width:100%;
+  height:41px;
+  border:1px solid #d4e2eb;
+  border-radius:11px;
+  background:#fff;
+  color:#0a1c28;
+  font:600 .83rem/1.2 Inter,sans-serif;
+  padding:0 12px;
+  letter-spacing:0;
+  text-transform:none;
+  transition:border-color .15s ease,box-shadow .15s ease,background .15s ease;
+}
+#view-company-letters #companyLetterForm input:not([type="checkbox"])::placeholder{
+  color:#8da3b0;
+  font-weight:500;
+}
+#view-company-letters #companyLetterForm input:not([type="checkbox"]):focus,
+#view-company-letters #companyLetterForm select:focus{
+  outline:none;
+  border-color:#08a6e8;
+  box-shadow:0 0 0 3px rgba(8,166,232,.13);
+}
+#view-company-letters #letterNo{
+  background:linear-gradient(135deg,#eef5fa 0%,#f5f9fc 100%)!important;
+  border-color:#c6dae7!important;
+  color:#071926!important;
+  font-family:"Space Grotesk",Inter,sans-serif!important;
+  font-weight:700!important;
+  letter-spacing:.01em!important;
+  cursor:default;
+}
+#view-company-letters #letterSubject{
+  height:44px;
+  font-size:.88rem;
+  font-weight:700;
+}
+
+/* Composer Action Footer (fixes tall wrapped button!) */
+#view-company-letters .cl-save-bar{
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:14px;
+  flex-wrap:wrap;
+  padding:16px 20px;
+  border-radius:16px;
+  background:linear-gradient(180deg,#f5f9fc 0%,#eef5fa 100%);
+  border:1px solid #dce8f0;
+}
+#view-company-letters .cl-save-hint{
+  display:flex;
+  align-items:center;
+  gap:8px;
+  font-size:.78rem;
+  font-weight:600;
+  color:#4f6675;
+}
+#view-company-letters .cl-save-hint-dot{
+  width:8px;
+  height:8px;
+  border-radius:50%;
+  background:#08a6e8;
+  flex:0 0 auto;
+}
+#view-company-letters .cl-save-actions{
+  display:flex;
+  align-items:center;
+  gap:10px;
+  flex-wrap:wrap;
+}
+#view-company-letters .cl-save-actions .primary-btn,
+#view-company-letters .cl-save-actions .accounting-small-btn{
+  width:auto!important;
+  min-width:0!important;
+  height:42px;
+  min-height:42px;
+  padding:0 18px;
+  border-radius:12px;
+  display:inline-flex;
+  align-items:center;
+  justify-content:center;
+  gap:8px;
+  white-space:nowrap;
+  font:700 .82rem/1 Inter,sans-serif;
+  cursor:pointer;
+  transition:transform .15s ease,box-shadow .15s ease,background .15s ease,border-color .15s ease;
+}
+#view-company-letters .cl-save-actions .primary-btn{
+  background:linear-gradient(135deg,#07121a 0%,#102a3d 100%);
+  color:#fff;
+  border:1px solid rgba(148,197,220,.22);
+  box-shadow:0 8px 20px rgba(7,18,26,.20);
+  padding:0 22px;
+}
+#view-company-letters .cl-save-actions .primary-btn:hover{
+  background:linear-gradient(135deg,#0c2130 0%,#0b5d8a 100%);
+  transform:translateY(-1px);
+  box-shadow:0 12px 26px rgba(8,125,184,.28);
+}
+#view-company-letters .cl-save-actions .accounting-small-btn{
+  background:#fff;
+  color:#0c2231;
+  border:1px solid #cddde8;
+}
+#view-company-letters .cl-save-actions .accounting-small-btn:hover{
+  border-color:#08a6e8;
+  color:#0369a1;
+  background:#f1faff;
+}
+#view-company-letters .cl-save-actions #cancelLetterEdit{
+  color:#991b1b;
+  border-color:#fecaca;
+  background:#fef2f2;
+}
+#view-company-letters .cl-save-actions #cancelLetterEdit:hover{
+  background:#fee2e2;
+  border-color:#f87171;
+}
+
+/* --- Executive Company Letter Register Panel --- */
+#view-company-letters .cl-register-card{
+  background:#fff;
+  border:1px solid #dce8ef;
+  border-radius:22px;
+  box-shadow:0 12px 34px rgba(7,22,34,.05);
+  overflow:hidden;
+  padding:0;
+}
+#view-company-letters .cl-reg-top{
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:14px;
+  flex-wrap:wrap;
+  padding:18px 20px 14px;
+  border-bottom:1px solid #edf3f7;
+  background:linear-gradient(180deg,#fbfdfe 0%,#ffffff 100%);
+}
+#view-company-letters .cl-reg-title h2{
+  margin:0;
+  font-family:"Space Grotesk",Inter,sans-serif;
+  font-size:1.25rem;
+  font-weight:700;
+  letter-spacing:-.025em;
+  color:#07121a;
+}
+#view-company-letters .cl-reg-title p{
+  margin:3px 0 0;
+  font-size:.79rem;
+  color:#647886;
+}
+#view-company-letters .cl-tier-tabs{
+  display:inline-flex;
+  flex-wrap:wrap;
+  gap:5px;
+  padding:4px;
+  border-radius:13px;
+  background:#f1f6f9;
+  border:1px solid #e2ecf2;
+}
+#view-company-letters .cl-tier-tab{
+  appearance:none;
+  border:0;
+  background:transparent;
+  color:#526877;
+  padding:7px 11px;
+  border-radius:9px;
+  font:700 .75rem/1 Inter,sans-serif;
+  display:inline-flex;
+  align-items:center;
+  gap:6px;
+  cursor:pointer;
+  transition:background .15s ease,color .15s ease,box-shadow .15s ease;
+}
+#view-company-letters .cl-tier-tab:hover{
+  color:#07121a;
+  background:rgba(255,255,255,.7);
+}
+#view-company-letters .cl-tier-tab.active{
+  background:#07121a;
+  color:#fff;
+  box-shadow:0 4px 12px rgba(7,18,26,.18);
+}
+#view-company-letters .cl-tier-count{
+  display:inline-flex;
+  align-items:center;
+  justify-content:center;
+  min-width:19px;
+  padding:2px 6px;
+  border-radius:999px;
+  background:rgba(7,18,26,.08);
+  color:inherit;
+  font-size:.66rem;
+  font-weight:800;
+  font-variant-numeric:tabular-nums;
+}
+#view-company-letters .cl-tier-tab.active .cl-tier-count{
+  background:rgba(8,166,232,.26);
+  color:#9ee3ff;
+}
+
+#view-company-letters .cl-toolbar{
+  display:grid;
+  grid-template-columns:minmax(220px,1.55fr) minmax(145px,.85fr) minmax(140px,.8fr) minmax(165px,.9fr);
+  gap:10px;
+  padding:13px 20px;
+  background:#f8fbfd;
+  border-bottom:1px solid #e8f0f5;
+}
+#view-company-letters .cl-search-wrap{
+  position:relative;
+  display:flex;
+  align-items:center;
+}
+#view-company-letters .cl-search-ico{
+  position:absolute;
+  left:13px;
+  color:#7a909e;
+  font-size:14px;
+  pointer-events:none;
+}
+#view-company-letters .cl-toolbar input,
+#view-company-letters .cl-toolbar select{
+  width:100%;
+  height:39px;
+  border:1px solid #d6e3eb;
+  border-radius:11px;
+  background:#fff;
+  color:#0c1d28;
+  font:600 .8rem/1 Inter,sans-serif;
+  padding:0 11px;
+  transition:border-color .15s ease,box-shadow .15s ease;
+}
+#view-company-letters .cl-toolbar input{padding-left:34px}
+#view-company-letters .cl-toolbar input::placeholder{color:#8aa0ae;font-weight:500}
+#view-company-letters .cl-toolbar input:focus,
+#view-company-letters .cl-toolbar select:focus{
+  outline:none;
+  border-color:#08a6e8;
+  box-shadow:0 0 0 3px rgba(8,166,232,.13);
+}
+
+/* --- Enterprise 8-Column Register Table (Overrides old 500px sales.css!) --- */
+#view-company-letters .cl-table-wrap{
+  width:100%;
+  max-height:660px;
+  overflow:auto;
+  -webkit-overflow-scrolling:touch;
+}
+#view-company-letters .cl-table{
+  width:100%;
+  min-width:940px;
+  table-layout:fixed;
+  border-collapse:separate;
+  border-spacing:0;
+}
+#view-company-letters .cl-table col.cl-col-seq{width:6%}
+#view-company-letters .cl-table col.cl-col-no{width:15.5%}
+#view-company-letters .cl-table col.cl-col-date{width:9.5%}
+#view-company-letters .cl-table col.cl-col-class{width:9.5%}
+#view-company-letters .cl-table col.cl-col-recipient{width:16.5%}
+#view-company-letters .cl-table col.cl-col-subject{width:16.7%}
+#view-company-letters .cl-table col.cl-col-status{width:9.5%}
+#view-company-letters .cl-table col.cl-col-actions{width:16.8%}
+
+#view-company-letters .cl-table th:last-child{min-width:0!important;padding-right:24px;text-align:right}
+#view-company-letters .cl-table thead th{
+  position:sticky;
+  top:0;
+  z-index:2;
+  background:#f4f8fb;
+  border-bottom:1px solid #dfe9f0;
+  padding:11px 8px;
+  text-align:left;
+  font-size:.63rem;
+  font-weight:800;
+  letter-spacing:.085em;
+  text-transform:uppercase;
+  color:#5b7180;
+  white-space:nowrap;
+  overflow:hidden;
+  text-overflow:ellipsis;
+}
+#view-company-letters .cl-table thead th:first-child{padding-left:18px}
+#view-company-letters .cl-table tbody tr{background:#fff;transition:background .14s ease}
+#view-company-letters .cl-table tbody tr:hover{background:#f6fbfe}
+#view-company-letters .cl-table tbody tr.is-void-row{background:#fffdfd}
+#view-company-letters .cl-table tbody tr.is-void-row:hover{background:#fef7f7}
+#view-company-letters .cl-table tbody tr.is-void-row .cl-doc-no{
+  color:#6c7d89;
+  text-decoration:line-through;
+  text-decoration-color:rgba(185,28,28,.38);
+}
+#view-company-letters .cl-table tbody tr.is-void-row .cl-party-name,
+#view-company-letters .cl-table tbody tr.is-void-row .cl-subject{
+  color:#6c7d89;
+}
+#view-company-letters .cl-table tbody td{
+  padding:12px 8px;
+  border-bottom:1px solid #eef4f7;
+  vertical-align:middle;
+  font-size:.79rem;
+  color:#172936;
+  overflow:hidden;
+}
+#view-company-letters .cl-table tbody td:first-child{padding-left:18px}
+#view-company-letters .cl-table tbody td:last-child{padding-right:18px;text-align:right}
+#view-company-letters .cl-table tbody tr:last-child td{border-bottom:0}
+
+#view-company-letters .cl-seq-tag{
+  display:inline-flex;
+  align-items:center;
+  justify-content:center;
+  min-width:42px;
+  padding:3px 6px;
+  border-radius:7px;
+  background:#f1f5f9;
+  border:1px solid #e2e8f0;
+  color:#0f2433;
+  font-family:"Space Grotesk",ui-monospace,SFMono-Regular,Menlo,monospace;
+  font-size:.7rem;
+  font-weight:700;
+  font-variant-numeric:tabular-nums;
+}
+#view-company-letters .cl-docno-cell{
+  display:flex;
+  align-items:center;
+  gap:5px;
+  min-width:0;
+}
+#view-company-letters .cl-doc-no{
+  font-family:"Space Grotesk",Inter,sans-serif;
+  font-size:.79rem;
+  font-weight:700;
+  color:#07121a;
+  letter-spacing:-.015em;
+  font-variant-numeric:tabular-nums;
+  white-space:nowrap;
+  overflow:hidden;
+  text-overflow:ellipsis;
+}
+#view-company-letters .cl-copy-btn{
+  opacity:0;
+  flex:0 0 21px;
+  border:1px solid #d8e5ee;
+  background:#fff;
+  color:#5a707e;
+  width:21px;
+  height:21px;
+  border-radius:6px;
+  display:inline-grid;
+  place-items:center;
+  font-size:10px;
+  cursor:pointer;
+  transition:opacity .14s ease,border-color .14s ease,color .14s ease,background .14s ease;
+}
+#view-company-letters .cl-table tbody tr:hover .cl-copy-btn,
+#view-company-letters .cl-copy-btn.copied{opacity:1}
+#view-company-letters .cl-copy-btn:hover{border-color:#08a6e8;color:#0369a1;background:#eff9ff}
+#view-company-letters .cl-copy-btn.copied{border-color:#10b981;color:#047857;background:#ecfdf5}
+
+#view-company-letters .cl-date{
+  white-space:nowrap;
+  font-size:.76rem;
+  font-weight:600;
+  color:#3b5160;
+  font-variant-numeric:tabular-nums;
+}
+#view-company-letters .cl-class-pill{
+  display:inline-flex;
+  align-items:center;
+  gap:5px;
+  padding:4px 8px;
+  border-radius:7px;
+  font-size:.67rem;
+  font-weight:800;
+  letter-spacing:.02em;
+  white-space:nowrap;
+  border:1px solid transparent;
+}
+#view-company-letters .cl-class--ref-e{background:#eef2ff;border-color:#dbe4ff;color:#3730a3}
+#view-company-letters .cl-class--ref-i{background:#f0fdfa;border-color:#ccfbf1;color:#0f766e}
+#view-company-letters .cl-class--hr-e{background:#fef9e7;border-color:#f5e1a4;color:#8c5a08}
+#view-company-letters .cl-class--hr-i{background:#f5f3ff;border-color:#e9d5ff;color:#6d28d9}
+
+#view-company-letters .cl-party{display:grid;gap:2px;min-width:0}
+#view-company-letters .cl-party-name{
+  font-weight:650;
+  color:#0f2230;
+  font-size:.78rem;
+  line-height:1.3;
+  overflow:hidden;
+  text-overflow:ellipsis;
+  white-space:nowrap;
+}
+#view-company-letters .cl-party-sub{
+  font-size:.69rem;
+  color:#6c8290;
+  overflow:hidden;
+  text-overflow:ellipsis;
+  white-space:nowrap;
+}
+#view-company-letters .cl-subject{
+  color:#344a58;
+  font-size:.76rem;
+  line-height:1.35;
+  display:-webkit-box;
+  -webkit-line-clamp:2;
+  -webkit-box-orient:vertical;
+  overflow:hidden;
+}
+
+/* Status Pills */
+#view-company-letters .cl-status-pill{
+  display:inline-flex;
+  align-items:center;
+  gap:5px;
+  padding:4px 9px;
+  border-radius:999px;
+  font-size:.65rem;
+  font-weight:800;
+  letter-spacing:.03em;
+  text-transform:uppercase;
+  white-space:nowrap;
+  border:1px solid transparent;
+}
+#view-company-letters .cl-status-pill i{
+  width:5px;
+  height:5px;
+  border-radius:50%;
+  background:currentColor;
+  flex:0 0 auto;
+}
+#view-company-letters .cl-status--active{background:#ecfdf5;border-color:#a7f3d0;color:#065f46}
+#view-company-letters .cl-status--active i{background:#10b981;box-shadow:0 0 0 3px rgba(16,185,129,.18)}
+#view-company-letters .cl-status--pending{background:#fffbeb;border-color:#fde68a;color:#92400e}
+#view-company-letters .cl-status--pending i{background:#f59e0b;box-shadow:0 0 0 3px rgba(245,158,11,.18)}
+#view-company-letters .cl-status--void{background:#fef2f2;border-color:#fecaca;color:#991b1b}
+#view-company-letters .cl-status--void i{background:#ef4444;box-shadow:0 0 0 3px rgba(239,68,68,.16)}
+
+/* Compact Executive Row Actions (overrides old 500px min-width!) */
+#view-company-letters #companyLettersBody td.cl-actions-cell{
+  display:table-cell!important;
+  min-width:0!important;
+  white-space:nowrap;
+  text-align:right;
+  padding:10px 24px 10px 8px!important;
+}
+#view-company-letters .cl-row-actions{
+  display:inline-flex;
+  align-items:center;
+  justify-content:flex-end;
+  gap:5px;
+}
+#view-company-letters .cl-act-btn{
+  display:inline-flex;
+  align-items:center;
+  justify-content:center;
+  height:30px;
+  padding:0 9px;
+  border-radius:8px;
+  border:1px solid #d6e4ec;
+  background:#fff;
+  color:#0c2231;
+  font:700 .7rem/1 Inter,sans-serif;
+  cursor:pointer;
+  white-space:nowrap;
+  transition:border-color .14s ease,background .14s ease,color .14s ease;
+}
+#view-company-letters .cl-act-btn:hover{
+  background:#07121a;
+  border-color:#07121a;
+  color:#fff;
+}
+#view-company-letters .cl-act-btn--pdf{
+  border-color:#bae6fd;
+  background:#f0f9ff;
+  color:#0369a1;
+}
+#view-company-letters .cl-act-btn--pdf:hover{
+  background:#0369a1;
+  border-color:#0369a1;
+  color:#fff;
+}
+#view-company-letters .cl-status-select{
+  height:30px;
+  width:76px;
+  padding:0 6px;
+  border-radius:8px;
+  border:1px solid #d6e4ec;
+  background:#f8fbfd;
+  color:#385161;
+  font:700 .69rem/1 Inter,sans-serif;
+  cursor:pointer;
+}
+#view-company-letters .cl-status-select:hover,
+#view-company-letters .cl-status-select:focus{
+  outline:none;
+  border-color:#08a6e8;
+  background:#fff;
+  color:#07121a;
+}
+
+#view-company-letters .cl-empty{
+  padding:48px 24px!important;
+  text-align:center;
+  color:#647886;
+}
+#view-company-letters .cl-empty strong{
+  display:block;
+  color:#0f2433;
+  font-size:.92rem;
+  margin-bottom:4px;
+}
+
+/* --- Responsive --- */
+@media(max-width:1220px){
+  #view-company-letters .cl-kpis{grid-template-columns:repeat(2,minmax(0,1fr))}
+  #view-company-letters .cl-toolbar{grid-template-columns:1fr 1fr}
+  #view-company-letters .cl-grid-4{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+@media(max-width:900px){
+  #view-company-letters .cl-hero{flex-direction:column;align-items:flex-start;padding:22px 20px}
+  #view-company-letters .cl-hero h2{font-size:1.45rem}
+  #view-company-letters .cl-grid-3,
+  #view-company-letters .cl-grid-2{grid-template-columns:1fr}
+  #view-company-letters #companyLetterForm{padding:16px}
+  #view-company-letters .cl-card-head{padding:16px}
+  #view-company-letters .cl-toolbar{grid-template-columns:1fr;padding:12px 16px}
+}
+@media(max-width:600px){
+  #view-company-letters .cl-kpis{grid-template-columns:1fr 1fr;gap:10px}
+  #view-company-letters .cl-kpi{padding:14px 15px}
+  #view-company-letters .cl-kpi-val{font-size:1.55rem}
+  #view-company-letters .cl-grid-4{grid-template-columns:1fr}
+  #view-company-letters .cl-save-bar{padding:14px}
+}

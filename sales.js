@@ -190,11 +190,41 @@
     const {error:le}=await client().from('sales_quotation_lines').insert(lines.map(l=>({...l,quotation_id:q.id})));if(le){await client().from('sales_quotations').delete().eq('id',q.id);return alert(le.message);}
     resetQuotationEditor();await load();showTab('quotations');alert('Quotation '+qn+' saved as Draft.');
   }
+  const clState={tier:'all'};
+  const CL_MONTHS=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+  function clFmtDate(iso){
+    if(!iso)return '—';
+    const m=String(iso).match(/^(\d{4})-(\d{2})-(\d{2})/);
+    if(!m)return String(iso);
+    return `${m[3]} ${CL_MONTHS[Number(m[2])-1]||m[2]} ${m[1]}`;
+  }
+  function clSeqOf(l){
+    if(l?.sequence_no!=null&&!Number.isNaN(Number(l.sequence_no)))return Number(l.sequence_no);
+    const m=String(l?.letter_no||'').match(/^(\d{3,})\//);
+    return m?Number(m[1]):0;
+  }
+  function syncLetterRefBadges(no,isEditing){
+    const val=no||el('letterNo')?.value||'—';
+    if(el('clComposerRefBadge'))el('clComposerRefBadge').textContent=val;
+    if(!isEditing&&el('clHeroNextNo'))el('clHeroNextNo').textContent='NEXT REF · '+val;
+    const pill=el('clModePill');
+    if(pill){
+      pill.textContent=isEditing?'Editing Existing Record':'New Correspondence';
+      pill.classList.toggle('is-editing',Boolean(isEditing));
+    }
+    const hint=el('clSaveHintText');
+    if(hint){
+      hint.textContent=isEditing
+        ?'Updating '+val+' · Its official reference number and status will remain unchanged.'
+        :'New letters are saved as Draft and immediately logged in the Master Document Register.';
+    }
+  }
   async function prepareCompanyLetterNo(){
     if(state.editingLetterId)return;
     const {data,error}=await client().rpc('preview_company_letter_no',{p_category:el('letterCategory')?.value||'REF',p_direction:el('letterDirection')?.value||'E'});
     if(error)return console.warn('Letter numbering:',error.message);
     if(el('letterNo'))el('letterNo').value=data||'';
+    syncLetterRefBadges(data||'',false);
     window.PILARK_LETTER_EDITOR?.syncLivePaperHeaderFooter();
   }
   function resetCompanyLetterForm(){
@@ -202,6 +232,7 @@
     el('letterDate').value=today();el('letterCategory').value='REF';el('letterDirection').value='E';el('letterLanguage').value='en';
     el('companyLetterEditorTitle').textContent='Create Company Letter';f.querySelector('button[type="submit"]').textContent='Save Letter →';
     el('cancelLetterEdit').hidden=true;
+    syncLetterRefBadges(el('letterNo')?.value||'—',false);
     window.PILARK_LETTER_EDITOR?.reset();
     prepareCompanyLetterNo();
   }
@@ -217,7 +248,9 @@
     if(window.PILARK_LETTER_EDITOR){window.PILARK_LETTER_EDITOR.setValue(l.body||'');}else{el('letterBody').value=l.body||'';}
     el('companyLetterEditorTitle').textContent='Edit Company Letter · '+l.letter_no;
     el('companyLetterForm').querySelector('button[type="submit"]').textContent='Save Changes →';
-    el('cancelLetterEdit').hidden=false;el('companyLetterForm').scrollIntoView({behavior:'smooth',block:'start'});
+    el('cancelLetterEdit').hidden=false;
+    syncLetterRefBadges(l.letter_no,true);
+    (el('clComposerCard')||el('companyLetterForm')).scrollIntoView({behavior:'smooth',block:'start'});
   }
   async function saveCompanyLetter(e){
     e.preventDefault();const category=el('letterCategory').value,direction=el('letterDirection').value,date=el('letterDate').value;
@@ -230,13 +263,13 @@
     if(state.editingLetterId){
       const id=state.editingLetterId,no=el('letterNo').value;
       const {error}=await client().from('company_letters').update(payload).eq('id',id);if(error)return alert('Letter update failed: '+error.message);
-      resetCompanyLetterForm();await load();alert('Letter '+no+' updated. Its number is unchanged.');return;
+      resetCompanyLetterForm();await load();window.dispatchEvent(new CustomEvent('pilark:letter-saved'));alert('Letter '+no+' updated. Its number is unchanged.');return;
     }
     const {data:no,error:nerr}=await client().rpc('next_company_letter_no',{p_category:category,p_direction:direction});if(nerr)return alert(nerr.message);
     const seq=Number(String(no).split('/')[0]);
     const {error}=await client().from('company_letters').insert({...payload,sequence_no:seq,letter_no:no,status:'draft',created_by:userData?.user?.id||null});
     if(error)return alert('Letter save failed: '+error.message);
-    resetCompanyLetterForm();await load();alert('Letter '+no+' saved as Draft.');
+    resetCompanyLetterForm();await load();window.dispatchEvent(new CustomEvent('pilark:letter-saved'));alert('Letter '+no+' saved as Draft.');
   }
   async function printCompanyLetter(id){
     const l=state.letters.find(x=>x.id===id);if(!l)return alert('Letter not found.');
@@ -247,25 +280,135 @@
     alert('Letter preview engine is still loading. Please refresh and try again.');
   }
   async function updateCompanyLetterStatus(id,status){
-    const labels={sent:'Send',accepted:'Accept',rejected:'Reject'};
+    const labels={sent:'Sent',accepted:'Accepted',rejected:'Rejected',draft:'Draft'};
     const letter=state.letters.find(x=>x.id===id);if(!letter)return alert('Letter not found.');
-    if(!confirm('Change letter status to '+(labels[status]||status)+'?'))return;
+    if(!confirm('Change letter '+letter.letter_no+' status to '+(labels[status]||status)+'?'))return;
     const {data:userData}=await client().auth.getUser();
     const {error}=await client().from('company_letters').update({status,updated_at:new Date().toISOString(),updated_by:userData?.user?.id||null}).eq('id',id);
     if(error)return alert('Unable to update letter status: '+error.message);
     await load();
+    window.dispatchEvent(new CustomEvent('pilark:letter-saved'));
   }
   function renderCompanyLetters(){
     const b=el('companyLettersBody');if(!b)return;
-    b.innerHTML=state.letters.map(l=>'<tr><td><b>'+esc(l.letter_no)+'</b></td><td>'+esc(l.letter_date)+'</td><td>'+esc(l.category==='HR'?'Human Resources':'General / Official')+'</td><td>'+esc(l.direction==='E'?'External':'Internal')+'</td><td>'+esc(l.recipient_name||l.recipient_company||'—')+'</td><td>'+esc(l.subject)+'</td><td><span class="sales-status sales-status-'+String(l.status||'draft').replace('_','-')+'">'+esc(({draft:'Draft',sent:'Sent',accepted:'Accepted',rejected:'Rejected'}[l.status]||l.status||'Draft'))+'</span></td><td class="accounting-actions"><button type="button" class="accounting-small-btn letter-edit" data-id="'+l.id+'">Edit</button><button type="button" class="accounting-small-btn letter-print" data-id="'+l.id+'">Print / PDF</button><button type="button" class="accounting-small-btn letter-status-action" data-id="'+l.id+'" data-status="sent">Send</button><button type="button" class="accounting-small-btn letter-status-action" data-id="'+l.id+'" data-status="accepted">Accept</button><button type="button" class="accounting-small-btn letter-status-action" data-id="'+l.id+'" data-status="rejected">Reject</button></td></tr>').join('')||'<tr><td colspan="8" class="accounting-empty">No company letters yet.</td></tr>';
+    const all=state.letters||[];
+    const tierOf=s=>{const k=String(s||'draft').toLowerCase();return(k==='sent'||k==='issued'||k==='accepted')?'active':k==='rejected'?'rejected':'draft';};
+
+    const total=all.length;
+    const activeCnt=all.filter(x=>tierOf(x.status)==='active').length;
+    const draftCnt=all.filter(x=>tierOf(x.status)==='draft').length;
+    const voidCnt=all.filter(x=>tierOf(x.status)==='rejected').length;
+    const pct=n=>total?Math.round((n/total)*100)+'%':'0%';
+
+    if(el('clKpiTotal'))el('clKpiTotal').textContent=String(total);
+    if(el('clKpiTotalSub'))el('clKpiTotalSub').textContent=`${all.filter(x=>x.direction==='E').length} external · ${all.filter(x=>x.direction==='I').length} internal`;
+    if(el('clKpiActive'))el('clKpiActive').textContent=String(activeCnt);
+    if(el('clKpiActivePct'))el('clKpiActivePct').textContent=pct(activeCnt);
+    if(el('clKpiDraft'))el('clKpiDraft').textContent=String(draftCnt);
+    if(el('clKpiDraftPct'))el('clKpiDraftPct').textContent=pct(draftCnt);
+    if(el('clKpiVoid'))el('clKpiVoid').textContent=String(voidCnt);
+    if(el('clKpiVoidPct'))el('clKpiVoidPct').textContent=pct(voidCnt);
+
+    if(el('clTabAll'))el('clTabAll').textContent=String(total);
+    if(el('clTabActive'))el('clTabActive').textContent=String(activeCnt);
+    if(el('clTabDraft'))el('clTabDraft').textContent=String(draftCnt);
+    if(el('clTabVoid'))el('clTabVoid').textContent=String(voidCnt);
+
+    document.querySelectorAll('#view-company-letters [data-cl-tier]').forEach(btn=>{
+      const act=btn.dataset.clTier===clState.tier;
+      btn.classList.toggle('active',act);
+      btn.setAttribute('aria-pressed',act?'true':'false');
+    });
+    document.querySelectorAll('#view-company-letters [data-cl-kpi]').forEach(card=>{
+      card.classList.toggle('is-selected',card.dataset.clKpi===clState.tier);
+    });
+
+    const term=(el('clSearchInput')?.value||'').trim().toLowerCase();
+    const cat=el('clCategoryFilter')?.value||'all';
+    const dir=el('clDirectionFilter')?.value||'all';
+    const sort=el('clSortSelect')?.value||'date_seq_desc';
+
+    const rows=all.filter(l=>{
+      if(clState.tier!=='all'&&tierOf(l.status)!==clState.tier)return false;
+      if(cat!=='all'&&l.category!==cat)return false;
+      if(dir!=='all'&&l.direction!==dir)return false;
+      if(term){
+        const hay=[l.letter_no,'#'+String(clSeqOf(l)).padStart(3,'0'),l.recipient_name,l.recipient_company,l.subject,l.status,l.category,l.letter_date].join(' ').toLowerCase();
+        if(!hay.includes(term))return false;
+      }
+      return true;
+    }).sort((a,b)=>{
+      if(sort==='seq_desc')return clSeqOf(b)-clSeqOf(a)||String(b.letter_date||'').localeCompare(String(a.letter_date||''));
+      if(sort==='seq_asc')return clSeqOf(a)-clSeqOf(b)||String(a.letter_date||'').localeCompare(String(b.letter_date||''));
+      return String(b.letter_date||'').localeCompare(String(a.letter_date||''))||clSeqOf(b)-clSeqOf(a)||String(b.created_at||'').localeCompare(String(a.created_at||''));
+    });
+
+    if(el('clRegisterSubtitle')){
+      el('clRegisterSubtitle').textContent=`Showing ${rows.length} of ${total} official letters · Edit, preview A4, download multi-page PDF, or update issuance status.`;
+    }
+
+    const statusLabelMap={draft:'Draft',issued:'Issued',sent:'Sent',accepted:'Accepted',rejected:'Rejected'};
+    b.innerHTML=rows.map(l=>{
+      const seq=clSeqOf(l);
+      const st=String(l.status||'draft').toLowerCase();
+      const tier=tierOf(st);
+      const stCls=tier==='active'?'cl-status--active':tier==='rejected'?'cl-status--void':'cl-status--pending';
+      const clsKey=(l.category==='HR'?'hr':'ref')+'-'+(l.direction==='I'?'i':'e');
+      const clsShort=(l.category==='HR'?'HR':'REF')+' · '+(l.direction==='I'?'Int':'Ext');
+      const clsFull=(l.category==='HR'?'Human Resources':'General / Official')+' · '+(l.direction==='I'?'Internal':'External');
+      const partyMain=l.recipient_name||l.recipient_company||(l.direction==='I'?'Internal PILARK':'—');
+      const partySub=l.recipient_name&&l.recipient_company?l.recipient_company:(l.direction==='I'?'Internal Memo / Decree':'External Addressee');
+      const rowCls=tier==='rejected'?' class="is-void-row"':'';
+
+      return '<tr'+rowCls+'>'+
+        '<td><span class="cl-seq-tag">'+(seq?'#'+String(seq).padStart(3,'0'):'—')+'</span></td>'+
+        '<td><div class="cl-docno-cell"><span class="cl-doc-no" title="'+esc(l.letter_no)+'">'+esc(l.letter_no)+'</span><button type="button" class="cl-copy-btn" data-cl-copy="'+esc(l.letter_no)+'" title="Copy letter number" aria-label="Copy '+esc(l.letter_no)+'">⧉</button></div></td>'+
+        '<td><span class="cl-date">'+esc(clFmtDate(l.letter_date))+'</span></td>'+
+        '<td><span class="cl-class-pill cl-class--'+clsKey+'" title="'+esc(clsFull)+'">'+esc(clsShort)+'</span></td>'+
+        '<td><div class="cl-party"><span class="cl-party-name" title="'+esc(partyMain)+'">'+esc(partyMain)+'</span><span class="cl-party-sub" title="'+esc(partySub)+'">'+esc(partySub)+'</span></div></td>'+
+        '<td><div class="cl-subject" title="'+esc(l.subject)+'">'+esc(l.subject||'—')+'</div></td>'+
+        '<td><span class="cl-status-pill '+stCls+'"><i></i>'+esc(statusLabelMap[st]||st)+'</span></td>'+
+        '<td class="cl-actions-cell"><div class="cl-row-actions">'+
+          '<button type="button" class="cl-act-btn letter-edit" data-id="'+esc(l.id)+'">Edit</button>'+
+          '<button type="button" class="cl-act-btn cl-act-btn--pdf letter-print" data-id="'+esc(l.id)+'">PDF</button>'+
+          '<select class="cl-status-select letter-status-select" data-id="'+esc(l.id)+'" aria-label="Change status for '+esc(l.letter_no)+'">'+
+            '<option value="" selected>Status ▾</option>'+
+            (st!=='sent'?'<option value="sent">Mark Sent</option>':'')+
+            (st!=='accepted'?'<option value="accepted">Mark Accepted</option>':'')+
+            (st!=='rejected'?'<option value="rejected">Mark Rejected</option>':'')+
+          '</select>'+
+        '</div></td>'+
+      '</tr>';
+    }).join('')||'<tr><td colspan="8" class="cl-empty"><strong>No company letters match your filters</strong>Try clearing your search or switching status tabs above.</td></tr>';
+
     b.querySelectorAll('.letter-edit').forEach(x=>x.onclick=()=>editCompanyLetter(x.dataset.id));
     b.querySelectorAll('.letter-print').forEach(x=>x.onclick=()=>printCompanyLetter(x.dataset.id));
-    b.querySelectorAll('.letter-status-action').forEach(x=>x.onclick=()=>updateCompanyLetterStatus(x.dataset.id,x.dataset.status));
+    b.querySelectorAll('.letter-status-select').forEach(sel=>sel.onchange=async()=>{
+      const next=sel.value;
+      sel.value='';
+      if(next)await updateCompanyLetterStatus(sel.dataset.id,next);
+    });
+    b.querySelectorAll('[data-cl-copy]').forEach(btn=>btn.onclick=async()=>{
+      try{await navigator.clipboard?.writeText(btn.dataset.clCopy||'');}catch(_){}
+      btn.classList.add('copied');btn.textContent='✓';
+      setTimeout(()=>{btn.classList.remove('copied');btn.textContent='⧉';},1200);
+    });
   }
   function initCompanyLetterUi(){
     const f=el('companyLetterForm');if(!f||f.dataset.bound==='1')return;f.dataset.bound='1';f.addEventListener('submit',saveCompanyLetter);
     ['letterCategory','letterDirection'].forEach(id=>el(id)?.addEventListener('change',prepareCompanyLetterNo));
     el('cancelLetterEdit')?.addEventListener('click',resetCompanyLetterForm);if(!el('letterDate').value)el('letterDate').value=today();
+    el('clNewLetterBtn')?.addEventListener('click',()=>{resetCompanyLetterForm();(el('clComposerCard')||f).scrollIntoView({behavior:'smooth',block:'start'});});
+    el('clJumpRegisterBtn')?.addEventListener('click',()=>el('clRegisterCard')?.scrollIntoView({behavior:'smooth',block:'start'}));
+    el('clSearchInput')?.addEventListener('input',renderCompanyLetters);
+    ['clCategoryFilter','clDirectionFilter','clSortSelect'].forEach(id=>el(id)?.addEventListener('change',renderCompanyLetters));
+    document.querySelectorAll('#view-company-letters [data-cl-tier]').forEach(btn=>btn.addEventListener('click',()=>{clState.tier=btn.dataset.clTier||'all';renderCompanyLetters();}));
+    document.querySelectorAll('#view-company-letters [data-cl-kpi]').forEach(card=>card.addEventListener('click',()=>{
+      const t=card.dataset.clKpi||'all';
+      clState.tier=(clState.tier===t&&t!=='all')?'all':t;
+      renderCompanyLetters();
+      el('clRegisterCard')?.scrollIntoView({behavior:'smooth',block:'start'});
+    }));
     window.PILARK_LETTER_EDITOR?.init();
     prepareCompanyLetterNo();
   }
@@ -320,10 +463,10 @@
   }
   function render(){
     const q=state.orders.filter(o=>['quotation','sent'].includes(o.status)),so=state.orders.filter(o=>o.status==='sales_order');
-    el('salesMetricQuotations').textContent=q.length+state.quotations.filter(x=>['draft','sent'].includes(x.status)).length;
-    el('salesMetricOrders').textContent=so.length;
-    el('salesMetricValue').textContent=money(state.orders.reduce((n,o)=>n+Number(o.total_amount||0),0)+state.quotations.reduce((n,o)=>n+Number(o.total_amount||0),0));
-    el('salesMetricOpen').textContent=money(so.reduce((n,o)=>n+Number(o.total_amount||0),0));
+    if(el('salesMetricQuotations'))el('salesMetricQuotations').textContent=q.length+state.quotations.filter(x=>['draft','sent'].includes(x.status)).length;
+    if(el('salesMetricOrders'))el('salesMetricOrders').textContent=so.length;
+    if(el('salesMetricValue'))el('salesMetricValue').textContent=money(state.orders.reduce((n,o)=>n+Number(o.total_amount||0),0)+state.quotations.reduce((n,o)=>n+Number(o.total_amount||0),0));
+    if(el('salesMetricOpen'))el('salesMetricOpen').textContent=money(so.reduce((n,o)=>n+Number(o.total_amount||0),0));
     renderSalesContacts();
     renderSalesQuotations();
     renderCompanyLetters();

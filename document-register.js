@@ -585,5 +585,6 @@
     if(e.detail?.view==='document-register')load().then(()=>e.detail.done?.()).catch(err=>e.detail.done?.(err));
   });
   window.addEventListener('pilark:quotation-saved',()=>{if(loadedOnce)load().catch(console.warn);});
+  window.addEventListener('pilark:letter-saved',()=>{if(loadedOnce)load().catch(console.warn);});
   document.addEventListener('DOMContentLoaded',()=>{if($('documentRegisterBody'))load().catch(console.error);});
 })();
