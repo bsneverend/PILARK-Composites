@@ -269,6 +269,14 @@ async function waitForIgContainer(containerId: string, token: string): Promise<{
   return { ok: false, error: `IG container timeout (${lastCode || "IN_PROGRESS"}) setelah 96 detik.` };
 }
 
+function stripYoutubeShortsTag(text: string): string {
+  return text
+    .replace(/(^|\s)#(?:youtube)?shorts\b/gi, "")
+    .replace(/[ \t]{2,}/g, " ")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+}
+
 async function publishToInstagram(post: Record<string, unknown>, isStory = false): Promise<PublishResult> {
   const status = getSocialConnectorStatus().instagram;
   if (!status.connected) {
@@ -284,7 +292,9 @@ async function publishToInstagram(post: Record<string, unknown>, isStory = false
   const mediaUrls = Array.isArray(post.media_urls) ? post.media_urls.map(String) : [];
   if (!mediaUrls.length) return { ok: false, status: "error", detail: "media_urls kosong." };
 
-  const caption = [String(post.caption_ig || ""), String(post.hashtags || "")].filter(Boolean).join("\n\n").slice(0, 2150);
+  const caption = stripYoutubeShortsTag(
+    [String(post.caption_ig || ""), String(post.hashtags || "")].filter(Boolean).join("\n\n"),
+  ).slice(0, 2150);
 
   try {
     let creationId = "";
@@ -311,7 +321,7 @@ async function publishToInstagram(post: Record<string, unknown>, isStory = false
         media_type: "REELS",
         video_url: mediaUrls[0],
         caption,
-        share_to_feed: "false",
+        share_to_feed: "true",
         access_token: token,
       };
       if (post.cover_url) payload.cover_url = String(post.cover_url);
@@ -687,8 +697,10 @@ async function publishToTikTokViaZernio(
     return { ok: false, status: "error", detail: acc.error || "Gagal menemukan TikTok accountId di Zernio." };
   }
 
-  const rawCaption = String(opts?.title || post.caption_tiktok || post.caption_ig || post.title || "PILARK Composites").trim();
-  const hashtags = String(post.hashtags || "").trim();
+  const rawCaption = stripYoutubeShortsTag(
+    String(opts?.title || post.caption_tiktok || post.caption_ig || post.title || "PILARK Composites"),
+  );
+  const hashtags = stripYoutubeShortsTag(String(post.hashtags || ""));
   const content = (hashtags && !rawCaption.includes("#") ? `${rawCaption}\n\n${hashtags}` : rawCaption).slice(0, 2180);
 
   const isVideo = post.content_type === "video_short" || /\.mp4(\?|$)/i.test(mediaUrls[0]);
@@ -797,7 +809,9 @@ export async function publishToTikTok(
   const mediaUrls = Array.isArray(post.media_urls) ? post.media_urls.map(String) : [];
   if (!mediaUrls.length) return { ok: false, status: "error", detail: "media_urls kosong." };
 
-  const title = String(opts?.title || post.caption_tiktok || post.title || "PILARK Composites").slice(0, 2000);
+  const title = stripYoutubeShortsTag(
+    String(opts?.title || post.caption_tiktok || post.title || "PILARK Composites"),
+  ).slice(0, 2000);
   const privacyLevel = String(opts?.privacy_level || "PUBLIC_TO_EVERYONE");
   const disableComment = opts?.disable_comment === true;
   const disableDuet = opts?.disable_duet === true;
