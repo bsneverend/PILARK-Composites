@@ -1111,6 +1111,28 @@ export const PILARK_TOOLS: Record<string, ToolDeclaration> = {
     },
     execute: async (args, ctx) => {
       const limit = Math.min(Number(args.limit || 25), 50);
+      const isMgmt = Boolean(
+        ctx.isManagementPrivilege ||
+          ctx.triggerSource === "command" ||
+          ctx.triggerSource === "telegram" ||
+          ctx.triggerSource === "finance_private_wa",
+      );
+      if (!isMgmt) {
+        const expenses = await ctx.adminDb
+          .from("odoo_transaction_inputs")
+          .select("id, input_type, transaction_date, amount, reference, description, submitter_role, status, created_at")
+          .eq("input_type", "reimbursement")
+          .order("created_at", { ascending: false })
+          .limit(limit);
+        const expList = expenses.data || [];
+        return {
+          ok: true,
+          scope: "reimbursement_only",
+          expense_inputs_count: expList.length,
+          draft_or_error_expenses: expList.filter((e: Record<string, unknown>) => ["draft", "error"].includes(String(e.status || ""))),
+          recent_expenses: expList.slice(0, 15),
+        };
+      }
       const [expenses, bankTx] = await Promise.all([
         ctx.adminDb.from("odoo_transaction_inputs").select("*").order("created_at", { ascending: false }).limit(limit),
         ctx.adminDb.from("bank_transactions").select("id, transaction_date, description, amount, status").order("transaction_date", { ascending: false }).limit(limit),
@@ -2236,7 +2258,20 @@ export const PILARK_TOOLS: Record<string, ToolDeclaration> = {
       },
       required: ["model", "operation", "vals_json"],
     },
-    execute: async (args) => {
+    execute: async (args, ctx) => {
+      const isMgmt = Boolean(
+        ctx.isManagementPrivilege ||
+          ctx.triggerSource === "command" ||
+          ctx.triggerSource === "telegram" ||
+          ctx.triggerSource === "finance_private_wa",
+      );
+      const op = String(args.operation || "");
+      if (!isMgmt && op !== "create_draft") {
+        return {
+          ok: false,
+          error: "Untuk pelaporan karyawan, Clara hanya dapat membuat draft baru (create_draft) di Odoo — perubahan draft yang sudah ada dilakukan oleh Finance Manager / Director.",
+        };
+      }
       let vals: Record<string, unknown>;
       try {
         const parsed = JSON.parse(String(args.vals_json || "{}"));
@@ -2250,7 +2285,7 @@ export const PILARK_TOOLS: Record<string, ToolDeclaration> = {
       const recordIds = Array.isArray(args.record_ids) ? args.record_ids.map((n) => Number(n)) : [];
       return await odooManageDraft({
         model: String(args.model || ""),
-        operation: String(args.operation || ""),
+        operation: op,
         record_ids: recordIds,
         vals,
       });
@@ -4145,9 +4180,6 @@ export const PILARK_TOOLS: Record<string, ToolDeclaration> = {
       }
       const agentKey = ctx.agentKey || "coo";
       const isMgmt = Boolean(ctx.isManagementPrivilege || src === "command" || src === "telegram" || src === "finance_private_wa");
-      if (!isMgmt && agentKey === "finance") {
-        return { ok: false, error: "Aturan/memori Divisi Keuangan (Clara) hanya boleh diubah oleh Direksi atau Finance Manager." };
-      }
       if (!isMgmt && ctx.researchTeamMember && agentKey !== "content_rd") {
         return { ok: false, error: "Tim Research & Engineer hanya boleh menyimpan memori riset untuk Kai (R&D)." };
       }
@@ -4157,6 +4189,8 @@ export const PILARK_TOOLS: Record<string, ToolDeclaration> = {
       const category = ["preference", "sop", "report_format", "fact", "correction"].includes(String(args.category || ""))
         ? String(args.category)
         : "preference";
+      // Non-management employees saving to Clara can only record operational/financial report facts (agent-scoped), never overwrite company SOPs
+      const effectiveCategory = !isMgmt && agentKey === "finance" ? "fact" : category;
       // Only Management (Director / Finance Manager / CMS Admin) can set company-wide rules; operational/R&D team saves agent-scoped memories only
       const scope = isMgmt && args.scope === "company" ? "company" : "agent";
       const taughtBy = ctx.executiveName || ctx.researchTeamMember?.name || "Management PILARK";
@@ -4166,7 +4200,7 @@ export const PILARK_TOOLS: Record<string, ToolDeclaration> = {
           {
             agent_key: agentKey,
             scope,
-            category,
+            category: effectiveCategory,
             memory_key: memKey,
             content,
             taught_by: taughtBy,

@@ -695,14 +695,10 @@ Deno.serve(async (req: Request) => {
               .maybeSingle();
             const empCoordRecent =
               Boolean(empCoordSession?.active_agent_key) &&
-              String(empCoordSession?.active_agent_key) !== "finance" &&
               Boolean(empCoordSession?.updated_at) &&
               Date.now() - new Date(String(empCoordSession.updated_at)).getTime() < 24 * 3600 * 1000;
-            const hasOperationalAgentTarget =
-              (Boolean(empExplicitAgent) && empExplicitAgent !== "finance") ||
-              (!empExplicitAgent && empCoordRecent);
 
-            if (hasOperationalAgentTarget) {
+            if (empExplicitAgent || empCoordRecent) {
               if (isReceiptAttachment && mediaObj?.id) {
                 const empMediaTask = (async () => {
                   try {

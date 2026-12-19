@@ -444,10 +444,15 @@ export async function runAgentTask(opts: RunAgentOptions): Promise<RunAgentResul
       (isResearchTeamChannel && agent.agent_key === "content_rd"));
   // Memory permissions:
   // • External customers / outsiders: 100% BLOCKED
-  // • Directors, Finance Manager, CMS Admin, Telegram Admin: FULL (agent + company scope)
-  // • Internal Operational Employee (e.g. Pak Dhiego): Operational non-finance agents ONLY (agent scope)
+  // • Directors, Finance Manager, CMS Admin, Telegram Admin: FULL (save + forget, agent + company scope)
+  // • Internal Operational Employee (e.g. Pak Dhiego): can SAVE operational & finance reports (agent scope); cannot FORGET Clara's finance rules
   // • Research & Engineers (Putri, Rizal): Kai (content_rd) research ONLY (agent scope)
-  const canManageMemory =
+  const canSaveMemory =
+    !isExternalCustomerChannel &&
+    (isManagementPrivilege ||
+      (isResearchTeamChannel && agent.agent_key === "content_rd") ||
+      isInternalOperationalEmployee);
+  const canForgetMemory =
     !isExternalCustomerChannel &&
     (isManagementPrivilege ||
       (isResearchTeamChannel && agent.agent_key === "content_rd") ||
@@ -469,9 +474,11 @@ export async function runAgentTask(opts: RunAgentOptions): Promise<RunAgentResul
     ...(canUseUniversalVisualReport ? ["pilark_send_executive_report_wa"] : []),
     ...(canUseCustomPdf ? ["pilark_send_custom_pdf_wa"] : []),
     ...(canMessageTeamMember ? ["pilark_message_team_member_wa"] : []),
-    ...(canManageMemory ? ["agent_save_memory", "agent_forget_memory"] : []),
+    ...(canSaveMemory ? ["agent_save_memory"] : []),
+    ...(canForgetMemory ? ["agent_forget_memory"] : []),
   ];
   const EMPLOYEE_RESTRICTED_TOOLS = new Set([
+    "finance_get_odoo_director_snapshot",
     "finance_send_private_wa",
     "finance_send_executive_report_wa",
     "pilark_send_executive_report_wa",
@@ -479,6 +486,7 @@ export async function runAgentTask(opts: RunAgentOptions): Promise<RunAgentResul
     "odoo_accounting_overview",
     "odoo_audit_reimbursements",
     "odoo_read_records",
+    "odoo_execute_sensitive_action",
     "odoo_create_record",
     "odoo_update_record",
     "odoo_delete_record",
@@ -489,12 +497,12 @@ export async function runAgentTask(opts: RunAgentOptions): Promise<RunAgentResul
     "prf_send_official_pdf_wa",
     "prf_update_status",
   ]);
-  const MEMORY_TOOLS = new Set(["agent_save_memory", "agent_forget_memory"]);
   const baseFiltered = (agent.agent_key === "finance"
     ? baseAllowed.filter((n) => n !== "pilark_send_executive_report_wa")
     : baseAllowed
   ).filter((n) => {
-    if (!canManageMemory && MEMORY_TOOLS.has(n)) return false;
+    if (!canSaveMemory && n === "agent_save_memory") return false;
+    if (!canForgetMemory && n === "agent_forget_memory") return false;
     if ((isInternalOperationalEmployee || isResearchTeamChannel) && EMPLOYEE_RESTRICTED_TOOLS.has(n)) return false;
     return true;
   });

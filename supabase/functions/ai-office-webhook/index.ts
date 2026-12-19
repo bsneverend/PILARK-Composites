@@ -636,7 +636,6 @@ Deno.serve(async (req: Request) => {
         if (empRow?.employee_name) {
           const fullName = String(empRow.employee_name).trim();
           const firstName = fullName.split(/\s+/)[0] || fullName;
-          const operationalAgents = ALL_AI_AGENT_KEYS.filter((k) => k !== "finance");
           execMember = {
             phone: waId,
             name: fullName,
@@ -644,7 +643,7 @@ Deno.serve(async (req: Request) => {
             role: String(empRow.department || "Operational PILARK").trim(),
             role_type: "employee" as const,
             default_agent: "coo",
-            allowed_agents: [...operationalAgents],
+            allowed_agents: [...ALL_AI_AGENT_KEYS],
             odoo_employee_id: empRow.odoo_employee_id ?? null,
             odoo_partner_id: empRow.odoo_partner_id ?? null,
           };
@@ -757,9 +756,10 @@ Deno.serve(async (req: Request) => {
       const rosterTip =
         `Catatan tim internal: ${execMember.short_name} bisa kapan saja menyebut nama rekan divisi lain (Aria/COO, Clara/Finance, Rama/Sales, Nadia/CS, Dara/Ops & Inventory, Sinta/Admin & HR/GA, Kai/Content & R&D, Maya/Social Media) jika ingin berdiskusi langsung dengan divisi tersebut.`;
       const employeeCoordinationTip = !isManagementPrivilege
-        ? `\nMODE KOORDINASI TIM INTERNAL (KARYAWAN PILARK): Lawan bicara Anda saat ini adalah ${execMember.name} (${execMember.role} PILARK Composites), bukan Direksi/Finance Manager. ` +
-          `1) JAGA KERAHASIAAN: Dilarang membagikan saldo kas/bank perusahaan, laporan keuangan eksekutif, gaji, atau data sensitif manajemen.\n` +
-          `2) LAPOR BALIK OTOMATIS KE MANAJEMEN: Jika ${execMember.name} memberikan jawaban, info kontak prospek, update lapangan, atau konfirmasi atas permintaan yang sebelumnya berasal dari Direksi (Pak Bagus) atau Ibu Ayu, ucapkan terima kasih dengan hangat kepada ${execMember.name} DAN LANGSUNG teruskan ringkasan jawabannya ke Pak Bagus / Ibu Ayu lewat tool pilark_message_team_member_wa di giliran ini juga!`
+        ? `\nMODE KOORDINASI TIM INTERNAL (KARYAWAN OPERASIONAL PILARK): Lawan bicara Anda saat ini adalah ${execMember.name} (${execMember.role} PILARK Composites), bukan Director/Finance Manager.\n` +
+          `1) BOLEH (LAPORAN MASUK & REIMBURSEMENT): Anda boleh menerima laporan/catatan terkait operasional maupun laporan transaksi/pengeluaran dari ${execMember.name}, menyimpannya ke memori Anda (agent_save_memory, scope="agent"), mencatatnya sebagai draft baru di Odoo / Expense Center (odoo_manage_draft create_draft atau finance_create_expense_draft), serta membantu cek data reimbursement.\n` +
+          `2) DILARANG KERAS (DATA KEUANGAN PERUSAHAAN): JANGAN PERNAH memberikan laporan keuangan eksekutif, saldo/mutasi Bank Mandiri, Buku Besar/GL, AR/AP perusahaan, lampiran dokumen Odoo, atau membuat/menyetujui PRF kepada ${execMember.name}. Jika diminta, tolak dengan sopan & hangat dan sarankan konfirmasi ke Finance Manager atau Director.\n` +
+          `3) LAPOR BALIK OTOMATIS KE MANAJEMEN: Jika ${execMember.name} memberikan laporan penting atau jawaban atas permintaan Director (Pak Bagus) / Finance Manager (Ibu Ayu), ucapkan terima kasih hangat lalu teruskan ringkasannya ke beliau lewat pilark_message_team_member_wa di giliran ini juga!`
         : "";
       const universalVisualReportTip = !isManagementPrivilege || targetAgent === "finance"
         ? ""
