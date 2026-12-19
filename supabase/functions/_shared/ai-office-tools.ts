@@ -28,6 +28,7 @@ import {
   getFinanceManagerConfig,
   getExecutiveWaDirectory,
   normalizeWaPhone,
+  downloadMetaWhatsAppMedia,
 } from "./whatsapp.ts";
 import { generateResearchVisualReportPng } from "./research-visual-report.ts";
 import {
@@ -50,6 +51,7 @@ import {
   odooManageDraft,
   odooReadRecords,
   odooSearchAttachments,
+  odooUploadAttachment,
 } from "./odoo-client.ts";
 import {
   fetchZohoMessageContentAndAttachments,
@@ -78,6 +80,11 @@ export interface ToolContext {
   executiveName?: string;
   executiveFullName?: string;
   executiveOdooEmployeeId?: number | null;
+  mediaAttachment?: {
+    base64: string;
+    mimeType: string;
+    filename?: string | null;
+  } | null;
   researchTeamMember?: {
     id?: string | null;
     name: string;
@@ -5289,10 +5296,18 @@ export const PILARK_TOOLS: Record<string, ToolDeclaration> = {
             (customQuery && `${m.subject} ${m.fromAddress} ${m.summary}`.toLowerCase().includes(customQuery.toLowerCase())),
         );
 
+        const checkedAttachmentLogs: Array<Record<string, unknown>> = [];
         for (const msg of prioritized.slice(0, 6)) {
           const detail = await fetchZohoMessageContentAndAttachments(session, msg.folderId, msg.messageId);
           if (!detail.ok) continue;
-          const spreadsheetAtts = detail.attachments.filter((a) => /\.(xls|xlsx|csv)$/i.test(a.attachmentName));
+          const spreadsheetAtts = detail.attachments.filter((a) => /\.(xls|xlsx|csv|zip)$/i.test(a.attachmentName));
+          checkedAttachmentLogs.push({
+            subject: msg.subject,
+            from: msg.fromAddress || msg.sender,
+            att_info_status: detail.attInfoStatus,
+            all_attachment_names: detail.allAttachmentNames,
+            downloaded_spreadsheets: spreadsheetAtts.map((a) => ({ name: a.attachmentName, size: a.attachmentSize })),
+          });
           for (const att of spreadsheetAtts) {
             const parsed = parseKopraMandiriSpreadsheet(att.bytes, att.attachmentName);
             if (parsed.ok && (parsed.closingBalance !== null || parsed.transactions.length > 0)) {
@@ -5316,8 +5331,9 @@ export const PILARK_TOOLS: Record<string, ToolDeclaration> = {
             kopra_email_found: false,
             zoho_mailbox: zohoMailboxEmail,
             checked_recent_emails: zohoCheckedMessages,
+            checked_attachments: checkedAttachmentLogs,
             message:
-              `Zoho Mail (${zohoMailboxEmail}) sudah tersambung & dicek, tetapi belum ditemukan email laporan Bank Mandiri / Kopra yang berisi lampiran .XLS/.XLSX/.CSV. Pastikan Auto Report Kopra sudah ditujukan ke ${zohoMailboxEmail}, atau kirim langsung file .XLS/.CSV Kopra ke chat WhatsApp ini agar Clara langsung menelaah & membuat PDF rekonsiliasi.`,
+              `Zoho Mail (${zohoMailboxEmail}) sudah tersambung & dicek, tetapi belum ditemukan lampiran laporan Bank Mandiri / Kopra (.XLS/.XLSX/.CSV/.ZIP) yang valid untuk diparsing. Periksa checked_attachments untuk melihat nama lampiran yang ditemukan.`,
           };
         }
       }
@@ -5699,6 +5715,157 @@ export const PILARK_TOOLS: Record<string, ToolDeclaration> = {
         },
         executive_review_notes: executiveNotes,
         pdf_delivery: pdfResult,
+      };
+    },
+  },
+
+  odoo_upload_attachment: {
+    name: "odoo_upload_attachment",
+    description:
+      "UPLOAD WHATSAPP PDF / IMAGE DIRECTLY INTO ODOO 20 RECORD (MANAGEMENT / FINANCE MANAGER ONLY): Directly uploads a PDF invoice, receipt, transfer proof, or image received in this WhatsApp chat (either attached to the current message OR sent in one of the last 10 messages in this chat!) into Odoo 20 (ir.attachment) on account.move (Draft/Posted Invoice, Vendor Bill, Journal Entry), account.payment (Bank/Cash Payment), hr.expense, purchase.order, or sale.order. Also links the PDF as the main preview on account.move automatically!",
+    cms_module: "finance",
+    parameters: {
+      type: "OBJECT",
+      required: ["res_model", "res_id"],
+      properties: {
+        res_model: {
+          type: "STRING",
+          description: "Target Odoo model: 'account.move' (Invoices / Vendor Bills / Journals), 'account.payment' (Bank/Cash Payments), 'hr.expense', 'purchase.order', or 'sale.order'.",
+        },
+        res_id: {
+          type: "NUMBER",
+          description: "Exact numeric Odoo record ID (e.g. 11, 234).",
+        },
+        filename: {
+          type: "STRING",
+          description: "Optional desired filename or search hint (e.g. 'INVOICE PT PILAR.pdf'). If omitted, automatically picks the PDF/image on the current message or the most recent PDF/image sent in this WhatsApp chat.",
+        },
+        set_as_main: {
+          type: "BOOLEAN",
+          description: "Default TRUE. For account.move, also sets message_main_attachment_id so the PDF appears immediately in Odoo's split-screen preview.",
+        },
+      },
+    },
+    execute: async (args, ctx) => {
+      if (!isManagementCaller(ctx)) {
+        return {
+          ok: false,
+          error: "Upload lampiran langsung ke Odoo hanya diizinkan untuk Direksi dan Finance Manager PILARK.",
+        };
+      }
+      const resModel = String(args.res_model || "").trim();
+      const resId = Number(args.res_id || 0);
+      const filenameHint = args.filename ? String(args.filename).trim() : "";
+
+      let fileBase64 = "";
+      let fileMime = "";
+      let fileName = filenameHint || "";
+      let sourceNote = "";
+
+      // 1. Check current turn's WhatsApp attachment first
+      if (ctx.mediaAttachment?.base64) {
+        const curFn = String(ctx.mediaAttachment.filename || "").trim();
+        const hintMatchesCurrent =
+          !filenameHint ||
+          (curFn && curFn.toLowerCase().includes(filenameHint.toLowerCase())) ||
+          (/\.pdf$/i.test(filenameHint) && String(ctx.mediaAttachment.mimeType || "").includes("pdf"));
+        if (hintMatchesCurrent) {
+          fileBase64 = ctx.mediaAttachment.base64;
+          fileMime = ctx.mediaAttachment.mimeType || "application/pdf";
+          fileName = filenameHint || curFn || (fileMime.includes("pdf") ? "invoice.pdf" : "lampiran.jpg");
+          sourceNote = "current_whatsapp_message";
+        }
+      }
+
+      // 2. Fallback: look up most recent inbound PDF/image from this WhatsApp chat (within last 15 messages)
+      if (!fileBase64 && ctx.executiveWaPhone) {
+        const waPhone = normalizeWaPhone(ctx.executiveWaPhone);
+        const isFinManager = waPhone === getFinanceManagerConfig().phone || ctx.triggerSource === "finance_private_wa";
+        const table = isFinManager ? "finance_whatsapp_private_messages" : "executive_whatsapp_private_messages";
+        let q = ctx.adminDb
+          .from(table)
+          .select("message_type, message_text, raw_payload, created_at")
+          .eq("direction", "inbound")
+          .in("message_type", ["document", "image"])
+          .order("created_at", { ascending: false })
+          .limit(12);
+        if (!isFinManager) {
+          q = q.eq("wa_id", waPhone);
+        }
+        const { data: recentMediaRows } = await q;
+        const candidates = ((recentMediaRows || []) as Array<Record<string, unknown>>)
+          .map((r) => {
+            const payload = (r.raw_payload || {}) as Record<string, any>;
+            const mediaObj = payload.document || payload.image || null;
+            if (!mediaObj?.id) return null;
+            return {
+              mediaId: String(mediaObj.id),
+              mimeType: String(mediaObj.mime_type || (r.message_type === "document" ? "application/pdf" : "image/jpeg")),
+              filename: String(
+                mediaObj.filename ||
+                  (r.message_type === "document" ? "document.pdf" : "lampiran.jpg"),
+              ),
+              messageType: String(r.message_type || ""),
+              createdAt: String(r.created_at || ""),
+            };
+          })
+          .filter(Boolean) as Array<{
+          mediaId: string;
+          mimeType: string;
+          filename: string;
+          messageType: string;
+          createdAt: string;
+        }>;
+
+        const chosen =
+          (filenameHint
+            ? candidates.find(
+                (c) =>
+                  c.filename.toLowerCase().includes(filenameHint.toLowerCase()) ||
+                  (/pdf/i.test(filenameHint) && c.mimeType.toLowerCase().includes("pdf")),
+              )
+            : null) ||
+          candidates.find((c) => c.mimeType.toLowerCase().includes("pdf")) ||
+          candidates[0] ||
+          null;
+
+        if (chosen) {
+          try {
+            const dl = await downloadMetaWhatsAppMedia(chosen.mediaId);
+            if (dl.base64) {
+              fileBase64 = dl.base64;
+              fileMime = dl.mimeType || chosen.mimeType;
+              fileName = filenameHint || chosen.filename;
+              sourceNote = `recent_whatsapp_media (${chosen.filename}, ${chosen.createdAt})`;
+            }
+          } catch (dlErr) {
+            return {
+              ok: false,
+              error: `Gagal mengunduh file "${chosen.filename}" dari WhatsApp Meta API: ${dlErr instanceof Error ? dlErr.message : String(dlErr)}`,
+            };
+          }
+        }
+      }
+
+      if (!fileBase64) {
+        return {
+          ok: false,
+          error:
+            "Belum ditemukan lampiran PDF atau foto pada pesan ini maupun 12 pesan terakhir di chat WhatsApp ini. Mohon kirim file PDF/foto yang ingin diunggah ke Odoo terlebih dahulu.",
+        };
+      }
+
+      const upRes = await odooUploadAttachment({
+        res_model: resModel,
+        res_id: resId,
+        filename: fileName,
+        base64: fileBase64,
+        mimetype: fileMime,
+        set_as_main: args.set_as_main !== false,
+      });
+      return {
+        ...upRes,
+        media_source: sourceNote,
       };
     },
   },

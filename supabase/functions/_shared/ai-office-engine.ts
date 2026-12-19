@@ -466,6 +466,7 @@ export async function runAgentTask(opts: RunAgentOptions): Promise<RunAgentResul
   const extraPrivateTools = [
     ...(isExecPrivateChannel ? ["executive_send_private_wa"] : []),
     ...(canUsePrivateOdooAttachments || canUseScopedEmployeePrfAndDocs ? ["odoo_list_attachments", "odoo_send_attachment_wa"] : []),
+    ...(canUsePrivateOdooAttachments ? ["odoo_upload_attachment"] : []),
     ...(canUseExecutiveFinanceReport
       ? [
           "finance_send_executive_report_wa",
@@ -503,6 +504,7 @@ export async function runAgentTask(opts: RunAgentOptions): Promise<RunAgentResul
     "odoo_accounting_overview",
     "odoo_audit_reimbursements",
     "odoo_read_records",
+    "odoo_upload_attachment",
     "odoo_execute_sensitive_action",
     "odoo_create_record",
     "odoo_update_record",
@@ -604,6 +606,7 @@ OPERATIONAL & HUMAN-FIRST COMMUNICATION STANDARD (PILARK COMPOSITES):
     executiveName: opts.executiveName,
     executiveFullName: opts.executiveFullName,
     executiveOdooEmployeeId: opts.executiveOdooEmployeeId ?? null,
+    mediaAttachment: opts.mediaAttachment ?? null,
     researchTeamMember: opts.researchTeamMember ?? null,
     delegateFn: async (targetAgentKey, title, instruction, priority = "normal") => {
       if (depth >= 1) {

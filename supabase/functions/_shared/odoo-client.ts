@@ -746,6 +746,108 @@ export async function odooDownloadAttachmentBinary(attachmentId: number): Promis
   };
 }
 
+const UPLOADABLE_ODOO_MODELS = new Set([
+  "account.move",
+  "account.payment",
+  "hr.expense",
+  "purchase.order",
+  "sale.order",
+  "res.partner",
+]);
+
+export async function odooUploadAttachment(opts: {
+  res_model: string;
+  res_id: number;
+  filename: string;
+  base64: string;
+  mimetype?: string | null;
+  set_as_main?: boolean;
+}): Promise<Record<string, unknown>> {
+  const model = String(opts.res_model || "").trim();
+  const resId = Number(opts.res_id || 0);
+  if (!UPLOADABLE_ODOO_MODELS.has(model)) {
+    return {
+      ok: false,
+      error: `Model "${model}" tidak diizinkan untuk upload lampiran. Model valid: ${Array.from(UPLOADABLE_ODOO_MODELS).join(", ")}.`,
+    };
+  }
+  if (!Number.isInteger(resId) || resId <= 0) {
+    return { ok: false, error: "res_id harus berupa angka ID record Odoo yang valid." };
+  }
+  const cleanB64 = String(opts.base64 || "").replace(/^data:[^;]+;base64,/i, "").replace(/\s+/g, "");
+  if (!cleanB64) {
+    return { ok: false, error: "Konten file (base64) kosong." };
+  }
+  const filename = String(opts.filename || "document.pdf").trim().slice(0, 180) || "document.pdf";
+  const mimetype = String(opts.mimetype || "").trim() ||
+    (/\.pdf$/i.test(filename) ? "application/pdf" : /\.png$/i.test(filename) ? "image/png" : "image/jpeg");
+
+  // 1. Confirm target record exists in Odoo 20
+  const targetRows = normalizeOdooRecords(
+    await odooJson2(model, "search_read", {
+      domain: [["id", "=", resId]],
+      fields: ["id", "name"],
+      limit: 1,
+    }),
+  );
+  if (targetRows.length === 0) {
+    return { ok: false, error: `Record ${model} #${resId} tidak ditemukan di Odoo.` };
+  }
+  const targetName = String(targetRows[0]?.name || `${model} #${resId}`);
+
+  // 2. Create ir.attachment in Odoo 20
+  const vals: Record<string, unknown> = {
+    name: filename,
+    type: "binary",
+    datas: cleanB64,
+    res_model: model,
+    res_id: resId,
+    mimetype,
+  };
+  let created: unknown;
+  try {
+    created = await odooJson2("ir.attachment", "create", { vals_list: [vals] });
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    if (/Invalid field\s+['"]datas['"]/i.test(msg)) {
+      const altVals = { ...vals, raw: cleanB64 };
+      delete (altVals as any).datas;
+      created = await odooJson2("ir.attachment", "create", { vals_list: [altVals] });
+    } else {
+      throw err;
+    }
+  }
+  const attachmentId = Array.isArray(created) ? Number(created[0]) : Number(created);
+  if (!Number.isFinite(attachmentId) || attachmentId <= 0) {
+    return { ok: false, error: `Odoo gagal mengembalikan attachment ID baru (${JSON.stringify(created)}).` };
+  }
+
+  // 3. Best-effort link as main PDF viewer attachment on account.move (Invoices / Vendor Bills / Journals)
+  let linkedAsMain = false;
+  if (model === "account.move" && opts.set_as_main !== false) {
+    try {
+      await odooJson2("account.move", "write", {
+        ids: [resId],
+        vals: { message_main_attachment_id: attachmentId },
+      });
+      linkedAsMain = true;
+    } catch {
+      // Non-fatal: attachment is still attached to the record's paperclip & documents panel
+    }
+  }
+
+  return {
+    ok: true,
+    attachment_id: attachmentId,
+    filename,
+    mimetype,
+    res_model: model,
+    res_id: resId,
+    res_name: targetName,
+    linked_as_main_preview: linkedAsMain,
+  };
+}
+
 // ============================================================================
 // DETERMINISTIC CROSS-MODULE REIMBURSEMENT RECONCILIATION (hr.expense + account.move)
 // ============================================================================

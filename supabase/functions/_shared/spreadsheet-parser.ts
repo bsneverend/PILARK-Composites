@@ -122,26 +122,45 @@ export function parseKopraMandiriSpreadsheet(
   filename: string,
   mimeType = "",
 ): ParsedKopraMandiriReport {
-  const lowerName = String(filename || "").toLowerCase();
+  let effectiveBytes = bytes;
+  let effectiveFilename = filename;
+  const lowerNameInit = String(filename || "").toLowerCase();
+
+  // Auto-extract .xls/.xlsx/.csv inside Kopra .zip download archive
+  if (lowerNameInit.endsWith(".zip") || (bytes.length >= 4 && bytes[0] === 0x50 && bytes[1] === 0x4b && !lowerNameInit.endsWith(".xlsx"))) {
+    try {
+      const unzipped = unzipSync(bytes);
+      const innerName = Object.keys(unzipped).find((k) => /\.(xls|xlsx|csv)$/i.test(k) && !k.startsWith("__MACOSX"));
+      if (innerName && unzipped[innerName]) {
+        effectiveBytes = unzipped[innerName];
+        effectiveFilename = innerName.split("/").pop() || innerName;
+      }
+    } catch {
+      // Not a plain zip archive (might be an .xlsx) — fall through
+    }
+  }
+
+  const lowerName = String(effectiveFilename || "").toLowerCase();
   const lowerMime = String(mimeType || "").toLowerCase();
 
   let sheets: Array<{ name: string; rows: unknown[][] }> = [];
   try {
     if (lowerName.endsWith(".csv") || lowerMime.includes("csv") || lowerMime.includes("text/plain")) {
-      const txt = new TextDecoder().decode(bytes.slice(0, 400_000));
-      const wb = XLSX.read(txt, { type: "string" });
+      const txt = new TextDecoder().decode(effectiveBytes.slice(0, 400_000));
+      // raw: true keeps DD/MM/YYYY dates verbatim (prevents SheetJS from misparsing 03/11/2026 as March 11!)
+      const wb = XLSX.read(txt, { type: "string", raw: true });
       sheets = wb.SheetNames.slice(0, 4).map((name) => ({
         name,
         rows: XLSX.utils.sheet_to_json(wb.Sheets[name], { header: 1, raw: true, defval: "" }) as unknown[][],
       }));
     } else {
-      sheets = readTabularRowsViaSheetJs(bytes);
+      sheets = readTabularRowsViaSheetJs(effectiveBytes);
     }
   } catch (err) {
     return {
       ok: false,
       reportKind: "generic_spreadsheet",
-      filename,
+      filename: effectiveFilename,
       reportDate: null,
       reportTime: null,
       companyName: null,
@@ -159,7 +178,7 @@ export function parseKopraMandiriSpreadsheet(
       totalDebit: 0,
       transactions: [],
       rawRowsPreview: [],
-      error: `Gagal membaca file "${filename}": ${err instanceof Error ? err.message : String(err)}`,
+      error: `Gagal membaca file "${effectiveFilename}": ${err instanceof Error ? err.message : String(err)}`,
     };
   }
 
@@ -186,6 +205,13 @@ export function parseKopraMandiriSpreadsheet(
   let headerRowIdx = -1;
   let colMap: Record<string, number> = {};
 
+  const isDebitColHeader = (h: string): boolean =>
+    /^(debit|debet|dr|debit\s*amount|amount\s*debit|mutasi\s*debet|mutasi\s*debit)$/i.test(h.trim());
+  const isCreditColHeader = (h: string): boolean =>
+    /^(credit|kredit|cr|credit\s*amount|amount\s*credit|mutasi\s*kredit|mutasi\s*credit)$/i.test(h.trim());
+  const isSignedAmountColHeader = (h: string): boolean =>
+    /^(transaction\s*amount|trx\s*amount|amount|nominal)$/i.test(h.trim());
+
   for (let i = 0; i < allRows.length; i++) {
     const row = allRows[i].map((c) => String(c ?? "").trim());
     const nonEmpty = row.filter(Boolean);
@@ -195,52 +221,101 @@ export function parseKopraMandiriSpreadsheet(
 
     if (/balance\s*history|total\s*asset\s*amount/i.test(joined)) isBalanceHistory = true;
 
-    // Extract key-value header metadata
-    for (let c = 0; c < row.length; c++) {
-      const cell = row[c];
-      const nextVal = row[c + 1] === ":" ? row[c + 2] : row[c + 1];
-      if (!cell) continue;
-      if (/^date$/i.test(cell) && nextVal && !reportDate) reportDate = normalizeKopraDate(nextVal);
-      if (/^time$/i.test(cell) && nextVal && !reportTime) reportTime = nextVal;
-      if (/^company$/i.test(cell) && nextVal && !companyName) companyName = nextVal;
-      if (/^account\s*no\.?$/i.test(cell) && nextVal && !accountNo && /^\d{8,20}$/.test(nextVal.replace(/\s+/g, ""))) {
-        accountNo = nextVal.replace(/\s+/g, "");
-      }
-      if (/^opening\s*balance|saldo\s*awal/i.test(cell) && nextVal) {
-        const v = parseFlexibleIdrNumber(nextVal);
-        if (v !== null) openingBalance = v;
-      }
-      if (/^closing\s*balance|ending\s*balance|saldo\s*akhir|total\s*asset\s*amount/i.test(cell) && nextVal) {
-        const v = parseFlexibleIdrNumber(nextVal);
-        if (v !== null) closingBalance = v;
+    // Extract key-value header metadata (only BEFORE the table header row!)
+    if (headerRowIdx === -1) {
+      for (let c = 0; c < row.length; c++) {
+        const cell = row[c];
+        if (!cell) continue;
+        let nextVal = "";
+        for (let k = c + 1; k <= Math.min(c + 3, row.length - 1); k++) {
+          if (row[k] && row[k] !== ":") {
+            nextVal = row[k];
+            break;
+          }
+        }
+        if (/^date$/i.test(cell) && nextVal && !reportDate) reportDate = normalizeKopraDate(nextVal);
+        if (/^period$/i.test(cell) && nextVal && !reportDate) {
+          const toMatch = nextVal.match(/to\s+(.+)$/i);
+          reportDate = normalizeKopraDate(toMatch ? toMatch[1].trim() : nextVal);
+        }
+        if (/^time$/i.test(cell) && nextVal && !reportTime) reportTime = nextVal;
+        if (/^company$/i.test(cell) && nextVal && !companyName) companyName = nextVal;
+        if (/^account\s*(no\.?|number)$/i.test(cell) && nextVal && !accountNo) {
+          const digits = nextVal.replace(/[^\d]/g, "");
+          if (digits.length >= 10 && digits.length <= 20) accountNo = digits;
+          const namePart = nextVal.split("-").slice(1).join("-").trim();
+          if (namePart && !accountName) accountName = namePart;
+        }
+        if (/^opening\s*balance|saldo\s*awal/i.test(cell) && nextVal) {
+          const v = parseFlexibleIdrNumber(nextVal);
+          if (v !== null) openingBalance = v;
+        }
+        if (/^closing\s*balance|ending\s*balance|saldo\s*akhir|total\s*asset\s*amount/i.test(cell) && nextVal) {
+          const v = parseFlexibleIdrNumber(nextVal);
+          if (v !== null) closingBalance = v;
+        }
       }
     }
 
-    // Detect table header row (Account Balances OR Account Statement)
-    const lowerCells = row.map((x) => x.toLowerCase());
-    if (
-      headerRowIdx === -1 &&
-      ((lowerCells.some((x) => x.includes("available balance")) && lowerCells.some((x) => x.includes("account no"))) ||
-        (lowerCells.some((x) => x.includes("debit") || x.includes("credit")) &&
-          lowerCells.some((x) => x.includes("date") || x.includes("tanggal") || x.includes("description") || x.includes("remark"))))
-    ) {
+    // Detect table header row (Account Balances OR Account Statement OR Kopra Advance Statement)
+    const lowerCells = row.map((x) => x.toLowerCase().replace(/\s+/g, " ").trim());
+    const isBalanceTableHeader =
+      lowerCells.some((x) => x.includes("available balance")) &&
+      lowerCells.some((x) => x.includes("account no"));
+    const isStatementTableHeader =
+      (lowerCells.some(isDebitColHeader) ||
+        lowerCells.some(isCreditColHeader) ||
+        lowerCells.some(isSignedAmountColHeader)) &&
+      lowerCells.some(
+        (x) =>
+          x === "date" ||
+          x.includes("posting date") ||
+          x.includes("effective date") ||
+          x.includes("transaction date") ||
+          x.includes("value date") ||
+          x.includes("tanggal") ||
+          x.includes("remark") ||
+          x.includes("description") ||
+          x.includes("uraian"),
+      );
+
+    if (headerRowIdx === -1 && (isBalanceTableHeader || isStatementTableHeader)) {
       headerRowIdx = i;
       lowerCells.forEach((h, idx) => {
         if (h.includes("available balance")) colMap.availableBalance = idx;
         else if (h.includes("hold amount")) colMap.holdAmount = idx;
         else if (h.includes("current balance")) colMap.currentBalance = idx;
-        else if (h.includes("account no")) colMap.accountNo = idx;
-        else if (h.includes("account name")) colMap.accountName = idx;
+        else if (h.includes("opening") && (h.includes("ledger") || h.includes("ladger") || h.includes("balance"))) colMap.openingBalanceCol = idx;
+        else if ((h.includes("closing") || h.includes("ending")) && (h.includes("ledger") || h.includes("ladger") || h.includes("balance"))) colMap.closingBalanceCol = idx;
+        else if (h.includes("corporate name")) colMap.companyName = idx;
+        else if ((h.includes("account no") || h.includes("account number")) && !h.includes("beneficiary")) colMap.accountNo = idx;
+        else if (h.includes("account name") && !h.includes("beneficiary")) colMap.accountName = idx;
         else if (h.includes("account type")) colMap.accountType = idx;
-        else if (h.includes("branch")) colMap.branch = idx;
+        else if (h.includes("branch name") || h === "branch") colMap.branch = idx;
         else if (h.includes("currency")) colMap.currency = idx;
-        else if (h.includes("value date") || h.includes("val date")) colMap.valueDate = idx;
-        else if ((h === "date" || h.includes("posting date") || h.includes("transaction date") || h.includes("tanggal")) && colMap.date == null) colMap.date = idx;
-        else if (h.includes("description") || h.includes("remark") || h.includes("uraian") || h.includes("keterangan") || h.includes("narrative")) colMap.description = idx;
-        else if (h.includes("ref") || h.includes("cheque") || h.includes("voucher")) colMap.reference = idx;
-        else if (h.includes("debit") || h === "dr") colMap.debit = idx;
-        else if (h.includes("credit") || h === "cr") colMap.credit = idx;
-        else if (h.includes("balance") || h.includes("saldo")) colMap.balance = idx;
+        else if (h.includes("effective date") || h.includes("value date") || h.includes("val date") || h.includes("val. date")) colMap.valueDate = idx;
+        else if (
+          (h === "date" || h.includes("posting date") || h.includes("transaction date") || h.includes("tanggal")) &&
+          colMap.date == null
+        ) {
+          colMap.date = idx;
+        } else if (h.includes("transaction description") || h === "description" || h.includes("uraian") || h.includes("narrative")) {
+          colMap.description = idx;
+        } else if (h === "remark" || h.includes("keterangan")) {
+          colMap.remark = idx;
+        } else if (h.includes("beneficiary account name") || h.includes("beneficiary name")) {
+          colMap.beneficiaryName = idx;
+        } else if (h.includes("customer ref")) {
+          colMap.customerRef = idx;
+        } else if (h.includes("bank ref") || h.includes("ref") || h.includes("cheque") || h.includes("voucher")) {
+          if (colMap.reference == null) colMap.reference = idx;
+        } else if (isSignedAmountColHeader(h)) {
+          colMap.signedAmount = idx;
+        } else if (isDebitColHeader(h)) colMap.debit = idx;
+        else if (isCreditColHeader(h)) colMap.credit = idx;
+        else if ((h === "balance" || h.includes("running balance") || h.includes("saldo")) && colMap.balance == null) {
+          colMap.balance = idx;
+        }
       });
       continue;
     }
@@ -262,24 +337,61 @@ export function parseKopraMandiriSpreadsheet(
           currentBalance = cu ?? av;
           if (closingBalance === null) closingBalance = currentBalance;
         }
-      } else if (colMap.debit != null || colMap.credit != null) {
-        // Account Statement transaction row
+      } else if (colMap.signedAmount != null || colMap.debit != null || colMap.credit != null) {
+        // Account Statement transaction row (supports BOTH Kopra Advance signed Transaction Amount AND standard Debit/Credit)
+        if (colMap.companyName != null && row[colMap.companyName] && !companyName) companyName = row[colMap.companyName];
+        if (colMap.accountNo != null && row[colMap.accountNo] && !accountNo) accountNo = row[colMap.accountNo].replace(/[^\d]/g, "") || row[colMap.accountNo];
+        if (colMap.accountName != null && row[colMap.accountName] && !accountName) accountName = row[colMap.accountName];
+        if (colMap.accountType != null && row[colMap.accountType] && !accountType) accountType = row[colMap.accountType];
+        if (colMap.branch != null && row[colMap.branch] && !branch) branch = row[colMap.branch];
+        if (colMap.currency != null && row[colMap.currency]) currency = row[colMap.currency];
+        if (colMap.openingBalanceCol != null && openingBalance === null) {
+          const ob = parseFlexibleIdrNumber(allRows[i][colMap.openingBalanceCol]);
+          if (ob !== null) openingBalance = ob;
+        }
+        if (colMap.closingBalanceCol != null) {
+          const cb = parseFlexibleIdrNumber(allRows[i][colMap.closingBalanceCol]);
+          if (cb !== null) closingBalance = cb;
+        }
+
         const rawDate = colMap.date != null ? allRows[i][colMap.date] : allRows[i][0];
         const dt = normalizeKopraDate(rawDate);
-        const dr = colMap.debit != null ? Math.abs(parseFlexibleIdrNumber(allRows[i][colMap.debit]) || 0) : 0;
-        const cr = colMap.credit != null ? Math.abs(parseFlexibleIdrNumber(allRows[i][colMap.credit]) || 0) : 0;
+        let dr = 0;
+        let cr = 0;
+        if (colMap.signedAmount != null) {
+          const signed = parseFlexibleIdrNumber(allRows[i][colMap.signedAmount]);
+          if (signed !== null) {
+            if (signed < 0) dr = Math.abs(signed);
+            else if (signed > 0) cr = signed;
+          }
+        } else {
+          dr = colMap.debit != null ? Math.abs(parseFlexibleIdrNumber(allRows[i][colMap.debit]) || 0) : 0;
+          cr = colMap.credit != null ? Math.abs(parseFlexibleIdrNumber(allRows[i][colMap.credit]) || 0) : 0;
+        }
         const bal = colMap.balance != null ? parseFlexibleIdrNumber(allRows[i][colMap.balance]) : null;
-        const desc = colMap.description != null ? row[colMap.description] : nonEmpty.slice(1).join(" ");
+        const mainDesc = colMap.description != null ? row[colMap.description].replace(/\|\|\|/g, " · ").replace(/\s+/g, " ").trim() : "";
+        const remarkStr = colMap.remark != null ? row[colMap.remark].replace(/\s+/g, " ").trim() : "";
+        const benName = colMap.beneficiaryName != null ? row[colMap.beneficiaryName].trim() : "";
+        const custRef = colMap.customerRef != null ? row[colMap.customerRef].trim() : "";
+        const descParts = [
+          benName && !mainDesc.toLowerCase().includes(benName.toLowerCase()) ? benName : "",
+          mainDesc,
+          remarkStr && remarkStr !== "0" && !mainDesc.includes(remarkStr) ? remarkStr : "",
+          custRef && !remarkStr.includes(custRef) ? `Ref: ${custRef}` : "",
+        ].filter(Boolean);
+        const desc = descParts.join(" — ") || nonEmpty.slice(1).join(" ");
         const ref = colMap.reference != null ? (row[colMap.reference] || null) : null;
-        if ((dr > 0 || cr > 0) && !/total|opening\s*balance|closing\s*balance|saldo\s*awal|saldo\s*akhir/i.test(desc)) {
+
+        if ((dr > 0 || cr > 0) && !/^(total|grand total|opening\s*balance|closing\s*balance|saldo\s*awal|saldo\s*akhir)/i.test(desc)) {
           totalDebit += dr;
           totalCredit += cr;
           if (bal !== null) closingBalance = bal;
+          if (dt && (!reportDate || dt > reportDate)) reportDate = dt;
           transactions.push({
             date: dt || reportDate || "",
             valueDate: colMap.valueDate != null ? normalizeKopraDate(allRows[i][colMap.valueDate]) : null,
             description: desc || "Mutasi Bank Mandiri",
-            reference: ref,
+            reference: ref && ref !== "-" ? ref : null,
             debit: dr,
             credit: cr,
             amountSigned: Math.round((cr - dr) * 100) / 100,
@@ -287,6 +399,15 @@ export function parseKopraMandiriSpreadsheet(
           });
         }
       }
+    }
+  }
+
+  // If Opening Balance is known and Kopra CSV has rows, compute true end-of-statement balance when Current/Closing Ledger differs due to intraday lag
+  if (transactions.length > 0 && openingBalance !== null) {
+    const computedEnding = Math.round((openingBalance + totalCredit - totalDebit) * 100) / 100;
+    if (closingBalance === null || Math.abs(closingBalance - computedEnding) > 1) {
+      // Keep computed statement ending balance as closingBalance for exact period audit!
+      closingBalance = computedEnding;
     }
   }
 

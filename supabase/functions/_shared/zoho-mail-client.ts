@@ -194,13 +194,20 @@ export async function fetchZohoMessageContentAndAttachments(
   session: ZohoMailSession,
   folderId: string,
   messageId: string,
-): Promise<{ ok: boolean; plainText: string; attachments: ZohoMailAttachmentFile[]; error?: string }> {
+): Promise<{
+  ok: boolean;
+  plainText: string;
+  attachments: ZohoMailAttachmentFile[];
+  allAttachmentNames: string[];
+  attInfoStatus: number;
+  error?: string;
+}> {
   const baseMsgUrl = `${session.apiBase}/api/accounts/${encodeURIComponent(session.accountId)}/folders/${encodeURIComponent(folderId)}/messages/${encodeURIComponent(messageId)}`;
   const [contentRes, attInfoRes] = await Promise.all([
     fetch(`${baseMsgUrl}/content`, {
       headers: { Authorization: `Zoho-oauthtoken ${session.accessToken}` },
     }),
-    fetch(`${baseMsgUrl}/attachmentinfo`, {
+    fetch(`${baseMsgUrl}/attachmentinfo?includeInline=true`, {
       headers: { Authorization: `Zoho-oauthtoken ${session.accessToken}` },
     }),
   ]);
@@ -218,16 +225,22 @@ export async function fetchZohoMessageContentAndAttachments(
     .slice(0, 8000);
 
   const attJson = await attInfoRes.json().catch(() => ({}));
-  const attList = Array.isArray(attJson?.data?.attachments) ? attJson.data.attachments : [];
+  const attList = Array.isArray(attJson?.data?.attachments)
+    ? attJson.data.attachments
+    : Array.isArray(attJson?.data)
+    ? attJson.data
+    : [];
+  const allAttachmentNames: string[] = [];
   const attachments: ZohoMailAttachmentFile[] = [];
 
-  for (const a of attList.slice(0, 6)) {
+  for (const a of attList.slice(0, 8)) {
     const attId = String(a?.attachmentId || "");
-    const attName = String(a?.attachmentName || "attachment");
-    const attSize = Number(a?.attachmentSize || 0);
-    if (!attId || attSize > 12 * 1024 * 1024) continue;
-    // Only download spreadsheet / statement / text attachments
-    if (!/\.(xls|xlsx|csv|txt|mt940|sta|pdf)$/i.test(attName)) continue;
+    const attName = String(a?.attachmentName || a?.name || "attachment");
+    const attSize = Number(a?.attachmentSize || a?.size || 0);
+    allAttachmentNames.push(attName);
+    if (!attId || attSize > 16 * 1024 * 1024) continue;
+    // Download spreadsheet, zip archive, statement, or pdf attachments
+    if (!/\.(xls|xlsx|csv|zip|txt|mt940|sta|pdf)$/i.test(attName)) continue;
     const binRes = await fetch(
       `${baseMsgUrl}/attachments/${encodeURIComponent(attId)}`,
       { headers: { Authorization: `Zoho-oauthtoken ${session.accessToken}` } },
@@ -242,5 +255,11 @@ export async function fetchZohoMessageContentAndAttachments(
     });
   }
 
-  return { ok: true, plainText, attachments };
+  return {
+    ok: true,
+    plainText,
+    attachments,
+    allAttachmentNames,
+    attInfoStatus: attInfoRes.status,
+  };
 }

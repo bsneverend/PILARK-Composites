@@ -444,6 +444,61 @@ Deno.serve(async (req: Request) => {
       });
     }
 
+    if (channel === "test_kopra_zoho" && isValidServiceBearer) {
+      const { getZohoMailSession, searchZohoMailMessages, fetchZohoMessageContentAndAttachments } = await import("../_shared/zoho-mail-client.ts");
+      const { parseKopraMandiriSpreadsheet } = await import("../_shared/spreadsheet-parser.ts");
+      const sessRes = await getZohoMailSession(adminDb, String(body?.mailbox || "finance@pilarkomposit.com"));
+      if (!sessRes.ok || !sessRes.session) {
+        return new Response(JSON.stringify({ ok: false, error: sessRes.error }), {
+          status: 200,
+          headers: { ...corsHeaders, "Content-Type": "application/json" },
+        });
+      }
+      const session = sessRes.session;
+      const listRes = await searchZohoMailMessages(session, { limit: 10 });
+      const inspected: Array<Record<string, unknown>> = [];
+      for (const m of (listRes.messages || []).slice(0, 4)) {
+        const detail = await fetchZohoMessageContentAndAttachments(session, m.folderId, m.messageId);
+        const parsedResults = detail.attachments
+          .filter((a) => /\.(xls|xlsx|csv|zip)$/i.test(a.attachmentName))
+          .map((a) => {
+            const p = parseKopraMandiriSpreadsheet(a.bytes, a.attachmentName);
+            const rawTextHead = a.attachmentName.toLowerCase().endsWith(".csv")
+              ? new TextDecoder().decode(a.bytes.slice(0, 4000)).split(/\r?\n/).filter((l) => l.trim()).slice(0, 6)
+              : [];
+            return {
+              attachment_name: a.attachmentName,
+              size: a.attachmentSize,
+              ok: p.ok,
+              reportKind: p.reportKind,
+              reportDate: p.reportDate,
+              accountNo: p.accountNo,
+              openingBalance: p.openingBalance,
+              closingBalance: p.closingBalance,
+              txCount: p.transactions.length,
+              totalDebit: p.totalDebit,
+              totalCredit: p.totalCredit,
+              sampleTx: p.transactions.slice(0, 3),
+              rawTextHead,
+              error: p.error || null,
+            };
+          });
+        inspected.push({
+          subject: m.subject,
+          from: m.fromAddress || m.sender,
+          receivedWib: m.receivedWib,
+          hasAttachment: m.hasAttachment,
+          attInfoStatus: detail.attInfoStatus,
+          allAttachmentNames: detail.allAttachmentNames,
+          parsedResults,
+        });
+      }
+      return new Response(JSON.stringify({ ok: true, mailbox: session.mailboxEmail, messages: inspected }), {
+        status: 200,
+        headers: { ...corsHeaders, "Content-Type": "application/json" },
+      });
+    }
+
     const resolveRecordMedia = async (): Promise<{
       mediaAttachment: { base64: string; mimeType: string; filename?: string | null } | null;
       spreadsheetText: string | null;
@@ -578,9 +633,9 @@ Deno.serve(async (req: Request) => {
           `  - DILARANG mengirim draft_reimbursements saat ditanya pengeluaran bank/rekening, dan JANGAN pernah passing "finance_snapshot" ke finance_send_executive_report_wa!\n` +
           `• REKONSILIASI BANK MANDIRI (KOPRA BY MANDIRI VIA ZOHO MAIL / FILE EXCEL WA): Anda BISA langsung membaca laporan Bank Mandiri Kopra (.xls/.xlsx/.csv) dari Zoho Mail khusus Finance (finance@pilarkomposit.com) ATAU dari file Kopra yang dikirim langsung di chat WhatsApp menggunakan tool finance_sync_mandiri_zoho_mail! Tool ini otomatis menelaah saldo real Kopra vs saldo buku Bank Mandiri di Odoo 20, mencocokkan mutasi baris per baris (jika format Account Statement), menyinkronkan mutasi ke CMS bank_transactions, dan LANGSUNG mencetak + mengirim Laporan Rekonsiliasi Eksekutif PDF standar PILARK (set send_pdf=true)! Jika menerima file Kopra langsung di WhatsApp, panggil finance_sync_mandiri_zoho_mail(source_mode="manual_data", send_pdf=true, ...) dengan angka saldo/mutasi hasil ekstraksi file agar laporan PDF rekonsiliasi standar PILARK langsung terkirim.\n` +
           `• PAYMENT REQUEST FORM (PRF) RESMI PILARK: Anda BISA langsung membantu membuat, mengedit Draft, mencari, dan mencetak PDF resmi Payment Request Form (PRF) di CMS (prf_list_and_search, prf_create_or_update_draft, prf_send_official_pdf_wa, prf_update_status)! Penomoran PRF otomatis mengikuti urutan resmi Document Register bersama PO & Quotation (format PRF.XXX.DDMM.YY), mendukung pembayaran berbasis PO (DP/Pelunasan) maupun Non-PO (tagihan/jasa/operasional), dan langsung muncul di CMS Expense Center & Document Register. Begitu Draft PRF dibuat, LANGSUNG kirim PDF resminya via prf_send_official_pdf_wa(format="pdf"). Untuk mengubah status ke Approved/Paid, tunggu persetujuan eksplisit dari ${managerName} atau Direksi.\n` +
-          `• DOKUMEN & LAMPIRAN SPESIFIK ODOO: Jika ${managerName} meminta 1 dokumen/scan/PDF/faktur/PO/bukti bayar tertentu di Odoo, WAJIB panggil odoo_list_attachments lalu kirim file ASLINYA via odoo_send_attachment_wa.\n` +
-          `• DILARANG MENUNDA ("Sebentar ya Bu saya cek dulu") atau mengaku sudah mengirim file jika tool pengiriman belum benar-benar sukses (ok=true)!\n` +
-          `Akses Odoo 3 Tingkat aktif: (1) odoo_accounting_overview / odoo_audit_reimbursements / finance_sync_mandiri_zoho_mail / odoo_read_records / odoo_list_attachments / finance_send_executive_report_wa / pilark_send_executive_report_wa / prf_list_and_search / prf_send_official_pdf_wa / finance_get_odoo_director_snapshot / finance_get_expense_inputs, (2) odoo_manage_draft & prf_create_or_update_draft untuk buat/edit Draft, (3) odoo_execute_sensitive_action & prf_update_status untuk aksi sensitif (Post/Approve/Pay/Cancel/Delete) wajib persetujuan eksplisit.${pendingNote}\n` +
+          `• DOKUMEN & LAMPIRAN SPESIFIK ODOO (DOWNLOAD & UPLOAD LANGSUNG): Jika ${managerName} meminta 1 dokumen/scan/PDF/faktur/PO/bukti bayar tertentu di Odoo, WAJIB panggil odoo_list_attachments lalu kirim file ASLINYA via odoo_send_attachment_wa. SEBALIKNYA, jika ${managerName} mengirim PDF/foto invoice/kwitansi/bukti transfer di WhatsApp (baik di pesan ini maupun beberapa pesan sebelumnya) dan meminta mengunggah/melampirkannya ke Draft Invoice, Vendor Bill, Jurnal (account.move), Bank Payment (account.payment), atau Expense di Odoo → LANGSUNG panggil odoo_upload_attachment(res_model, res_id, filename) agar file langsung terunggah ke ir.attachment Odoo!\n` +
+          `• DILARANG MENUNDA ("Sebentar ya Bu saya cek dulu") atau mengaku sudah mengirim/mengunggah file jika tool belum benar-benar sukses (ok=true)!\n` +
+          `Akses Odoo 3 Tingkat aktif: (1) odoo_accounting_overview / odoo_audit_reimbursements / finance_sync_mandiri_zoho_mail / odoo_read_records / odoo_list_attachments / odoo_upload_attachment / finance_send_executive_report_wa / pilark_send_executive_report_wa / prf_list_and_search / prf_send_official_pdf_wa / finance_get_odoo_director_snapshot / finance_get_expense_inputs, (2) odoo_manage_draft & prf_create_or_update_draft untuk buat/edit Draft, (3) odoo_execute_sensitive_action & prf_update_status untuk aksi sensitif (Post/Approve/Pay/Cancel/Delete) wajib persetujuan eksplisit.${pendingNote}\n` +
           `Kirim balasan 1 kali saja via finance_send_private_wa (message_kind="reply") kecuali sudah mengirim laporan/file lengkap dengan caption jelas via finance_send_executive_report_wa, prf_send_official_pdf_wa, pilark_send_executive_report_wa, atau odoo_send_attachment_wa.`,
       });
 
@@ -783,7 +838,7 @@ Deno.serve(async (req: Request) => {
           (isManagementPrivilege ? ` Jika meminta dokumen PDF resmi R&D & katalog, gunakan pilark_send_executive_report_wa (report_type="rd_catalog_schedule", format="pdf").` : "")
         : "";
       const odooAttachmentTip = isManagementPrivilege && ["finance", "ops", "sales", "admin_ga", "coo"].includes(targetAgent)
-        ? `\nDOKUMEN & LAMPIRAN ODOO (WAJIB PATUH): Jika ${execMember.short_name} bertanya apakah ada file/scan/PDF/faktur/PO/bukti bayar di Odoo atau meminta dikirimkan dokumennya, WAJIB panggil odoo_list_attachments (otomatis mencari lintas Bill/Invoice/Jurnal, PO, SO, Expense, dan Payment dalam 1 panggilan!) lalu kirim file PDF/gambar ASLINYA ke WhatsApp via odoo_send_attachment_wa. DILARANG KERAS menunda ("sebentar saya cek/download dulu") atau mengaku sudah mengirim file jika belum dieksekusi dengan ok=true!`
+        ? `\nDOKUMEN & LAMPIRAN ODOO (DOWNLOAD & UPLOAD LANGSUNG — WAJIB PATUH): Jika ${execMember.short_name} bertanya apakah ada file/scan/PDF/faktur/PO/bukti bayar di Odoo atau meminta dikirimkan dokumennya, WAJIB panggil odoo_list_attachments lalu kirim file ASLINYA via odoo_send_attachment_wa. SEBALIKNYA, jika ${execMember.short_name} mengirim PDF/foto invoice/kwitansi/bukti transfer di WhatsApp (baik di pesan ini maupun pesan sebelumnya) dan meminta mengunggah/melampirkannya ke Draft Invoice, Vendor Bill, Jurnal (account.move), Bank Payment (account.payment), Expense, atau PO/SO di Odoo → LANGSUNG panggil odoo_upload_attachment(res_model, res_id, filename)! DILARANG KERAS menunda atau mengaku sudah mengirim/mengunggah file jika tool belum dieksekusi dengan ok=true!`
         : "";
       const financeReportTip = isManagementPrivilege && ["finance", "coo"].includes(targetAgent)
         ? `\nKONTROL PENUH SELURUH ODOO 20 ACCOUNTING & LEDGER (WAJIB AKURAT 100% — ZERO BLIND SPOTS):\n` +
