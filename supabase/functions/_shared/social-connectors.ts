@@ -62,13 +62,14 @@ export function getSocialConnectorStatus(): Record<"youtube" | "instagram" | "ti
   if (!Deno.env.get("META_IG_ACCESS_TOKEN")) igMissing.push("META_IG_ACCESS_TOKEN");
   if (!Deno.env.get("META_IG_USER_ID")) igMissing.push("META_IG_USER_ID");
 
+  const zernioKey = Boolean((Deno.env.get("ZERNIO_API_KEY") || "").trim());
   const ttClientKey = Boolean(Deno.env.get("TIKTOK_CLIENT_KEY"));
   const ttClientSecret = Boolean(Deno.env.get("TIKTOK_CLIENT_SECRET"));
   const ttEnvToken = Boolean(Deno.env.get("TIKTOK_ACCESS_TOKEN"));
   const ttOauthReady = ttClientKey && ttClientSecret;
   const ttMissing: string[] = [];
-  if (!ttEnvToken && !ttClientKey) ttMissing.push("TIKTOK_CLIENT_KEY");
-  if (!ttEnvToken && !ttClientSecret) ttMissing.push("TIKTOK_CLIENT_SECRET");
+  if (!zernioKey && !ttEnvToken && !ttClientKey) ttMissing.push("ZERNIO_API_KEY");
+  if (!zernioKey && !ttEnvToken && !ttClientSecret) ttMissing.push("TIKTOK_CLIENT_SECRET");
 
   return {
     youtube: {
@@ -88,10 +89,12 @@ export function getSocialConnectorStatus(): Record<"youtube" | "instagram" | "ti
     tiktok: {
       platform: "tiktok",
       handle: "@pilark.composites",
-      connected: ttEnvToken,
-      oauth_ready: ttOauthReady,
-      missing_secrets: ttMissing,
-      capabilities: ["TikTok Login Kit", "Direct Post Video (PULL_FROM_URL)", "Photo Mode Carousel"],
+      connected: zernioKey || ttEnvToken,
+      oauth_ready: zernioKey || ttOauthReady,
+      missing_secrets: zernioKey ? [] : ttMissing,
+      capabilities: zernioKey
+        ? ["Direct Auto-Post Publik (TikTok Business)", "Caption & Hashtag Otomatis", "Comment Fetch & Auto-Reply"]
+        : ["TikTok Login Kit", "Inbox Draft Upload (FILE_UPLOAD)", "Photo Mode Carousel"],
     },
   };
 }
@@ -641,20 +644,153 @@ export async function fetchTikTokPublishStatus(
   };
 }
 
+// ---------------------------------------------------------------------------
+// ZERNIO OFFICIAL TIKTOK BUSINESS BRIDGE (DIRECT AUTO-POST + COMMENTS)
+// ---------------------------------------------------------------------------
+const ZERNIO_API_BASE = "https://zernio.com/api/v1";
+
+async function resolveZernioTikTokAccount(apiKey: string): Promise<{ ok: boolean; accountId?: string; username?: string; error?: string }> {
+  const envId = (Deno.env.get("ZERNIO_TIKTOK_ACCOUNT_ID") || "").trim();
+  if (envId) return { ok: true, accountId: envId, username: "pilark.composites" };
+  try {
+    const r = await fetch(`${ZERNIO_API_BASE}/accounts`, {
+      headers: { Authorization: `Bearer ${apiKey}`, Accept: "application/json" },
+      signal: AbortSignal.timeout(15000),
+    });
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok) return { ok: false, error: d?.error?.message || d?.message || `Zernio accounts HTTP ${r.status}` };
+    const list = Array.isArray(d?.accounts) ? d.accounts : (Array.isArray(d) ? d : []);
+    // deno-lint-ignore no-explicit-any
+    const tt = list.find((a: any) => String(a?.platform || "").toLowerCase() === "tiktok" && a?.isActive !== false)
+      // deno-lint-ignore no-explicit-any
+      || list.find((a: any) => String(a?.platform || "").toLowerCase() === "tiktok");
+    const aid = tt?._id || tt?.id;
+    if (!aid) return { ok: false, error: "Akun TikTok belum terhubung di Zernio." };
+    return { ok: true, accountId: String(aid), username: String(tt?.username || "pilark.composites") };
+  } catch (err) {
+    return { ok: false, error: err instanceof Error ? err.message : String(err) };
+  }
+}
+
+async function publishToTikTokViaZernio(
+  post: Record<string, unknown>,
+  opts?: TikTokPublishOptions,
+): Promise<PublishResult> {
+  const apiKey = (Deno.env.get("ZERNIO_API_KEY") || "").trim();
+  if (!apiKey) return { ok: false, status: "awaiting_credentials", detail: "ZERNIO_API_KEY belum diatur." };
+
+  const mediaUrls = Array.isArray(post.media_urls) ? post.media_urls.map(String).filter(Boolean) : [];
+  if (!mediaUrls.length) return { ok: false, status: "error", detail: "media_urls kosong." };
+
+  const acc = await resolveZernioTikTokAccount(apiKey);
+  if (!acc.ok || !acc.accountId) {
+    return { ok: false, status: "error", detail: acc.error || "Gagal menemukan TikTok accountId di Zernio." };
+  }
+
+  const rawCaption = String(opts?.title || post.caption_tiktok || post.caption_ig || post.title || "PILARK Composites").trim();
+  const hashtags = String(post.hashtags || "").trim();
+  const content = (hashtags && !rawCaption.includes("#") ? `${rawCaption}\n\n${hashtags}` : rawCaption).slice(0, 2180);
+
+  const isVideo = post.content_type === "video_short" || /\.mp4(\?|$)/i.test(mediaUrls[0]);
+  const mediaItems = isVideo
+    ? [{ type: "video", url: mediaUrls[0] }]
+    : mediaUrls.slice(0, 10).map((u) => ({ type: "image", url: u }));
+
+  const disableComment = opts?.disable_comment === true;
+  const disableDuet = opts?.disable_duet === true;
+  const disableStitch = opts?.disable_stitch === true;
+  const isDraft = opts?.post_mode === "MEDIA_UPLOAD";
+
+  const tiktokSettings: Record<string, unknown> = {
+    privacy_level: "PUBLIC_TO_EVERYONE",
+    allow_comment: !disableComment,
+    allow_duet: !disableDuet,
+    allow_stitch: !disableStitch,
+    content_preview_confirmed: true,
+    express_consent_given: true,
+  };
+  if (isDraft) tiktokSettings.draft = true;
+
+  const body = {
+    content,
+    mediaItems,
+    platforms: [{ platform: "tiktok", accountId: acc.accountId }],
+    tiktokSettings,
+    publishNow: true,
+  };
+
+  try {
+    const r = await fetch(`${ZERNIO_API_BASE}/posts`, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${apiKey}`,
+        "Content-Type": "application/json",
+        Accept: "application/json",
+      },
+      body: JSON.stringify(body),
+      signal: AbortSignal.timeout(75000),
+    });
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok) {
+      const errMsg = d?.error?.message || d?.message || d?.error || `Zernio TikTok publish HTTP ${r.status}`;
+      return { ok: false, status: "error", detail: String(errMsg).slice(0, 280) };
+    }
+
+    const postObj = d?.post || d?.data || d;
+    // deno-lint-ignore no-explicit-any
+    const platRes = Array.isArray(postObj?.platforms) ? postObj.platforms.find((p: any) => p?.platform === "tiktok") : null;
+    const platStatus = String(platRes?.status || postObj?.status || "").toLowerCase();
+    if (platStatus === "failed" || platStatus === "error") {
+      return {
+        ok: false,
+        status: "error",
+        detail: String(platRes?.error || platRes?.errorMessage || postObj?.error || "Zernio TikTok publish gagal."),
+      };
+    }
+
+    const extId = String(platRes?.platformPostId || postObj?._id || postObj?.id || "zernio_tiktok_published");
+    const postUrl = String(platRes?.platformPostUrl || `https://www.tiktok.com/@${acc.username || "pilark.composites"}`);
+    return {
+      ok: true,
+      status: "published",
+      external_id: extId,
+      url: postUrl,
+      detail: isDraft
+        ? `Video berhasil dikirim ke TikTok Inbox Draft (@${acc.username || "pilark.composites"}) via Zernio.`
+        : `Video berhasil auto-publish publik langsung ke TikTok @${acc.username || "pilark.composites"} lengkap dengan caption & hashtag (via Zernio).`,
+    };
+  } catch (err) {
+    return { ok: false, status: "error", detail: err instanceof Error ? err.message : String(err) };
+  }
+}
+
 // deno-lint-ignore no-explicit-any
 export async function publishToTikTok(
   post: Record<string, unknown>,
   adminDb?: any,
   opts?: TikTokPublishOptions,
 ): Promise<PublishResult> {
+  // Primary path: Zernio Official TikTok Business Bridge (Direct Auto-Post Publik + Caption/Hashtag otomatis)
+  const hasZernio = Boolean((Deno.env.get("ZERNIO_API_KEY") || "").trim());
+  let zernioErr = "";
+  if (hasZernio && (post.content_type === "video_short" || post.content_type === "carousel")) {
+    const zRes = await publishToTikTokViaZernio(post, opts);
+    if (zRes.ok) return zRes;
+    zernioErr = zRes.detail || "Zernio error";
+  }
+
+  // Failsafe fallback: Direct TikTok OAuth API (Inbox Draft FILE_UPLOAD)
   const auth = await getValidTikTokToken(adminDb);
   if (!auth.ok || !auth.token) {
+    if (zernioErr) {
+      return { ok: false, status: "error", detail: `Zernio TikTok: ${zernioErr}` };
+    }
     const st = getSocialConnectorStatus().tiktok;
     return {
       ok: false,
       status: "awaiting_credentials",
       missing_secrets: st.missing_secrets,
-      detail: auth.error || `Siap publish TikTok — tambahkan TIKTOK_CLIENT_KEY & TIKTOK_CLIENT_SECRET lalu klik Connect TikTok.`,
+      detail: auth.error || `Siap publish TikTok — tambahkan ZERNIO_API_KEY di Supabase Secrets.`,
     };
   }
   const token = auth.token;
@@ -967,10 +1103,66 @@ export async function fetchExternalComments(): Promise<{
     connectors.instagram = { fetched: 0, status: "awaiting_credentials", detail: status.instagram.missing_secrets.join(", ") };
   }
 
-  // 3. TikTok
-  connectors.tiktok = status.tiktok.connected
-    ? { fetched: 0, status: "connected", detail: "Direct Post aktif; balasan komentar dipantau lewat antrean inbox." }
-    : { fetched: 0, status: "awaiting_credentials", detail: status.tiktok.missing_secrets.join(", ") };
+  // 3. TikTok via Zernio Business Inbox API
+  const zernioKey = (Deno.env.get("ZERNIO_API_KEY") || "").trim();
+  if (zernioKey) {
+    try {
+      const acc = await resolveZernioTikTokAccount(zernioKey);
+      if (acc.ok && acc.accountId) {
+        const listRes = await fetch(
+          `${ZERNIO_API_BASE}/inbox/comments?accountId=${encodeURIComponent(acc.accountId)}&limit=8`,
+          { headers: { Authorization: `Bearer ${zernioKey}`, Accept: "application/json" }, signal: AbortSignal.timeout(15000) },
+        );
+        const listData = await listRes.json().catch(() => ({}));
+        if (!listRes.ok) {
+          connectors.tiktok = { fetched: 0, status: "error", detail: listData?.error?.message || `Zernio TikTok comments HTTP ${listRes.status}` };
+        } else {
+          let count = 0;
+          const ownHandles = new Set(["pilark.composites", "pilarkomposit", "pilarkomposit.official", "pilark composites"]);
+          const postsList = Array.isArray(listData?.data) ? listData.data : [];
+          for (const p of postsList.slice(0, 6)) {
+            const postId = String(p?.id || "");
+            if (!postId) continue;
+            const postTitle = String(p?.content || "TikTok Video PILARK").split("\n")[0].slice(0, 80);
+            const cRes = await fetch(
+              `${ZERNIO_API_BASE}/inbox/comments/${encodeURIComponent(postId)}?accountId=${encodeURIComponent(acc.accountId)}&limit=15`,
+              { headers: { Authorization: `Bearer ${zernioKey}`, Accept: "application/json" }, signal: AbortSignal.timeout(12000) },
+            );
+            const cData = await cRes.json().catch(() => ({}));
+            const cList = Array.isArray(cData?.comments) ? cData.comments : (Array.isArray(cData?.data) ? cData.data : []);
+            for (const cm of cList) {
+              const cid = String(cm?.id || cm?.commentId || "");
+              const msg = String(cm?.message || cm?.text || "").trim();
+              if (!cid || !msg) continue;
+              if (Array.isArray(cm?.replies) && cm.replies.length > 0) continue; // Already replied
+              if (Number(cm?.replyCount || 0) > 0) continue;
+              const authorHandle = String(cm?.from?.username || cm?.from?.name || cm?.username || "tiktok_user").trim();
+              if (ownHandles.has(authorHandle.toLowerCase().replace(/^@/, ""))) continue;
+              comments.push({
+                platform: "tiktok",
+                external_comment_id: `${postId}::${cid}`,
+                post_external_id: postId,
+                post_title: postTitle,
+                author_name: String(cm?.from?.name || authorHandle || "TikTok User"),
+                author_handle: authorHandle.startsWith("@") ? authorHandle : `@${authorHandle}`,
+                comment_text: msg,
+              });
+              count++;
+            }
+          }
+          connectors.tiktok = { fetched: count, status: "connected" };
+        }
+      } else {
+        connectors.tiktok = { fetched: 0, status: "error", detail: acc.error || "TikTok account belum terhubung di Zernio." };
+      }
+    } catch (err) {
+      connectors.tiktok = { fetched: 0, status: "error", detail: err instanceof Error ? err.message : String(err) };
+    }
+  } else {
+    connectors.tiktok = status.tiktok.connected
+      ? { fetched: 0, status: "connected", detail: "Inbox Draft aktif; hubungkan ZERNIO_API_KEY untuk Direct Post & Comment API." }
+      : { fetched: 0, status: "awaiting_credentials", detail: status.tiktok.missing_secrets.join(", ") };
+  }
 
   return { comments, connectors };
 }
@@ -1015,5 +1207,45 @@ export async function sendExternalCommentReply(
     if (!r.ok || !d.id) return { ok: false, status: "error", detail: d?.error?.message || `Instagram reply HTTP ${r.status}` };
     return { ok: true, status: "replied", external_reply_id: String(d.id) };
   }
-  return { ok: false, status: "awaiting_credentials", detail: "Balasan otomatis TikTok menunggu izin TikTok Comment API." };
+  if (platform === "tiktok") {
+    const zernioKey = (Deno.env.get("ZERNIO_API_KEY") || "").trim();
+    if (!zernioKey) {
+      return { ok: false, status: "awaiting_credentials", detail: "Menunggu ZERNIO_API_KEY di Supabase Secrets untuk balas komentar TikTok." };
+    }
+    const acc = await resolveZernioTikTokAccount(zernioKey);
+    if (!acc.ok || !acc.accountId) {
+      return { ok: false, status: "error", detail: acc.error || "TikTok accountId tidak ditemukan di Zernio." };
+    }
+    const parts = externalCommentId.split("::");
+    const postId = parts.length >= 2 ? parts[0] : "";
+    const commentId = parts.length >= 2 ? parts[1] : externalCommentId;
+    if (!postId) {
+      return { ok: false, status: "error", detail: "ID video TikTok tidak tersedia pada external_comment_id." };
+    }
+    const r = await fetch(`${ZERNIO_API_BASE}/inbox/comments/${encodeURIComponent(postId)}`, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${zernioKey}`,
+        "Content-Type": "application/json",
+        Accept: "application/json",
+      },
+      body: JSON.stringify({
+        accountId: acc.accountId,
+        commentId,
+        message: replyText.slice(0, 1500),
+      }),
+      signal: AbortSignal.timeout(15000),
+    });
+    const d = await r.json().catch(() => ({}));
+    if (!r.ok) {
+      return { ok: false, status: "error", detail: d?.error?.message || d?.message || `Zernio TikTok reply HTTP ${r.status}` };
+    }
+    return {
+      ok: true,
+      status: "replied",
+      external_reply_id: String(d?.id || d?.commentId || d?.data?.id || `zernio_reply_${Date.now()}`),
+      detail: "Berhasil balas komentar TikTok @pilark.composites via Zernio.",
+    };
+  }
+  return { ok: false, status: "awaiting_credentials", detail: "Platform komentar belum didukung." };
 }
