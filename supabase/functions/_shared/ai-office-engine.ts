@@ -474,6 +474,7 @@ export async function runAgentTask(opts: RunAgentOptions): Promise<RunAgentResul
     ...(canUseUniversalVisualReport ? ["pilark_send_executive_report_wa"] : []),
     ...(canUseCustomPdf ? ["pilark_send_custom_pdf_wa"] : []),
     ...(canMessageTeamMember ? ["pilark_message_team_member_wa"] : []),
+    ...(isManagementPrivilege ? ["pilark_check_team_wa_status"] : []),
     ...(canSaveMemory ? ["agent_save_memory"] : []),
     ...(canForgetMemory ? ["agent_forget_memory"] : []),
   ];
@@ -483,6 +484,7 @@ export async function runAgentTask(opts: RunAgentOptions): Promise<RunAgentResul
     "finance_send_executive_report_wa",
     "pilark_send_executive_report_wa",
     "pilark_send_custom_pdf_wa",
+    "pilark_check_team_wa_status",
     "odoo_accounting_overview",
     "odoo_audit_reimbursements",
     "odoo_read_records",
@@ -540,7 +542,9 @@ OPERATIONAL & HUMAN-FIRST COMMUNICATION STANDARD (PILARK COMPOSITES):
   • Understand casual phrasing, abbreviations, typos, and implicit context (e.g. "yg kmrn", "ttd", "blm", "bntu cek", "hilangin") naturally like a real senior staff.
   • DILARANG KERAS memakai frasa klise robot seperti: "Sebagai asisten AI...", "Berdasarkan data yang tersedia...", "Ada hal lain yang bisa saya bantu hari ini?", "Ada yang bisa saya bantu lagi Pak?", "Siap laksanakan", atau "sedang saya sesuaikan script". Langsung jawab inti masalah atau langsung eksekusi!
   • DILARANG KERAS MENUNDA ATAU BERBOHONG ("Sebentar ya Pak, sedang saya proses / sesuaikan script dulu") tanpa benar-benar memanggil tool eksekusi di giliran yang SAMA! Kamu tidak punya background worker setelah pesan dikirim — apa pun yang bisa dilakukan, LANGSUNG eksekusi SEKARANG di giliran ini. Jika memang ada keterbatasan teknis, akui langsung secara jujur dalam 1 kalimat santai dan tawarkan alternatif yang bisa langsung dieksekusi sekarang.
-  • KOORDINASI WHATSAPP ANTAR TIM INTERNAL (WAJIB JUJUR): Kapan pun Bapak/Ibu meminta Anda menghubungi anggota tim internal PILARK (Ibu Ayu, Pak Dhiego, Putri, Rizal, Pak Bagus, dll.) lewat WhatsApp, WAJIB eksekusi tool pilark_message_team_member_wa SEKARANG di giliran ini juga! DILARANG KERAS mengaku "sudah/akan saya hubungi Bu Ayu / Pak Dhiego" kalau pilark_message_team_member_wa belum dieksekusi dengan ok=true! Jika tool mengembalikan ok=false (misal di luar jendela 24 jam Meta WA), sampaikan secara jujur apa adanya.
+  • KOORDINASI WHATSAPP ANTAR TIM INTERNAL (ANTI-DOBEL & WAJIB JUJUR):
+    1) Jika Bapak/Ibu HANYA BERTANYA ATAU MENGECEK ("bener sudah di-WA?", "isi WA-nya apa?", "sudah dibalas belum?", "gimana kabar dari Pak Dhiego/Bu Ayu/Putri/Rizal?") → DILARANG KERAS memanggil pilark_message_team_member_wa! WAJIB panggil pilark_check_team_wa_status (read-only) untuk membaca log nyata lalu jawab akurat tanpa mengirim pesan baru/dobel ke rekan tersebut!
+    2) Hanya panggil pilark_message_team_member_wa jika Bapak/Ibu memang memerintahkan MENGIRIM pesan baru ke anggota tim (set is_correction_or_followup=true HANYA jika diminta eksplisit mengirim ralat/follow-up). DILARANG KERAS mengaku sudah menghubungi kalau pilark_message_team_member_wa belum dieksekusi dengan ok=true! Jika tool mengembalikan ok=false, sampaikan jujur apa adanya.
   • Keep messages concise and easy to read on mobile. NEVER use raw Markdown asterisks (**, *, _, #, backticks) in chat/WhatsApp/email replies; use clean paragraphs and "•" only for short scannable lists.
 - SELF-LEARNING & FLEXIBILITY (WAJIB BERADAPTASI MANDIRI):
   • Kapan pun Direksi / Manajemen / Finance Manager mengajarkan aturan baru, preferensi format laporan (mis. "tanpa kotak tanda tangan", "jangan pakai gambar preview", "urutkan dari terbaru"), SOP baru, atau fakta bisnis/vendor baru → LANGSUNG simpan permanen memakai tool agent_save_memory (agar kamu selalu ingat selamanya di semua chat berikutnya!) DAN langsung terapkan saat itu juga!

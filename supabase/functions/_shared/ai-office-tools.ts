@@ -4366,7 +4366,7 @@ export const PILARK_TOOLS: Record<string, ToolDeclaration> = {
   pilark_message_team_member_wa: {
     name: "pilark_message_team_member_wa",
     description:
-      "REAL INTERNAL TEAM WHATSAPP COORDINATION (ALL 8 AI HEADS): Actually send a WhatsApp coordination message to a registered internal PILARK team member (Management, Finance Manager Ibu Ayu, Employees like Pak Dhiego, or Engineers like Putri & Rizal) and wire their reply back to you! Automatically verifies the Meta 24-hour WhatsApp window before sending so it NEVER falsely claims delivery. NEVER claim you contacted a colleague unless this tool returns ok=true!",
+      "SEND NEW INTERNAL TEAM WHATSAPP MESSAGE (ALL 8 AI HEADS): Actually send a NEW WhatsApp coordination message to a registered internal PILARK team member (Management, Finance Manager Ibu Ayu, Employees like Pak Dhiego, or Engineers like Putri & Rizal). NEVER call this tool if the user is only ASKING/CHECKING whether you already sent a message or what a colleague replied — use pilark_check_team_wa_status (read-only) instead! Automatically verifies the Meta 24-hour window and blocks accidental duplicates within 30 minutes.",
     cms_module: "office",
     parameters: {
       type: "OBJECT",
@@ -4378,11 +4378,15 @@ export const PILARK_TOOLS: Record<string, ToolDeclaration> = {
         },
         message: {
           type: "STRING",
-          description: "Warm, concise plain-text Indonesian coordination message (no Markdown ** or *). Introduce yourself clearly (e.g. 'Halo Pak Dhiego, ini Rama dari tim Sales PILARK...').",
+          description: "Warm, concise plain-text Indonesian coordination message (no Markdown ** or *). Introduce yourself clearly.",
         },
         reason: {
           type: "STRING",
           description: "Optional brief topic/reason (e.g. 'Koordinasi teknis IPAL Taspen' or 'Konfirmasi approval keuangan').",
+        },
+        is_correction_or_followup: {
+          type: "BOOLEAN",
+          description: "Default FALSE. Set TRUE ONLY if the user explicitly asked to send a correction (ralat) or a deliberate second follow-up message to someone already messaged within the last 30 minutes.",
         },
       },
     },
@@ -4495,6 +4499,76 @@ export const PILARK_TOOLS: Record<string, ToolDeclaration> = {
           ok: false,
           error: `${matched.name} adalah lawan bicara Anda saat ini — cukup balas langsung di chat ini.`,
         };
+      }
+
+      // Hard server-side 30-minute anti-duplicate guard to prevent accidental double-sends
+      if (args.is_correction_or_followup !== true) {
+        const [lastFinOut, lastExecOut, lastRdOut] = await Promise.all([
+          ctx.adminDb
+            .from("finance_whatsapp_private_messages")
+            .select("message_text, delivery_status, created_at")
+            .eq("wa_id", matched.phone)
+            .eq("direction", "outbound")
+            .order("created_at", { ascending: false })
+            .limit(1)
+            .maybeSingle(),
+          ctx.adminDb
+            .from("executive_whatsapp_private_messages")
+            .select("message_text, delivery_status, created_at")
+            .eq("wa_id", matched.phone)
+            .eq("direction", "outbound")
+            .order("created_at", { ascending: false })
+            .limit(1)
+            .maybeSingle(),
+          ctx.adminDb
+            .from("research_wa_messages")
+            .select("message_text, created_at")
+            .eq("wa_phone", matched.phone)
+            .eq("direction", "outbound")
+            .order("created_at", { ascending: false })
+            .limit(1)
+            .maybeSingle(),
+        ]);
+        const recentOuts = [
+          lastFinOut?.data
+            ? {
+                text: String(lastFinOut.data.message_text || ""),
+                status: String(lastFinOut.data.delivery_status || "sent"),
+                ts: new Date(String(lastFinOut.data.created_at)).getTime(),
+              }
+            : null,
+          lastExecOut?.data
+            ? {
+                text: String(lastExecOut.data.message_text || ""),
+                status: String(lastExecOut.data.delivery_status || "sent"),
+                ts: new Date(String(lastExecOut.data.created_at)).getTime(),
+              }
+            : null,
+          lastRdOut?.data
+            ? {
+                text: String(lastRdOut.data.message_text || ""),
+                status: "sent",
+                ts: new Date(String(lastRdOut.data.created_at)).getTime(),
+              }
+            : null,
+        ].filter((x): x is { text: string; status: string; ts: number } => Boolean(x && Number.isFinite(x.ts)));
+        recentOuts.sort((a, b) => b.ts - a.ts);
+        const latestOut = recentOuts[0];
+        if (latestOut && Date.now() - latestOut.ts < 30 * 60 * 1000) {
+          const minsAgo = Math.max(1, Math.round((Date.now() - latestOut.ts) / 60000));
+          return {
+            ok: false,
+            duplicate_blocked: true,
+            recipient_name: matched.name,
+            already_sent_minutes_ago: minsAgo,
+            last_sent_delivery_status: latestOut.status,
+            last_sent_message: latestOut.text,
+            error:
+              `ANTI-DUPLIKAT AKTIF: Pesan WhatsApp ke ${matched.name} SUDAH TERKIRIM ${minsAgo} menit yang lalu (status: ${latestOut.status}). ` +
+              `Pesan baru TIDAK dikirim ulang agar tidak dobel/spam! Jika user hanya mengecek/bertanya, jawab pakai isi last_sent_message di atas saja. ` +
+              `Set is_correction_or_followup=true HANYA jika user secara eksplisit meminta mengirim ralat atau pesan baru tambahan.`,
+          };
+        }
       }
 
       // Check REAL Meta 24-hour customer service window across all inbound WhatsApp tables
@@ -4637,7 +4711,144 @@ export const PILARK_TOOLS: Record<string, ToolDeclaration> = {
         recipient_name: matched.name,
         recipient_role: matched.role,
         message_id: sendRes.message_id || null,
-        note: `WhatsApp koordinasi benar-benar terkirim ke ${matched.name}. Balasan beliau otomatis akan kembali ke Anda (${agentKey}).`,
+        note: `WhatsApp koordinasi benar-benar terkirim ke ${matched.name}.`,
+      };
+    },
+  },
+
+  pilark_check_team_wa_status: {
+    name: "pilark_check_team_wa_status",
+    description:
+      "READ-ONLY INTERNAL TEAM WHATSAPP LOG CHECKER (ZERO MESSAGES SENT): Inspect the exact recent WhatsApp messages sent to and replies received from a registered internal colleague (e.g. Ibu Ayu, Pak Dhiego, Putri, Rizal), including delivery status (sent/delivered/read) and timestamps! MANDATORY whenever Management asks 'bener sudah di-WA?', 'seperti apa isi WA-nya?', or 'sudah ada balasan dari Pak Dhiego / Bu Ayu / Putri / Rizal?'. NEVER use pilark_message_team_member_wa to check status!",
+    cms_module: "office",
+    parameters: {
+      type: "OBJECT",
+      required: ["recipient_name"],
+      properties: {
+        recipient_name: {
+          type: "STRING",
+          description: "Colleague name to inspect (e.g. 'Ibu Ayu', 'Pak Dhiego', 'Putri', 'Rizal').",
+        },
+        limit: {
+          type: "INTEGER",
+          description: "Number of recent messages to return (default 6, max 12).",
+        },
+      },
+    },
+    execute: async (args, ctx) => {
+      const isMgmt = Boolean(
+        ctx.isManagementPrivilege ||
+          ctx.triggerSource === "command" ||
+          ctx.triggerSource === "telegram" ||
+          ctx.triggerSource === "finance_private_wa",
+      );
+      if (!isMgmt) {
+        return { ok: false, error: "Pengecekan log WhatsApp koordinasi antar tim hanya diizinkan untuk Director / Finance Manager." };
+      }
+      const rawQuery = String(args.recipient_name || "").trim();
+      if (!rawQuery) return { ok: false, error: "recipient_name wajib diisi." };
+
+      const cleanQuery = rawQuery
+        .toLowerCase()
+        .replace(/\b(pak|bapak|ibu|bu|mas|mbak|tim|team|divisi|mr|mrs|ms)\b/gi, " ")
+        .replace(/[^a-z0-9\s]+/g, " ")
+        .replace(/\s+/g, " ")
+        .trim();
+      const tokens = cleanQuery.split(" ").filter((t) => t.length >= 2);
+
+      const candidates: Array<{ name: string; role: string; phone: string }> = [];
+      const seen = new Set<string>();
+      const pushC = (name: string, role: string, phone: string) => {
+        const p = normalizeWaPhone(phone);
+        if (!p || seen.has(p)) return;
+        seen.add(p);
+        candidates.push({ name, role, phone: p });
+      };
+      const finCfg = getFinanceManagerConfig();
+      if (finCfg.phone) pushC(finCfg.name || "Ibu Ayu", "Finance Manager", finCfg.phone);
+      for (const ex of getExecutiveWaDirectory()) pushC(ex.name, ex.role, ex.phone);
+      const [{ data: empRows }, { data: rdRows }] = await Promise.all([
+        ctx.adminDb.from("employee_whatsapp_directory").select("employee_name, department, role_type, wa_phone").eq("is_active", true),
+        ctx.adminDb.from("research_team_whatsapp_directory").select("member_name, role_title, wa_phone").eq("is_active", true),
+      ]);
+      for (const e of (empRows || []) as Array<Record<string, unknown>>) {
+        pushC(String(e.employee_name || ""), String(e.department || e.role_type || "Employee"), String(e.wa_phone || ""));
+      }
+      for (const r of (rdRows || []) as Array<Record<string, unknown>>) {
+        pushC(String(r.member_name || ""), String(r.role_title || "Engineer"), String(r.wa_phone || ""));
+      }
+
+      const matched = candidates.find((c) => {
+        const hay = `${c.name} ${c.role}`.toLowerCase();
+        if (cleanQuery && hay.includes(cleanQuery)) return true;
+        return tokens.length > 0 && tokens.every((t) => hay.includes(t));
+      }) || candidates.find((c) => {
+        const hay = `${c.name} ${c.role}`.toLowerCase();
+        return tokens.some((t) => t.length >= 3 && hay.includes(t));
+      });
+      if (!matched) {
+        return { ok: false, error: `Kontak internal "${rawQuery}" tidak ditemukan.` };
+      }
+
+      const lim = Math.min(Math.max(Number(args.limit || 6), 1), 12);
+      const [finMsgs, execMsgs, rdMsgs] = await Promise.all([
+        ctx.adminDb
+          .from("finance_whatsapp_private_messages")
+          .select("direction, message_text, delivery_status, created_at")
+          .eq("wa_id", matched.phone)
+          .order("created_at", { ascending: false })
+          .limit(lim),
+        ctx.adminDb
+          .from("executive_whatsapp_private_messages")
+          .select("direction, agent_key, message_text, delivery_status, created_at")
+          .eq("wa_id", matched.phone)
+          .order("created_at", { ascending: false })
+          .limit(lim),
+        ctx.adminDb
+          .from("research_wa_messages")
+          .select("direction, message_text, created_at")
+          .eq("wa_phone", matched.phone)
+          .order("created_at", { ascending: false })
+          .limit(lim),
+      ]);
+
+      const merged = [
+        ...((finMsgs.data || []) as Array<Record<string, unknown>>).map((m) => ({
+          direction: String(m.direction || ""),
+          agent: "finance (Clara)",
+          delivery_status: String(m.delivery_status || ""),
+          message: String(m.message_text || ""),
+          ts: new Date(String(m.created_at)).getTime(),
+          wib_time: new Date(String(m.created_at)).toLocaleString("id-ID", { timeZone: "Asia/Jakarta" }),
+        })),
+        ...((execMsgs.data || []) as Array<Record<string, unknown>>).map((m) => ({
+          direction: String(m.direction || ""),
+          agent: String(m.agent_key || "ai"),
+          delivery_status: String(m.delivery_status || ""),
+          message: String(m.message_text || ""),
+          ts: new Date(String(m.created_at)).getTime(),
+          wib_time: new Date(String(m.created_at)).toLocaleString("id-ID", { timeZone: "Asia/Jakarta" }),
+        })),
+        ...((rdMsgs.data || []) as Array<Record<string, unknown>>).map((m) => ({
+          direction: String(m.direction || ""),
+          agent: "content_rd (Kai)",
+          delivery_status: m.direction === "inbound" ? "received" : "sent",
+          message: String(m.message_text || ""),
+          ts: new Date(String(m.created_at)).getTime(),
+          wib_time: new Date(String(m.created_at)).toLocaleString("id-ID", { timeZone: "Asia/Jakarta" }),
+        })),
+      ]
+        .filter((m) => Number.isFinite(m.ts))
+        .sort((a, b) => b.ts - a.ts)
+        .slice(0, lim)
+        .map(({ ts: _ts, ...rest }) => rest);
+
+      return {
+        ok: true,
+        read_only: true,
+        recipient_name: matched.name,
+        recipient_role: matched.role,
+        recent_messages_newest_first: merged,
       };
     },
   },
