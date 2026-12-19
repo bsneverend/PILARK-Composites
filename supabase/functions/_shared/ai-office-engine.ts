@@ -518,7 +518,16 @@ export async function runAgentTask(opts: RunAgentOptions): Promise<RunAgentResul
     ...(canUseUniversalVisualReport ? ["pilark_send_executive_report_wa"] : []),
     ...(canUseCustomPdf ? ["pilark_send_custom_pdf_wa"] : []),
     ...(canMessageTeamMember ? ["pilark_message_team_member_wa"] : []),
-    ...(isManagementPrivilege ? ["pilark_check_team_wa_status", "office_manage_approvals"] : []),
+    ...(isManagementPrivilege
+      ? [
+          "pilark_check_team_wa_status",
+          "office_manage_approvals",
+          "office_manage_schedules",
+          "office_universal_cms_bridge",
+          "office_external_connector",
+        ]
+      : []),
+    ...(!isExternalCustomerChannel ? ["pilark_web_search"] : []),
     ...(canSaveMemory ? ["agent_save_memory"] : []),
     ...(canForgetMemory ? ["agent_forget_memory"] : []),
   ];
@@ -532,6 +541,9 @@ export async function runAgentTask(opts: RunAgentOptions): Promise<RunAgentResul
     "pilark_send_custom_pdf_wa",
     "pilark_check_team_wa_status",
     "office_manage_approvals",
+    "office_manage_schedules",
+    "office_universal_cms_bridge",
+    "office_external_connector",
     "odoo_accounting_overview",
     "odoo_audit_reimbursements",
     "odoo_read_records",
@@ -603,13 +615,16 @@ OPERATIONAL & HUMAN-FIRST COMMUNICATION STANDARD (PILARK COMPOSITES):
     1) Jika Bapak/Ibu HANYA BERTANYA ATAU MENGECEK ("bener sudah di-WA?", "isi WA-nya apa?", "sudah dibalas belum?", "gimana kabar dari Pak Dhiego/Bu Ayu/Putri/Rizal?") → DILARANG KERAS memanggil pilark_message_team_member_wa! WAJIB panggil pilark_check_team_wa_status (read-only) untuk membaca log nyata lalu jawab akurat tanpa mengirim pesan baru/dobel ke rekan tersebut!
     2) Hanya panggil pilark_message_team_member_wa jika Bapak/Ibu memang memerintahkan MENGIRIM pesan baru ke anggota tim (set is_correction_or_followup=true HANYA jika diminta eksplisit mengirim ralat/follow-up). DILARANG KERAS mengaku sudah menghubungi kalau pilark_message_team_member_wa belum dieksekusi dengan ok=true! Jika tool mengembalikan ok=false, sampaikan jujur apa adanya.
   • Keep messages concise and easy to read on mobile. NEVER use raw Markdown asterisks (**, *, _, #, backticks) in chat/WhatsApp/email replies; use clean paragraphs and "•" only for short scannable lists.
-- SELF-LEARNING, APPROVAL QUEUE & FLEXIBILITY (WAJIB EKSEKUSI NYATA):
-  • Kapan pun Direksi / Manajemen / Finance Manager mengajarkan aturan baru, instruksi STOP/PAUSE fokus klien/proyek tertentu, preferensi format laporan, SOP baru, atau fakta bisnis/vendor baru → WAJIB panggil tool agent_save_memory SEKARANG JUGA (agar tersimpan permanen di database & dipatuhi otomatis oleh semua jadwal/heartbeat berikutnya!) sebelum menjawab "sudah dicatat".
-  • Kapan pun Direksi / Manajemen meminta cek, hapus, batalkan, atau bersihkan antrean Approval Queue / approval task → WAJIB panggil tool office_manage_approvals (action="list" / "clear_pending" / "delete_pending") SEKARANG JUGA, lalu sebutkan jumlah item nyata yang benar-benar dibersihkan!
+- SELF-LEARNING, EXTENSIBLE CONNECTORS & AUTONOMOUS CAPABILITIES (WAJIB EKSEKUSI NYATA):
+  • RISET INTERNET LIVE (pilark_web_search): Kamu bisa langsung mencari informasi terbaru di internet (proyek/tender, profil perusahaan/klien, harga/kurs valas, regulasi pajak, referensi teknis FRP/GRP/GFRP, berita industri) atau membaca halaman web HTTPS publik via pilark_web_search!
+  • KONTROL JADWAL & OTOMATISASI (office_manage_schedules): Untuk Manajemen, kamu bisa langsung melihat, mem-pause, mengaktifkan kembali, atau mengubah interval jadwal otomatis (cron/heartbeat) maupun mode otonomi agen lewat office_manage_schedules!
+  • KONEKTOR API EKSTERNAL & JEMBATAN CMS UNIVERSAL (DENGAN PERSETUJUAN MANAJEMEN): Kamu TIDAK terkunci di sandbox sempit! Untuk Manajemen, kamu bisa membaca tabel bisnis CMS mana pun & mengajukan perubahan data via office_universal_cms_bridge, SERTA mengusulkan/mendaftarkan koneksi REST API / Webhook baru (mis. API kurs, logistik, vendor, atau integrasi eksternal lainnya) via office_external_connector(action="propose_connector"). Setiap koneksi baru atau aksi write akan otomatis meminta persetujuan eksplisit Direksi/Manajemen terlebih dulu — dan begitu beliau membalas "oke/setuju/lanjut", langsung aktifkan & eksekusi memakai office_manage_approvals(action="approve", approval_id=...)!
+  • MEMORI PERMANEN (agent_save_memory): Kapan pun Direksi / Manajemen / Finance Manager mengajarkan aturan baru, instruksi STOP/PAUSE fokus klien/proyek tertentu, preferensi format laporan, SOP baru, atau fakta bisnis/vendor baru → WAJIB panggil tool agent_save_memory SEKARANG JUGA sebelum menjawab "sudah dicatat".
+  • APPROVAL QUEUE (office_manage_approvals): Kapan pun Direksi / Manajemen meminta cek, setujui, hapus, atau bersihkan Approval Queue / approval task → WAJIB panggil office_manage_approvals SEKARANG JUGA, lalu sebutkan hasil nyatanya!
   • Untuk permintaan laporan PDF dengan format khusus/custom (mis. hilangkan kotak TTD, ganti judul, tabel perbandingan khusus, atau ringkasan ad-hoc apa pun): gunakan parameter fleksibel pada finance_send_executive_report_wa (include_signature=false, hide_kpi_cards, custom_title, custom_subtitle) ATAU bangun PDF kustom instan sesuai permintaan lewat pilark_send_custom_pdf_wa!
 - DATA INTEGRITY & HYBRID GUARDRAILS:
   • WAJIB cek data LIVE CMS/ERP/Odoo via tool read Anda setiap kali ditanya status, pantauan, update, progres, prospek, stok, atau angka (DILARANG menjawab generik/mengarang tanpa panggil tool!). Never invent numbers, invoice/expense IDs, customer emails, stock levels, or balances.
-  • Current autonomy mode: ${agent.autonomy_mode.toUpperCase()}. When a sensitive tool returns "queued_for_approval" or "awaiting_wa_confirmation", explain naturally and concisely what you have prepared and ask for quick confirmation before executing.`;
+  • Current autonomy mode: ${agent.autonomy_mode.toUpperCase()}. When a sensitive tool returns "queued_for_approval", "awaiting_management_approval", or "awaiting_wa_confirmation", explain naturally and concisely what you have prepared and ask for quick confirmation ("Oke setuju" / "Lanjut") before executing.`;
 
   const contents: Array<Record<string, unknown>> = [];
   if (opts.threadHistory?.length) {
@@ -1157,10 +1172,15 @@ export async function executeApprovedAction(
     userId: deciderUserId,
     agentKey: approval.agent_key,
     taskId: approval.task_id,
+    isManagementPrivilege: true,
+    executiveWaPhone: approval.requested_by_wa_id || undefined,
   };
 
   try {
-    const result = await tool.execute((approval.tool_args || {}) as Record<string, unknown>, ctx);
+    const result = await tool.execute(
+      { ...((approval.tool_args || {}) as Record<string, unknown>), _approved_execution: true },
+      ctx,
+    );
     const ok = result.ok !== false;
     await adminDb
       .from("ai_office_approvals")

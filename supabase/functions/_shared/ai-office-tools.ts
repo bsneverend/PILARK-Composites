@@ -43,6 +43,12 @@ import {
   type UniversalExecutiveReportType,
 } from "./executive-visual-reports.ts";
 import {
+  runOfficeExternalConnector,
+  runOfficeManageSchedules,
+  runOfficeUniversalCmsBridge,
+  runPilarkWebSearch,
+} from "./ai-office-extensible-tools.ts";
+import {
   executeOdooSensitiveActionNow,
   inspectOdooTargetSnapshot,
   odooAccountingOverview,
@@ -5968,7 +5974,7 @@ export const PILARK_TOOLS: Record<string, ToolDeclaration> = {
   office_manage_approvals: {
     name: "office_manage_approvals",
     description:
-      "LIVE APPROVAL QUEUE & TASK MANAGER (MANAGEMENT ONLY): List, clear/reject/delete pending items in the Virtual Office Approval Queue (ai_office_approvals) and optionally cancel queued background tasks (ai_office_tasks). Use IMMEDIATELY whenever Director or Management asks to check, remove, clear, cancel, or clean up your approval tasks or queue (e.g. 'hapus approval task punya kamu', 'bersihkan antrean approval', 'cek approval queue'). NEVER claim you cleared approvals without calling this tool first!",
+      "LIVE APPROVAL QUEUE & TASK MANAGER (MANAGEMENT ONLY): List, approve & execute, clear/reject, or delete pending items in the Virtual Office Approval Queue (ai_office_approvals) — including proposed new API connectors, universal CMS writes, or email approvals — and optionally cancel queued background tasks (ai_office_tasks). Use IMMEDIATELY whenever Director or Management approves ('oke/setuju/lanjut') or asks to check/remove/clear approvals!",
     cms_module: "office",
     parameters: {
       type: "OBJECT",
@@ -5976,22 +5982,22 @@ export const PILARK_TOOLS: Record<string, ToolDeclaration> = {
       properties: {
         action: {
           type: "STRING",
-          enum: ["list", "clear_pending", "delete_pending"],
+          enum: ["list", "approve", "clear_pending", "delete_pending"],
           description:
-            "'list' shows pending approvals; 'clear_pending' marks matching pending approvals as rejected/cancelled so they disappear from the Approval Queue immediately; 'delete_pending' permanently removes matching pending approvals from ai_office_approvals.",
+            "'list' shows pending approvals; 'approve' executes a pending approval after Management's explicit 'setuju/lanjut' confirmation; 'clear_pending' marks matching pending approvals as rejected/cancelled; 'delete_pending' permanently removes matching pending approvals.",
         },
         scope: {
           type: "STRING",
           enum: ["self", "all"],
-          description: "'self' (default) targets only YOUR own agent_key approvals; 'all' targets pending approvals across all 8 AI agents (only when Management asks to clear everyone's queue).",
+          description: "'self' (default) targets only YOUR own agent_key approvals; 'all' targets pending approvals across all 8 AI agents.",
         },
         approval_id: {
           type: "STRING",
-          description: "Optional specific approval UUID to target.",
+          description: "Specific approval UUID to approve/clear (required for action='approve').",
         },
         keyword_filter: {
           type: "STRING",
-          description: "Optional keyword filter matching action_title, action_summary, recipient email, or subject (e.g. 'kamal', 'adhi'). Omit to target ALL pending approvals in scope.",
+          description: "Optional keyword filter matching action_title, action_summary, recipient email, or subject.",
         },
         also_cancel_queued_tasks: {
           type: "BOOLEAN",
@@ -5999,7 +6005,7 @@ export const PILARK_TOOLS: Record<string, ToolDeclaration> = {
         },
         reason: {
           type: "STRING",
-          description: "Short audit note explaining why Management cleared/cancelled these approvals.",
+          description: "Short audit note explaining Management's decision.",
         },
       },
     },
@@ -6014,7 +6020,96 @@ export const PILARK_TOOLS: Record<string, ToolDeclaration> = {
       const targetScope = String(args.scope || "self").trim().toLowerCase();
       const approvalId = args.approval_id ? String(args.approval_id).trim() : "";
       const kw = args.keyword_filter ? String(args.keyword_filter).trim().toLowerCase() : "";
-      const reason = String(args.reason || `Dibersihkan oleh ${ctx.executiveName || "Manajemen"} via WhatsApp`).slice(0, 300);
+      const reason = String(args.reason || `Keputusan ${ctx.executiveName || "Manajemen"} via WhatsApp`).slice(0, 300);
+
+      if (action === "approve") {
+        let apQuery = ctx.adminDb
+          .from("ai_office_approvals")
+          .select("*")
+          .eq("status", "pending")
+          .order("created_at", { ascending: false })
+          .limit(1);
+        if (approvalId) {
+          apQuery = apQuery.eq("id", approvalId);
+        } else if (ctx.executiveWaPhone) {
+          apQuery = apQuery.eq("requested_by_wa_id", normalizeWaPhone(ctx.executiveWaPhone));
+        } else {
+          apQuery = apQuery.eq("agent_key", ctx.agentKey || "coo");
+        }
+        const { data: apRows, error: apErr } = await apQuery;
+        const ap = Array.isArray(apRows) ? apRows[0] : null;
+        if (apErr || !ap) {
+          return { ok: false, error: "Approval pending tidak ditemukan atau sudah selesai diproses." };
+        }
+
+        // Anti-self-approval check on WA: require an inbound WA reply from Management AFTER created_at!
+        if (ctx.executiveWaPhone) {
+          const waPhone = normalizeWaPhone(ctx.executiveWaPhone);
+          const [{ data: execIn }, { data: finIn }] = await Promise.all([
+            ctx.adminDb
+              .from("executive_whatsapp_private_messages")
+              .select("id")
+              .eq("wa_id", waPhone)
+              .eq("direction", "inbound")
+              .gt("created_at", ap.created_at)
+              .limit(1),
+            ctx.adminDb
+              .from("finance_whatsapp_private_messages")
+              .select("id")
+              .eq("wa_id", waPhone)
+              .eq("direction", "inbound")
+              .gt("created_at", ap.created_at)
+              .limit(1),
+          ]);
+          const hasReply = (Array.isArray(execIn) && execIn.length > 0) || (Array.isArray(finIn) && finIn.length > 0);
+          if (!hasReply) {
+            return {
+              ok: false,
+              blocked_by_guardrail: true,
+              error: "Belum ada balasan persetujuan dari Direksi/Manajemen setelah proposal dibuat. Tunggu balasan 'Oke setuju / Lanjut' dulu.",
+            };
+          }
+        }
+
+        const targetTool = PILARK_TOOLS[String(ap.tool_name || "")];
+        if (!targetTool) {
+          return { ok: false, error: `Tool "${ap.tool_name}" tidak ditemukan.` };
+        }
+
+        await ctx.adminDb
+          .from("ai_office_approvals")
+          .update({
+            status: "approved",
+            decision_note: reason,
+            decided_at: new Date().toISOString(),
+            updated_at: new Date().toISOString(),
+          })
+          .eq("id", ap.id);
+
+        try {
+          const execRes = await targetTool.execute(
+            { ...((ap.tool_args && typeof ap.tool_args === "object") ? ap.tool_args : {}), _approved_execution: true },
+            { ...ctx, agentKey: ap.agent_key || ctx.agentKey, isManagementPrivilege: true },
+          );
+          const execOk = execRes.ok !== false;
+          await ctx.adminDb
+            .from("ai_office_approvals")
+            .update({
+              status: execOk ? "executed" : "failed",
+              execution_result: execRes,
+              updated_at: new Date().toISOString(),
+            })
+            .eq("id", ap.id);
+          return { ok: execOk, approval_id: ap.id, action_title: ap.action_title, result: execRes };
+        } catch (execErr) {
+          const msg = execErr instanceof Error ? execErr.message : String(execErr);
+          await ctx.adminDb
+            .from("ai_office_approvals")
+            .update({ status: "failed", execution_result: { ok: false, error: msg }, updated_at: new Date().toISOString() })
+            .eq("id", ap.id);
+          return { ok: false, approval_id: ap.id, error: msg };
+        }
+      }
 
       let q = ctx.adminDb
         .from("ai_office_approvals")
@@ -6127,5 +6222,123 @@ export const PILARK_TOOLS: Record<string, ToolDeclaration> = {
       };
     },
   },
+
+  pilark_web_search: {
+    name: "pilark_web_search",
+    description:
+      "LIVE INTERNET SEARCH & WEBPAGE READER: Search the live web (Bing Web + Indonesian Google News + live FX exchange rates) or read any public HTTPS webpage/API URL for market research, tender/project leads, vendor/company profiles, tax regulations, FX rates, or FRP/GRP technical references.",
+    cms_module: "office",
+    parameters: {
+      type: "OBJECT",
+      properties: {
+        query: { type: "STRING", description: "Search keywords (Indonesian or English), e.g. 'proyek pipa GRP PDAM 2026' or 'kurs USD IDR hari ini'." },
+        fetch_url: { type: "STRING", description: "Optional public HTTPS URL to fetch and read text/JSON content from." },
+        limit: { type: "INTEGER", description: "Number of web results (default 6, max 10)." },
+      },
+    },
+    execute: async (args, ctx) => {
+      if (ctx.triggerSource === "whatsapp_event" || ctx.triggerSource === "chat_event") {
+        return { ok: false, error: "Pencarian web hanya untuk tim internal PILARK." };
+      }
+      return await runPilarkWebSearch(args);
+    },
+  },
+
+  office_manage_schedules: {
+    name: "office_manage_schedules",
+    description:
+      "SELF-SERVICE AUTOMATION & SCHEDULE MANAGER (MANAGEMENT ONLY): List all scheduled jobs & AI agents, pause/resume or adjust cron/interval of any recurring job (e.g. pause Rama's sales_followup_cadence), or pause/resume/change autonomy_mode of any AI agent directly via WhatsApp.",
+    cms_module: "office",
+    parameters: {
+      type: "OBJECT",
+      required: ["action"],
+      properties: {
+        action: { type: "STRING", enum: ["list", "update_schedule", "update_agent"] },
+        job_key: { type: "STRING", description: "Schedule job_key to update (e.g. 'sales_followup_cadence', 'sales_prospect_radar')." },
+        agent_key: { type: "STRING", description: "Agent key to update (e.g. 'sales', 'finance', 'content_rd')." },
+        is_enabled: { type: "BOOLEAN", description: "true to enable/resume, false to pause/disable." },
+        interval_minutes: { type: "INTEGER", description: "New run interval in minutes (minimum 5)." },
+        cron_expression: { type: "STRING", description: "Optional cron expression label." },
+        autonomy_mode: { type: "STRING", enum: ["autopilot", "hybrid", "copilot", "paused"] },
+      },
+    },
+    execute: async (args, ctx) => {
+      if (!isManagementCaller(ctx)) {
+        return { ok: false, error: "Pengaturan jadwal & otonomi agen AI hanya diizinkan untuk Direksi dan Manajemen." };
+      }
+      return await runOfficeManageSchedules(ctx.adminDb, args);
+    },
+  },
+
+  office_universal_cms_bridge: {
+    name: "office_universal_cms_bridge",
+    description:
+      "UNIVERSAL PILARK CMS DATABASE BRIDGE (MANAGEMENT ONLY): Read ANY non-secret business table in PILARK Supabase CMS (even without a dedicated tool!) and propose INSERT/UPDATE writes with mandatory Management approval before execution.",
+    cms_module: "office",
+    parameters: {
+      type: "OBJECT",
+      required: ["action"],
+      properties: {
+        action: { type: "STRING", enum: ["list_tables", "read", "propose_write"] },
+        table_name: { type: "STRING", description: "Business table name (e.g. 'sales_accounts', 'products', 'employee_whatsapp_directory')." },
+        select_columns: { type: "STRING", description: "Columns to select for read (default '*')." },
+        filters_json: { type: "STRING", description: "Optional JSON array of filters: [{\"column\":\"status\",\"op\":\"eq\",\"value\":\"draft\"}]." },
+        order_by: { type: "STRING", description: "Optional column to sort by." },
+        order_asc: { type: "BOOLEAN" },
+        limit: { type: "INTEGER", description: "Max rows to read (default 20, max 40)." },
+        write_op: { type: "STRING", enum: ["insert", "update"], description: "For propose_write: 'insert' or 'update'." },
+        match_id: { type: "STRING", description: "Required for write_op='update': target row ID/UUID." },
+        record_json: { type: "STRING", description: "JSON object of column values to insert or update." },
+        summary: { type: "STRING", description: "Clear Indonesian explanation of what this write does for Management approval." },
+      },
+    },
+    execute: async (args, ctx) => {
+      if (!isManagementCaller(ctx)) {
+        return { ok: false, error: "Akses Universal CMS Bridge hanya diizinkan untuk Direksi dan Manajemen." };
+      }
+      return await runOfficeUniversalCmsBridge(ctx.adminDb, args, {
+        agentKey: ctx.agentKey || "coo",
+        taskId: ctx.taskId ?? null,
+        callerWaPhone: ctx.executiveWaPhone || "",
+        executiveName: ctx.executiveName,
+      });
+    },
+  },
+
+  office_external_connector: {
+    name: "office_external_connector",
+    description:
+      "EXTENSIBLE EXTERNAL API & WEBHOOK CONNECTOR (MANAGEMENT ONLY, APPROVAL-GATED): Let AI staff propose & register new REST API / Webhook connections (status pending until Management approves!), list active connectors, read any public HTTPS API/URL via quick_http_get, or call an approved connector (GET directly; POST/PUT/PATCH/DELETE with Management approval).",
+    cms_module: "office",
+    parameters: {
+      type: "OBJECT",
+      required: ["action"],
+      properties: {
+        action: { type: "STRING", enum: ["list", "quick_http_get", "propose_connector", "call_connector"] },
+        url: { type: "STRING", description: "Public HTTPS URL for quick_http_get." },
+        connector_key: { type: "STRING", description: "Unique lowercase slug for connector (e.g. 'exchange_rate_live', 'webhook_vendor_x')." },
+        name: { type: "STRING", description: "Human-readable name for propose_connector." },
+        description: { type: "STRING", description: "Purpose of this integration for Management review." },
+        base_url: { type: "STRING", description: "Base HTTPS URL for propose_connector." },
+        allowed_methods: { type: "ARRAY", items: { type: "STRING" }, description: "Allowed HTTP methods e.g. ['GET','POST']." },
+        default_headers_json: { type: "STRING", description: "Optional non-secret default HTTP headers as JSON object." },
+        method: { type: "STRING", description: "HTTP method for call_connector (GET, POST, PUT, PATCH, DELETE)." },
+        path: { type: "STRING", description: "Relative URL path appended to connector base_url (e.g. 'USD')." },
+        body_json: { type: "STRING", description: "Optional JSON payload for POST/PUT/PATCH calls." },
+      },
+    },
+    execute: async (args, ctx) => {
+      if (!isManagementCaller(ctx)) {
+        return { ok: false, error: "Konektor API eksternal hanya diizinkan untuk Direksi dan Manajemen." };
+      }
+      return await runOfficeExternalConnector(ctx.adminDb, args, {
+        agentKey: ctx.agentKey || "coo",
+        taskId: ctx.taskId ?? null,
+        callerWaPhone: ctx.executiveWaPhone || "",
+        executiveName: ctx.executiveName,
+      });
+    },
+  },
 };
+
 

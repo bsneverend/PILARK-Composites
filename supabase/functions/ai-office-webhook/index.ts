@@ -678,7 +678,7 @@ Deno.serve(async (req: Request) => {
 
     if (channel === "finance_private_wa" && (record.message_text || record.media_id)) {
       const finMgrPhone = getFinanceManagerConfig().phone;
-      const [{ data: recentPriv }, { data: pendingConfs }, resolvedMedia] = await Promise.all([
+      const [{ data: recentPriv }, { data: pendingConfs }, { data: pendingOfficeAps }, resolvedMedia] = await Promise.all([
         adminDb
           .from("finance_whatsapp_private_messages")
           .select("direction, message_text, created_at")
@@ -692,6 +692,13 @@ Deno.serve(async (req: Request) => {
           .eq("status", "pending")
           .eq("requested_by_wa_id", finMgrPhone)
           .gt("expires_at", new Date().toISOString())
+          .order("created_at", { ascending: false })
+          .limit(5),
+        adminDb
+          .from("ai_office_approvals")
+          .select("id, agent_key, tool_name, action_title, action_summary, created_at")
+          .eq("status", "pending")
+          .eq("requested_by_wa_id", finMgrPhone)
           .order("created_at", { ascending: false })
           .limit(5),
         resolveRecordMedia(),
@@ -715,9 +722,13 @@ Deno.serve(async (req: Request) => {
 
       const managerName = (Deno.env.get("FINANCE_MANAGER_NAME") || "Finance Manager").trim();
       const isFirstChat = history.length === 0;
-      const pendingNote = pendingConfs && pendingConfs.length > 0
+      const pendingOdooPart = pendingConfs && pendingConfs.length > 0
         ? `\nPermintaan aksi sensitif Odoo yang sedang menunggu konfirmasi ${managerName}: ${JSON.stringify(pendingConfs)}. Jika ${managerName} baru saja membalas menyetujui (mis. "oke", "ya", "setuju", "lanjut", "jalanin"), langsung eksekusi pakai confirmation_code yang sesuai tanpa meminta ${managerName} mengetik ulang kodenya. Jika membatalkan, pakai cancel_confirmation_code.`
         : "";
+      const pendingOfficePart = pendingOfficeAps && pendingOfficeAps.length > 0
+        ? `\nPermintaan persetujuan koneksi/aksi AI Office yang sedang menunggu jawaban ${managerName}: ${JSON.stringify(pendingOfficeAps)}. Jika ${managerName} membalas menyetujui ("oke", "ya", "setuju", "lanjut", "aktifkan"), langsung eksekusi via office_manage_approvals(action="approve", approval_id="<id>").`
+        : "";
+      const pendingNote = `${pendingOdooPart}${pendingOfficePart}`;
       const mediaNote = spreadsheetText
         ? `\n\n${spreadsheetText}\n(WAJIB baca angka per sheet & total Excel di atas secara teliti, lalu bandingkan dengan hasil tool odoo_audit_reimbursements sebelum menjawab!)`
         : mediaAttachment
@@ -915,19 +926,35 @@ Deno.serve(async (req: Request) => {
 
       const agentInfo = AGENT_LABELS[targetAgent] || { name: targetAgent.toUpperCase(), role: "PILARK AI Staff", scope: "" };
       let pendingOdooNote = "";
-      if (targetAgent === "finance" && isManagementPrivilege) {
-        const { data: pendingConfs } = await adminDb
-          .from("finance_odoo_private_confirmations")
-          .select("confirmation_code, model, action_type, record_ids, summary_text, created_at")
-          .eq("status", "pending")
-          .eq("requested_by_wa_id", waId)
-          .gt("expires_at", new Date().toISOString())
-          .order("created_at", { ascending: false })
-          .limit(5);
+      if (isManagementPrivilege) {
+        const [{ data: pendingConfs }, { data: pendingOfficeAps }] = await Promise.all([
+          targetAgent === "finance"
+            ? adminDb
+                .from("finance_odoo_private_confirmations")
+                .select("confirmation_code, model, action_type, record_ids, summary_text, created_at")
+                .eq("status", "pending")
+                .eq("requested_by_wa_id", waId)
+                .gt("expires_at", new Date().toISOString())
+                .order("created_at", { ascending: false })
+                .limit(5)
+            : Promise.resolve({ data: [] as Record<string, unknown>[] }),
+          adminDb
+            .from("ai_office_approvals")
+            .select("id, agent_key, tool_name, action_title, action_summary, created_at")
+            .eq("status", "pending")
+            .eq("requested_by_wa_id", waId)
+            .order("created_at", { ascending: false })
+            .limit(5),
+        ]);
         if (pendingConfs && pendingConfs.length > 0) {
-          pendingOdooNote =
+          pendingOdooNote +=
             `\nPermintaan aksi sensitif Odoo yang sedang menunggu konfirmasi dari ${execMember.short_name}: ${JSON.stringify(pendingConfs)}. ` +
             `Jika ${execMember.short_name} baru saja membalas menyetujui (mis. "oke", "ya", "setuju", "lanjut", "jalanin"), langsung eksekusi pakai confirmation_code yang sesuai tanpa meminta mengetik ulang kodenya. Jika menolak/membatalkan, pakai cancel_confirmation_code.`;
+        }
+        if (pendingOfficeAps && pendingOfficeAps.length > 0) {
+          pendingOdooNote +=
+            `\nPermintaan persetujuan koneksi/aksi AI Office yang sedang menunggu jawaban ${execMember.short_name}: ${JSON.stringify(pendingOfficeAps)}. ` +
+            `Jika ${execMember.short_name} baru saja membalas menyetujui ("oke", "ya", "setuju", "lanjut", "aktifkan"), LANGSUNG eksekusi memakai office_manage_approvals(action="approve", approval_id="<id>")! Jika membatalkan/menolak, panggil office_manage_approvals(action="clear_pending", approval_id="<id>").`;
         }
       }
 
