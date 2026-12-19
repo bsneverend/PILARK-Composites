@@ -5722,7 +5722,7 @@ export const PILARK_TOOLS: Record<string, ToolDeclaration> = {
   odoo_upload_attachment: {
     name: "odoo_upload_attachment",
     description:
-      "UPLOAD WHATSAPP PDF / IMAGE DIRECTLY INTO ODOO 20 RECORD (MANAGEMENT / FINANCE MANAGER ONLY): Directly uploads a PDF invoice, receipt, transfer proof, or image received in this WhatsApp chat (either attached to the current message OR sent in one of the last 10 messages in this chat!) into Odoo 20 (ir.attachment) on account.move (Draft/Posted Invoice, Vendor Bill, Journal Entry), account.payment (Bank/Cash Payment), hr.expense, purchase.order, or sale.order. Also links the PDF as the main preview on account.move automatically!",
+      "UNIVERSAL WHATSAPP-TO-ODOO FILE UPLOADER (ALL AI HEADS — MANAGEMENT / FINANCE MANAGER ONLY): Directly uploads ANY file (PDF, image/photo, Excel, CSV, Word) received in this WhatsApp chat (either attached to the current message OR sent in one of the last 12 messages in this chat!) into Odoo 20 (ir.attachment) on ANY Odoo business model — account.move (Invoices / Vendor Bills / Journals), account.payment (Bank/Cash Payments), account.bank.statement.line (Bank Statement Lines), hr.expense, purchase.order, sale.order, stock.picking, product.template, crm.lead, res.partner, etc. Automatically links PDF as main preview on account.move!",
     cms_module: "finance",
     parameters: {
       type: "OBJECT",
@@ -5730,15 +5730,15 @@ export const PILARK_TOOLS: Record<string, ToolDeclaration> = {
       properties: {
         res_model: {
           type: "STRING",
-          description: "Target Odoo model: 'account.move' (Invoices / Vendor Bills / Journals), 'account.payment' (Bank/Cash Payments), 'hr.expense', 'purchase.order', or 'sale.order'.",
+          description: "ANY valid Odoo business model name (e.g. 'account.move', 'account.payment', 'account.bank.statement.line', 'hr.expense', 'purchase.order', 'sale.order', 'stock.picking', 'res.partner', 'product.template').",
         },
         res_id: {
           type: "NUMBER",
-          description: "Exact numeric Odoo record ID (e.g. 11, 234).",
+          description: "Exact numeric Odoo record ID (e.g. 11, 13, 234).",
         },
         filename: {
           type: "STRING",
-          description: "Optional desired filename or search hint (e.g. 'INVOICE PT PILAR.pdf'). If omitted, automatically picks the PDF/image on the current message or the most recent PDF/image sent in this WhatsApp chat.",
+          description: "Optional desired filename or search hint (e.g. 'INVOICE PT PILAR.pdf'). If omitted, automatically picks the file on the current message or the most recent file sent in this WhatsApp chat.",
         },
         set_as_main: {
           type: "BOOLEAN",

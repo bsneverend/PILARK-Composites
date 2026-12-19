@@ -746,13 +746,17 @@ export async function odooDownloadAttachmentBinary(attachmentId: number): Promis
   };
 }
 
-const UPLOADABLE_ODOO_MODELS = new Set([
-  "account.move",
-  "account.payment",
-  "hr.expense",
-  "purchase.order",
-  "sale.order",
-  "res.partner",
+const BLOCKED_SYSTEM_ODOO_MODELS = new Set([
+  "res.users",
+  "res.groups",
+  "ir.config_parameter",
+  "ir.cron",
+  "ir.rule",
+  "ir.model",
+  "ir.model.access",
+  "ir.module.module",
+  "ir.actions.server",
+  "base.automation",
 ]);
 
 export async function odooUploadAttachment(opts: {
@@ -763,12 +767,12 @@ export async function odooUploadAttachment(opts: {
   mimetype?: string | null;
   set_as_main?: boolean;
 }): Promise<Record<string, unknown>> {
-  const model = String(opts.res_model || "").trim();
+  const model = String(opts.res_model || "").trim().toLowerCase();
   const resId = Number(opts.res_id || 0);
-  if (!UPLOADABLE_ODOO_MODELS.has(model)) {
+  if (!model || !/^[a-z][a-z0-9_.]{2,60}$/.test(model) || BLOCKED_SYSTEM_ODOO_MODELS.has(model)) {
     return {
       ok: false,
-      error: `Model "${model}" tidak diizinkan untuk upload lampiran. Model valid: ${Array.from(UPLOADABLE_ODOO_MODELS).join(", ")}.`,
+      error: `Model "${model}" tidak diizinkan untuk upload lampiran demi keamanan sistem.`,
     };
   }
   if (!Number.isInteger(resId) || resId <= 0) {
@@ -780,7 +784,17 @@ export async function odooUploadAttachment(opts: {
   }
   const filename = String(opts.filename || "document.pdf").trim().slice(0, 180) || "document.pdf";
   const mimetype = String(opts.mimetype || "").trim() ||
-    (/\.pdf$/i.test(filename) ? "application/pdf" : /\.png$/i.test(filename) ? "image/png" : "image/jpeg");
+    (/\.pdf$/i.test(filename)
+      ? "application/pdf"
+      : /\.png$/i.test(filename)
+      ? "image/png"
+      : /\.xlsx$/i.test(filename)
+      ? "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+      : /\.xls$/i.test(filename)
+      ? "application/vnd.ms-excel"
+      : /\.csv$/i.test(filename)
+      ? "text/csv"
+      : "image/jpeg");
 
   // 1. Confirm target record exists in Odoo 20
   const targetRows = normalizeOdooRecords(

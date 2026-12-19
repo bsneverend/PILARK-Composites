@@ -466,7 +466,7 @@ export async function runAgentTask(opts: RunAgentOptions): Promise<RunAgentResul
   const extraPrivateTools = [
     ...(isExecPrivateChannel ? ["executive_send_private_wa"] : []),
     ...(canUsePrivateOdooAttachments || canUseScopedEmployeePrfAndDocs ? ["odoo_list_attachments", "odoo_send_attachment_wa"] : []),
-    ...(canUsePrivateOdooAttachments ? ["odoo_upload_attachment"] : []),
+    ...(isPrivate && isManagementPrivilege ? ["odoo_upload_attachment"] : []),
     ...(canUseExecutiveFinanceReport
       ? [
           "finance_send_executive_report_wa",
