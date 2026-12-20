@@ -740,16 +740,19 @@ OPERATIONAL & HUMAN-FIRST COMMUNICATION STANDARD (PILARK COMPOSITES):
     const exhaustedModels = new Set<string>();
     const maxSteps = depth > 0 ? 4 : 7;
     let antiStallRetried = false;
+    let forceToolCallNextStep = false;
     let lastLlmProvider: "groq" | "beastfarmer" | "gemini" | undefined;
     let lastLlmModel: string | undefined;
     const llmAttempts: string[] = [];
 
     for (let step = 0; step < maxSteps; step++) {
+      const shouldForceTool = forceToolCallNextStep && activeDeclarations.length > 0;
+      if (forceToolCallNextStep) forceToolCallNextStep = false;
       const llmRes = await callMultiBrainLlm({
         systemPrompt,
         contents,
         toolDeclarations: activeDeclarations,
-        forceToolCall: false,
+        forceToolCall: shouldForceTool,
         temperature: 0.3,
         maxTokens: 2048,
         preferredThinking: "low",
@@ -772,7 +775,7 @@ OPERATIONAL & HUMAN-FIRST COMMUNICATION STANDARD (PILARK COMPOSITES):
           .join("")
           .trim();
 
-        // Natural anti-stall only: if the AI explicitly promises to check/coordinate/contact/send/process
+        // Natural anti-stall only: if the AI explicitly promises to check/search/coordinate/contact/send/process
         // WITHOUT having executed ANY tool yet, force it to actually act in this same turn instead of stalling!
         // Never touches greetings, apologies, or normal conversation.
         const isStallingPromise =
@@ -780,18 +783,19 @@ OPERATIONAL & HUMAN-FIRST COMMUNICATION STANDARD (PILARK COMPOSITES):
           toolTrace.length === 0 &&
           activeDeclarations.length > 0 &&
           step < maxSteps - 1 &&
-          /\b(sebentar ya|tunggu sebentar|saya cek dulu|saya pastikan sekarang|saya periksa dulu|saya cek sekarang|(segera|langsung|akan)\s+saya\s+(koordinasikan|hubungi|sampaikan|teruskan|kirimkan|kirim|kabari|laporkan|proses|input|catat|cek|periksa|tindak\s*lanjuti|konfirmasi))\b/i.test(
+          /\b(sebentar(\s+ya)?(\s+saya\s+(cek|cari|periksa|lihat|telusuri))?|tunggu\s+sebentar|saya\s+(cek|cari|periksa)\s+(dulu|sekarang)|saya\s+pastikan\s+sekarang|(segera|langsung|akan)\s+saya\s+(koordinasikan|hubungi|sampaikan|teruskan|kirimkan|kirim|kabari|laporkan|proses|input|catat|cek|cari|periksa|telusuri|riset|tindak\s*lanjuti|konfirmasi)|saya\s+(segera|langsung|akan)\s+(cari|cek|periksa|telusuri|riset|koordinasikan|hubungi|sampaikan|teruskan|kirimkan|kirim|kabari|laporkan|proses|input|catat|tindak\s*lanjuti|konfirmasi))\b/i.test(
             candidateText,
           );
 
         if (isStallingPromise) {
           antiStallRetried = true;
+          forceToolCallNextStep = true;
           contents.push({ role: "model", parts });
           contents.push({
             role: "user",
             parts: [
               {
-                text: "Jangan berhenti di janji teks ('segera saya koordinasikan/cek/hubungi'). Panggil tool nyatanya SEKARANG di giliran ini (mis. pilark_message_team_member_wa untuk menghubungi tim internal, finance_sync_mandiri_zoho_mail untuk cek email Mandiri, dll.), lalu laporkan hasil nyatanya!",
+                text: "Jangan berhenti di janji teks ('sebentar saya cek/cari' atau 'segera saya koordinasikan'). Panggil tool nyatanya SEKARANG di giliran ini (mis. pilark_web_search untuk riset web/perusahaan/proyek, crm_get_pipeline_summary / office_universal_cms_bridge untuk cek CRM, pilark_message_team_member_wa untuk menghubungi tim internal, finance_sync_mandiri_zoho_mail untuk cek email Mandiri), lalu laporkan hasil nyatanya!",
               },
             ],
           });

@@ -64,7 +64,7 @@ function tryInstantFastPathRoute(message: string, currentAgent: string, allowedA
 
   // Detect clear, unambiguous cross-division keywords (NEVER match Indonesian words like "ga" = "tidak"!)
   const hasFinanceKw = /\b(odoo|mandiri|kopra|reimburse|reimbursement|prf|payment request|invoice|bill|jurnal|saldo|mutasi|kas|bank|neraca|ledger|rekon|rekonsiliasi|transfer|bukti bayar|struk|expense|utang|piutang)\b/i.test(s);
-  const hasRdKw = /\b(gantt|wbs|timetable|jadwal riset|riset|research|pengujian|katalog|resin|frp|grp|gfrp|filament|pultrusion)\b/i.test(s);
+  const hasRdKw = /\b(gantt|wbs|timetable|jadwal riset|tim riset|pengujian|katalog|resin|frp|grp|gfrp|filament|pultrusion)\b/i.test(s);
   const hasSalesKw = /\b(prospek|crm|pipeline|quotation|penawaran|sales order|klien|deal|penjualan)\b/i.test(s);
   const hasOpsKw = /\b(stok|gudang|inventory|purchase order|rfq|supplier|pengadaan|hpp)\b/i.test(s);
   const hasSocialKw = /\b(instagram|tiktok|linkedin|medsos|social media|konten|branding|caption|carousel)\b/i.test(s);
