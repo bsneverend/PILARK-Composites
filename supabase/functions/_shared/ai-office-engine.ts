@@ -114,6 +114,90 @@ class GeminiTransientError extends Error {
   }
 }
 
+async function aiJudgeNeedsToolExecution(opts: {
+  userMessage: string;
+  draftReply: string;
+  availableTools: string[];
+  geminiApiKey: string;
+}): Promise<boolean> {
+  const prompt =
+    `You are a strict action-integrity verifier for a corporate AI office.\n` +
+    `NO tools have been executed yet in this turn.\n` +
+    `Available tools include: ${opts.availableTools.slice(0, 28).join(", ")}.\n\n` +
+    `User message:\n"""${opts.userMessage.slice(0, 600)}"""\n\n` +
+    `Assistant draft reply (produced WITHOUT calling any tool):\n"""${opts.draftReply.slice(0, 700)}"""\n\n` +
+    `Does the draft reply:\n` +
+    `- promise/defer an action (checking data/email/web, searching, coordinating, messaging a colleague, creating/editing/deleting records, sending a file/report), OR\n` +
+    `- falsely claim an action/check was already performed when NO tool ran?\n` +
+    `Answer FALSE for normal greetings, casual chat, apologies, asking a genuine clarifying question, or honestly saying something is unavailable.\n` +
+    `Reply ONLY valid JSON: {"needs_tool":true} or {"needs_tool":false}`;
+
+  // 1. Sub-second Groq judge (tiny ~220 token prompt -> always fits Groq 8K TPM!)
+  const groqKey = (Deno.env.get("GROQ_API_KEY") || "").trim();
+  if (groqKey) {
+    for (const model of ["openai/gpt-oss-120b", "qwen/qwen3.8-27b"]) {
+      try {
+        const res = await fetch("https://api.groq.com/openai/v1/chat/completions", {
+          method: "POST",
+          headers: {
+            Authorization: `Bearer ${groqKey}`,
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({
+            model,
+            messages: [{ role: "user", content: prompt }],
+            temperature: 0,
+            max_tokens: 40,
+            response_format: { type: "json_object" },
+            ...(/^openai\/gpt-oss/i.test(model) ? { reasoning_effort: "low" } : {}),
+          }),
+          signal: AbortSignal.timeout(4000),
+        });
+        if (!res.ok) continue;
+        const data = await res.json().catch(() => ({}));
+        const txt = String((data as any)?.choices?.[0]?.message?.content || "").trim();
+        const parsed = JSON.parse(txt);
+        return parsed?.needs_tool === true;
+      } catch {
+        // fallback to next model / Gemini
+      }
+    }
+  }
+
+  // 2. Gemini Flash-Lite fallback
+  if (opts.geminiApiKey) {
+    try {
+      const res = await fetch(
+        `https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent?key=${encodeURIComponent(opts.geminiApiKey)}`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            contents: [{ parts: [{ text: prompt }] }],
+            generationConfig: {
+              temperature: 0,
+              maxOutputTokens: 40,
+              responseMimeType: "application/json",
+              thinkingConfig: { thinkingLevel: "minimal" },
+            },
+          }),
+          signal: AbortSignal.timeout(4500),
+        },
+      );
+      if (res.ok) {
+        const data = await res.json().catch(() => ({}));
+        const txt = String((data as any)?.candidates?.[0]?.content?.parts?.[0]?.text || "").trim();
+        const parsed = JSON.parse(txt.replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/i, "").trim());
+        return parsed?.needs_tool === true;
+      }
+    } catch {
+      // fail open (do not block chat if judge times out)
+    }
+  }
+
+  return false;
+}
+
 async function callGeminiWithFallback(
   geminiApiKey: string,
   models: string[],
@@ -775,17 +859,24 @@ OPERATIONAL & HUMAN-FIRST COMMUNICATION STANDARD (PILARK COMPOSITES):
           .join("")
           .trim();
 
-        // Natural anti-stall only: if the AI explicitly promises to check/search/coordinate/contact/send/process
-        // WITHOUT having executed ANY tool yet, force it to actually act in this same turn instead of stalling!
-        // Never touches greetings, apologies, or normal conversation.
-        const isStallingPromise =
+        // Semantic AI anti-stall verifier (ZERO keyword regex lists!):
+        // Only runs when NO tool has executed yet in this turn. Lets greetings/apologies/chat pass freely,
+        // and catches ANY phrasing of an empty promise or unverified claim (Indonesian/English/slang).
+        let isStallingPromise = false;
+        if (
           !antiStallRetried &&
           toolTrace.length === 0 &&
           activeDeclarations.length > 0 &&
           step < maxSteps - 1 &&
-          /\b(sebentar(\s+ya)?(\s+saya\s+(cek|cari|periksa|lihat|telusuri))?|tunggu\s+sebentar|saya\s+(cek|cari|periksa)\s+(dulu|sekarang)|saya\s+pastikan\s+sekarang|(segera|langsung|akan)\s+saya\s+(koordinasikan|hubungi|sampaikan|teruskan|kirimkan|kirim|kabari|laporkan|proses|input|catat|cek|cari|periksa|telusuri|riset|tindak\s*lanjuti|konfirmasi)|saya\s+(segera|langsung|akan)\s+(cari|cek|periksa|telusuri|riset|koordinasikan|hubungi|sampaikan|teruskan|kirimkan|kirim|kabari|laporkan|proses|input|catat|tindak\s*lanjuti|konfirmasi))\b/i.test(
-            candidateText,
-          );
+          candidateText.length > 0
+        ) {
+          isStallingPromise = await aiJudgeNeedsToolExecution({
+            userMessage: String(opts.instruction || ""),
+            draftReply: candidateText,
+            availableTools: allowedToolNames,
+            geminiApiKey,
+          });
+        }
 
         if (isStallingPromise) {
           antiStallRetried = true;
@@ -795,7 +886,7 @@ OPERATIONAL & HUMAN-FIRST COMMUNICATION STANDARD (PILARK COMPOSITES):
             role: "user",
             parts: [
               {
-                text: "Jangan berhenti di janji teks ('sebentar saya cek/cari' atau 'segera saya koordinasikan'). Panggil tool nyatanya SEKARANG di giliran ini (mis. pilark_web_search untuk riset web/perusahaan/proyek, crm_get_pipeline_summary / office_universal_cms_bridge untuk cek CRM, pilark_message_team_member_wa untuk menghubungi tim internal, finance_sync_mandiri_zoho_mail untuk cek email Mandiri), lalu laporkan hasil nyatanya!",
+                text: "Jawabanmu tadi masih berupa janji/klaim tanpa tool nyata yang berjalan. Panggil tool yang tepat SEKARANG di giliran ini untuk benar-benar mengerjakan permintaan user, lalu laporkan hasil nyatanya!",
               },
             ],
           });
