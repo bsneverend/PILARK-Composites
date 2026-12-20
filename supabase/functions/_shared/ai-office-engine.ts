@@ -772,15 +772,15 @@ OPERATIONAL & HUMAN-FIRST COMMUNICATION STANDARD (PILARK COMPOSITES):
           .join("")
           .trim();
 
-        // Natural anti-stall only: if the AI explicitly promises "sebentar saya cek dulu / saya pastikan sekarang"
-        // without having executed ANY tool yet, let it immediately run the tool in this same turn instead of stalling!
+        // Natural anti-stall only: if the AI explicitly promises to check/coordinate/contact/send/process
+        // WITHOUT having executed ANY tool yet, force it to actually act in this same turn instead of stalling!
         // Never touches greetings, apologies, or normal conversation.
         const isStallingPromise =
           !antiStallRetried &&
           toolTrace.length === 0 &&
           activeDeclarations.length > 0 &&
           step < maxSteps - 1 &&
-          /\b(sebentar ya|tunggu sebentar|saya cek dulu|saya pastikan sekarang|saya periksa dulu|saya cek sekarang)\b/i.test(
+          /\b(sebentar ya|tunggu sebentar|saya cek dulu|saya pastikan sekarang|saya periksa dulu|saya cek sekarang|(segera|langsung|akan)\s+saya\s+(koordinasikan|hubungi|sampaikan|teruskan|kirimkan|kirim|kabari|laporkan|proses|input|catat|cek|periksa|tindak\s*lanjuti|konfirmasi))\b/i.test(
             candidateText,
           );
 
@@ -791,7 +791,7 @@ OPERATIONAL & HUMAN-FIRST COMMUNICATION STANDARD (PILARK COMPOSITES):
             role: "user",
             parts: [
               {
-                text: "Langsung panggil tool yang diperlukan sekarang di giliran ini, jangan berhenti di pesan 'sebentar saya cek dulu'.",
+                text: "Jangan berhenti di janji teks ('segera saya koordinasikan/cek/hubungi'). Panggil tool nyatanya SEKARANG di giliran ini (mis. pilark_message_team_member_wa untuk menghubungi tim internal, finance_sync_mandiri_zoho_mail untuk cek email Mandiri, dll.), lalu laporkan hasil nyatanya!",
               },
             ],
           });
