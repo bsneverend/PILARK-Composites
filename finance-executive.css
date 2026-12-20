@@ -402,8 +402,8 @@
   color:#6d8392;
 }
 
-/* --- Unified Executive Tables across Finance --- */
-:is(#view-odoo-director-dashboard,#view-general-ledger,#view-transaction-input,#view-sales,#view-purchase,#view-inventory) table thead th{
+/* --- Unified Executive Tables across Finance (exclude Word Studio / A4 Preview sheets) --- */
+:is(#view-odoo-director-dashboard,#view-general-ledger,#view-transaction-input,#view-sales,#view-purchase,#view-inventory) table:not(.qw-meta-table):not(.qw-items-table):not(.qw-terms-grid):not(.qw-sign-table) thead th{
   background:#f4f8fb;
   border-bottom:1px solid #dfe9f0;
   padding:11px 10px;
@@ -413,14 +413,14 @@
   text-transform:uppercase;
   color:#5b7180;
 }
-:is(#view-odoo-director-dashboard,#view-general-ledger,#view-transaction-input,#view-sales,#view-purchase,#view-inventory) table tbody td{
+:is(#view-odoo-director-dashboard,#view-general-ledger,#view-transaction-input,#view-sales,#view-purchase,#view-inventory) table:not(.qw-meta-table):not(.qw-items-table):not(.qw-terms-grid):not(.qw-sign-table) tbody td{
   padding:11px 10px;
   border-bottom:1px solid #eef4f7;
   font-size:.79rem;
   color:#172936;
   font-variant-numeric:tabular-nums;
 }
-:is(#view-odoo-director-dashboard,#view-general-ledger,#view-transaction-input,#view-sales,#view-purchase,#view-inventory) table tbody tr:hover{
+:is(#view-odoo-director-dashboard,#view-general-ledger,#view-transaction-input,#view-sales,#view-purchase,#view-inventory) table:not(.qw-meta-table):not(.qw-items-table):not(.qw-terms-grid):not(.qw-sign-table) tbody tr:hover{
   background:#f6fbfe;
 }
 :is(#view-odoo-director-dashboard,#view-general-ledger,#view-transaction-input,#view-sales,#view-purchase,#view-inventory) .accounting-table-wrap,

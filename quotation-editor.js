@@ -28,6 +28,27 @@
     lineHeight: '1.46',
   };
 
+  const DEFAULT_COPY = {
+    en: {
+      offer_period: 'Price could be changed without any prior notice',
+      warranty: '1 Year',
+      terms:
+        '1. Above costs are includes the Loading cost at PT. Panca Integra Laguna Reksa Warehouse.\n' +
+        '2. Every event of late payment will incur 0.1% / day and maximum pinalty of 10% of the total Purchase Order.\n' +
+        '3. Any disputes arising from the implementation of the activities referred to in this Proposal Offer, all parties involved will resolve by deliberation to reach consensus. If the process of deliberation and consensus does not occur, all parties involved agree to resolve it by choosing legal common law in Central Jakarta District Court. The laws governing this agreement is the Law of the Republic of Indonesia.\n' +
+        '4. PT. Panca Integra Laguna Reksa will not be responsible for problems resulting from external causes such as accident, abuse, misuse, mishandling, negligence, fire, water damage, theft, vandalism, riot, explosion, natural disaster, or other external causes unrelated to product performance.',
+    },
+    id: {
+      offer_period: 'Harga dapat berubah sewaktu-waktu tanpa pemberitahuan sebelumnya',
+      warranty: '1 Tahun',
+      terms:
+        '1. Harga di atas sudah termasuk biaya pemuatan (loading) di Gudang PT. Panca Integra Laguna Reksa.\n' +
+        '2. Setiap keterlambatan pembayaran akan dikenakan denda sebesar 0,1% per hari dengan batas maksimal 10% dari total nilai Purchase Order.\n' +
+        '3. Segala perselisihan yang timbul dari pelaksanaan Penawaran Harga ini akan diselesaikan secara musyawarah untuk mufakat oleh para pihak. Apabila musyawarah tidak mencapai mufakat, para pihak sepakat memilih domisili hukum tetap di Pengadilan Negeri Jakarta Pusat. Hukum yang berlaku adalah Hukum Negara Republik Indonesia.\n' +
+        '4. PT. Panca Integra Laguna Reksa tidak bertanggung jawab atas permasalahan yang diakibatkan oleh faktor eksternal seperti kecelakaan, penyalahgunaan, kesalahan penanganan, kelalaian, kebakaran, kerusakan akibat air, pencurian, vandalisme, kerusuhan, ledakan, bencana alam, maupun penyebab eksternal lain yang tidak berkaitan dengan performa produk.',
+    },
+  };
+
   const state = {
     initialized: false,
     opts: { ...DEFAULT_OPTS },
@@ -392,7 +413,7 @@
     const idn = lang === 'id';
     return (
       '<table class="qw-meta-table"><tr>' +
-      '<td style="width:54%;padding-right:10px"><div class="qw-meta-box">' +
+      '<td style="width:54%"><div class="qw-meta-box">' +
       '<div class="qw-meta-kicker">' + (idn ? 'Kepada Yth. / Pelanggan' : 'Prepared For / Customer') + '</div>' +
       '<div class="qw-meta-line"><b>' + esc(data.customer_name || '—') + '</b></div>' +
       (data.project_name
@@ -402,7 +423,7 @@
         ? '<div class="qw-meta-line"><span>' + (idn ? 'Ref. Pelanggan / RFQ: ' : 'Customer Ref / RFQ: ') + '</span>' + esc(data.reference) + '</div>'
         : '') +
       '</div></td>' +
-      '<td style="width:46%;padding-right:0"><div class="qw-meta-box">' +
+      '<td style="width:46%"><div class="qw-meta-box">' +
       '<div class="qw-meta-kicker">' + (idn ? 'Detail Dokumen Penawaran' : 'Quotation Reference') + '</div>' +
       '<div class="qw-meta-line"><span>' + (idn ? 'No. Penawaran: ' : 'Quotation No.: ') + '</span><b>' + esc(data.quotation_no || '—') + '</b></div>' +
       '<div class="qw-meta-line"><span>' + (idn ? 'Tanggal: ' : 'Date: ') + '</span><b>' + esc(formatDocDate(data.quotation_date, lang)) + '</b></div>' +
@@ -801,11 +822,38 @@
     updateSyncStatusUi();
   }
 
-  function resetTemplate(newLang) {
+  function syncFormLanguageDefaults(nextLang) {
+    const lang = nextLang === 'id' ? 'id' : 'en';
+    const prev = lang === 'id' ? 'en' : 'id';
+    const norm = (s) => String(s || '').replace(/\r\n/g, '\n').trim();
+    const sel = $('quotationLanguage');
+    if (sel && sel.value !== lang) sel.value = lang;
+
+    const offerEl = $('quotationOfferPeriod');
+    if (offerEl && (!norm(offerEl.value) || norm(offerEl.value) === norm(DEFAULT_COPY[prev].offer_period))) {
+      offerEl.value = DEFAULT_COPY[lang].offer_period;
+    }
+    const warEl = $('quotationWarranty');
+    if (warEl && (!norm(warEl.value) || norm(warEl.value) === norm(DEFAULT_COPY[prev].warranty))) {
+      warEl.value = DEFAULT_COPY[lang].warranty;
+    }
+    const termsEl = $('quotationTerms');
+    if (termsEl && (!norm(termsEl.value) || norm(termsEl.value) === norm(DEFAULT_COPY[prev].terms))) {
+      termsEl.value = DEFAULT_COPY[lang].terms;
+    }
+  }
+
+  function resetTemplate(newLang, opts) {
     const ed = $('qwEditor');
     if (!ed) return;
     captureHtmlUndoIfChanged();
-    if (newLang) state.opts.lang = newLang === 'id' ? 'id' : 'en';
+    if (newLang) {
+      const lang = newLang === 'id' ? 'id' : 'en';
+      state.opts.lang = lang;
+      if (!opts || opts.translateDefaults !== false) {
+        syncFormLanguageDefaults(lang);
+      }
+    }
     state.manualSlots.clear();
     state.isProgrammaticSync = true;
     ed.innerHTML = buildFullQuotationHtml(readFormData(), state.opts.lang);
@@ -817,9 +865,12 @@
   }
 
   function updateLangButtons() {
+    const lang = state.opts.lang || 'en';
     document.querySelectorAll('#quotationWordEditorMount [data-qw-lang]').forEach((btn) => {
-      btn.classList.toggle('active', btn.dataset.qwLang === (state.opts.lang || 'en'));
+      btn.classList.toggle('active', btn.dataset.qwLang === lang);
     });
+    const sel = $('quotationLanguage');
+    if (sel && sel.value !== lang) sel.value = lang;
   }
 
   function syncHiddenField() {
@@ -1679,6 +1730,17 @@
     bindField('quotationNotes', ['notes']);
     bindField('quotationTerms', ['terms-conditions']);
     bindField('quotationSalesperson', ['signatory']);
+
+    const langSel = $('quotationLanguage');
+    if (langSel && langSel.dataset.qwSyncBound !== '1') {
+      langSel.dataset.qwSyncBound = '1';
+      langSel.addEventListener('change', () => {
+        const nextLang = langSel.value === 'id' ? 'id' : 'en';
+        if (nextLang !== state.opts.lang) {
+          resetTemplate(nextLang);
+        }
+      });
+    }
 
     const linesBox = $('quotationLines');
     if (linesBox && linesBox.dataset.qwSyncBound !== '1') {
