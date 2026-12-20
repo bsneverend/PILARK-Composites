@@ -57,59 +57,17 @@ function sanitizeOutboundExecutiveText(text: string): string {
     .trim();
 }
 
-function tryInstantFastPathRoute(message: string, currentAgent: string, allowedAgents: string[]): string | null {
-  if (!allowedAgents.includes(currentAgent)) return null;
-  const s = message.trim().toLowerCase();
-  if (!s) return currentAgent;
-
-  // Detect clear, unambiguous cross-division keywords (NEVER match Indonesian words like "ga" = "tidak"!)
-  const hasFinanceKw = /\b(odoo|mandiri|kopra|reimburse|reimbursement|prf|payment request|invoice|bill|jurnal|saldo|mutasi|kas|bank|neraca|ledger|rekon|rekonsiliasi|transfer|bukti bayar|struk|expense|utang|piutang)\b/i.test(s);
-  const hasRdKw = /\b(gantt|wbs|timetable|jadwal riset|tim riset|pengujian|katalog|resin|frp|grp|gfrp|filament|pultrusion)\b/i.test(s);
-  const hasSalesKw = /\b(prospek|crm|pipeline|quotation|penawaran|sales order|klien|deal|penjualan)\b/i.test(s);
-  const hasOpsKw = /\b(stok|gudang|inventory|purchase order|rfq|supplier|pengadaan|hpp)\b/i.test(s);
-  const hasSocialKw = /\b(instagram|tiktok|linkedin|medsos|social media|konten|branding|caption|carousel)\b/i.test(s);
-  const hasAdminKw = /\b(surat resmi|nomor surat|document register|general affairs|hr\/ga|hrd|administrasi)\b/i.test(s);
-  const hasCsKw = /\b(live chat|whatsapp center|komplain customer|chat customer|calon pembeli)\b/i.test(s);
-  const kwHits = [
-    hasFinanceKw ? "finance" : null,
-    hasRdKw ? "content_rd" : null,
-    hasSalesKw ? "sales" : null,
-    hasOpsKw ? "ops" : null,
-    hasSocialKw ? "social_brand" : null,
-    hasAdminKw ? "admin_ga" : null,
-    hasCsKw ? "cs" : null,
-  ].filter(Boolean) as string[];
-
-  // 2. Short message with NO clear cross-division keyword -> instant 0ms keep currentAgent!
-  if (kwHits.length === 0 && s.length <= 40) {
-    return currentAgent;
-  }
-  // 3. Message clearly matches currentAgent's own keywords -> instant 0ms keep currentAgent!
-  if (kwHits.includes(currentAgent)) {
-    return currentAgent;
-  }
-  // 4. Single unambiguous domain keyword match -> instant 0ms route without LLM!
-  if (kwHits.length === 1 && allowedAgents.includes(kwHits[0])) {
-    return kwHits[0];
-  }
-  return null;
-}
-
-async function routeExecutiveAgentWithGemini(opts: {
+async function routeExecutiveAgentWithAi(opts: {
   message: string;
   currentAgent: string;
   allowedAgents: string[];
   recentDialogue: Array<{ who: string; text: string }>;
   mediaSummary?: string | null;
 }): Promise<string> {
-  const apiKey = (Deno.env.get("GEMINI_API_KEY") ?? "").trim();
-  if (!apiKey || opts.allowedAgents.length <= 1) return opts.currentAgent;
-
-  // 0ms deterministic fast-path when topic/follow-up is unambiguous (saves 1-3s on ~85% of messages!)
-  if (!opts.mediaSummary) {
-    const fast = tryInstantFastPathRoute(opts.message, opts.currentAgent, opts.allowedAgents);
-    if (fast) return fast;
-  }
+  if (opts.allowedAgents.length <= 1) return opts.currentAgent;
+  const groqKey = (Deno.env.get("GROQ_API_KEY") ?? "").trim();
+  const geminiKey = (Deno.env.get("GEMINI_API_KEY") ?? "").trim();
+  if (!groqKey && !geminiKey) return opts.currentAgent;
 
   const rosterDesc = opts.allowedAgents
     .map((k) => {
@@ -120,47 +78,85 @@ async function routeExecutiveAgentWithGemini(opts: {
 
   const prompt =
     `Kamu adalah router internal pintar untuk manajemen PILARK Composites.\n` +
-    `Tentukan karyawan AI mana yang paling tepat menjawab pesan WhatsApp terbaru dari manajemen.\n\n` +
+    `Tentukan SATU karyawan AI yang paling tepat menjawab pesan WhatsApp terbaru berdasarkan KONTEKS penuh obrolan (bukan sekadar mencocokkan satu kata).\n\n` +
     `Daftar karyawan AI yang tersedia:\n${rosterDesc}\n\n` +
     `Agent yang sedang aktif saat ini: "${opts.currentAgent}" (${AGENT_LABELS[opts.currentAgent]?.name || opts.currentAgent}).\n` +
     `Riwayat chat terakhir:\n${JSON.stringify(opts.recentDialogue.slice(-6))}\n\n` +
     `Pesan terbaru manajemen: "${opts.message}"\n` +
     (opts.mediaSummary ? `Ringkasan gambar/dokumen yang dilampirkan: "${opts.mediaSummary}"\n` : "") +
     `\nATURAN ROUTING:\n` +
-    `1. Jika pesan adalah sapaan umum ke semua orang (mis. "pagi semua", "halo tim") atau user sedang menegur/berhenti bicara dengan agent sebelumnya, arahkan ke "coo" (Aria) sebagai koordinator kantor.\n` +
-    `2. Jika pesan adalah lanjutan alami dari obrolan sebelumnya (mis. "detailnya?", "lanjut", "oke", "berapa totalnya?", "siapa PIC-nya?", "ini apa?", "coba buatkan", atau screenshot terkait topik yang sedang dibahas), PERTAHANKAN agent aktif "${opts.currentAgent}".\n` +
-    `3. Jika pesan atau isi gambarnya jelas membahas topik/divisi lain (mis. tiba-tiba tanya stok -> "ops", tanya prospek/quotation -> "sales", tanya kas/Odoo/AR/AP -> "finance", tanya konten IG/LinkedIn -> "social_brand", tanya R&D/jadwal/Gantt/website -> "content_rd", tanya surat resmi -> "admin_ga", tanya chat customer -> "cs", tanya rangkuman seluruh kantor -> "coo"), pindahkan ke agent spesialis tersebut.\n` +
-    `4. Balas HANYA JSON valid: {"agent_key":"..."} dengan nilai salah satu dari ${JSON.stringify(opts.allowedAgents)}.`;
+    `1. Jika user menyebut/memanggil langsung nama agent tertentu (mis. "Clara", "Rama, cek...", "Saya mau sapa Clara"), arahkan ke agent tersebut.\n` +
+    `2. Jika user menegur atau meminta berhenti bicara dengan agent tertentu (mis. "Sudah rama, saya ga lagi ngomong sm kamu") ATAU menyapa semua orang (mis. "pagi semua", "halo tim"), arahkan ke "coo" (Aria).\n` +
+    `3. Jika pesan adalah lanjutan alami dari obrolan sebelumnya (mis. "detailnya?", "cari di data global kalau ga ada di riset", "lanjut", "oke", "berapa totalnya?", atau kelanjutan topik sebelumnya), PERTAHANKAN agent aktif "${opts.currentAgent}" meskipun mengandung kata umum seperti "riset", "data", "cek", atau "ga".\n` +
+    `4. Jika pesan atau isi gambarnya jelas berpindah ke topik/divisi lain (mis. tiba-tiba bahas stok -> "ops", prospek/penawaran -> "sales", kas/Odoo/Mandiri/reimburse -> "finance", konten IG/LinkedIn -> "social_brand", jadwal Gantt/katalog FRP -> "content_rd", surat resmi -> "admin_ga", chat customer -> "cs"), pindahkan ke agent spesialis tersebut.\n` +
+    `5. Balas HANYA JSON valid: {"agent_key":"..."} dengan nilai salah satu dari ${JSON.stringify(opts.allowedAgents)}.`;
 
-  for (const model of ROUTER_MODELS) {
-    try {
-      const res = await fetch(
-        `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(apiKey)}`,
-        {
+  // 1. Primary: Sub-second Groq LPU router (tiny ~350-token prompt, always fits Groq 8K TPM!)
+  if (groqKey) {
+    for (const model of ["openai/gpt-oss-120b", "qwen/qwen3.8-27b"]) {
+      try {
+        const res = await fetch("https://api.groq.com/openai/v1/chat/completions", {
           method: "POST",
-          headers: { "Content-Type": "application/json" },
+          headers: {
+            Authorization: `Bearer ${groqKey}`,
+            "Content-Type": "application/json",
+          },
           body: JSON.stringify({
-            contents: [{ parts: [{ text: prompt }] }],
-            generationConfig: {
-              temperature: 0,
-              responseMimeType: "application/json",
-              ...(/^gemini-3/i.test(model) ? { thinkingConfig: { thinkingLevel: "minimal" } } : {}),
-            },
+            model,
+            messages: [{ role: "user", content: prompt }],
+            temperature: 0,
+            max_tokens: 40,
+            response_format: { type: "json_object" },
+            ...(/^openai\/gpt-oss/i.test(model) ? { reasoning_effort: "low" } : {}),
           }),
-          signal: AbortSignal.timeout(7000),
-        },
-      );
-      if (!res.ok) continue;
-      const j = await res.json();
-      const txt = j?.candidates?.[0]?.content?.parts?.[0]?.text || "";
-      if (!txt) continue;
-      const parsed = JSON.parse(txt.replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/i, "").trim());
-      const picked = String(parsed?.agent_key || "").trim().toLowerCase();
-      if (opts.allowedAgents.includes(picked)) return picked;
-    } catch {
-      // Try next model
+          signal: AbortSignal.timeout(4000),
+        });
+        if (!res.ok) continue;
+        const j = await res.json().catch(() => ({}));
+        const txt = String((j as any)?.choices?.[0]?.message?.content || "").trim();
+        if (!txt) continue;
+        const parsed = JSON.parse(txt);
+        const picked = String(parsed?.agent_key || "").trim().toLowerCase();
+        if (opts.allowedAgents.includes(picked)) return picked;
+      } catch {
+        // Try next model / Gemini fallback
+      }
     }
   }
+
+  // 2. Fallback: Gemini Flash-Lite router
+  if (geminiKey) {
+    for (const model of ROUTER_MODELS) {
+      try {
+        const res = await fetch(
+          `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${encodeURIComponent(geminiKey)}`,
+          {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              contents: [{ parts: [{ text: prompt }] }],
+              generationConfig: {
+                temperature: 0,
+                responseMimeType: "application/json",
+                ...(/^gemini-3/i.test(model) ? { thinkingConfig: { thinkingLevel: "minimal" } } : {}),
+              },
+            }),
+            signal: AbortSignal.timeout(6000),
+          },
+        );
+        if (!res.ok) continue;
+        const j = await res.json();
+        const txt = j?.candidates?.[0]?.content?.parts?.[0]?.text || "";
+        if (!txt) continue;
+        const parsed = JSON.parse(txt.replace(/^```(?:json)?\s*/i, "").replace(/\s*```$/i, "").trim());
+        const picked = String(parsed?.agent_key || "").trim().toLowerCase();
+        if (opts.allowedAgents.includes(picked)) return picked;
+      } catch {
+        // Try next model
+      }
+    }
+  }
+
   return opts.currentAgent;
 }
 
@@ -893,28 +889,26 @@ Deno.serve(async (req: Request) => {
           return Number.isFinite(ts) && nowMs - ts <= ACTIVE_WINDOW_MS;
         });
 
-      const explicitMention = detectExplicitAgentMention(msgText);
-      const isDismissingMention =
-        /\b(bukan|sudah|udah|stop|jangan|gak\s+lagi|ga\s+lagi|nggak\s+lagi|tidak\s+lagi)\b/i.test(msgText) &&
-        /\b(kamu|bahas|ngomong|tanya|nanya)\b/i.test(msgText);
-      let targetAgent = previousAgent;
-      if (explicitMention && !isDismissingMention && execMember.allowed_agents.includes(explicitMention)) {
-        targetAgent = explicitMention;
-      } else {
-        targetAgent = await routeExecutiveAgentWithGemini({
-          message: msgText,
-          currentAgent: previousAgent,
-          allowedAgents: execMember.allowed_agents,
-          mediaSummary: spreadsheetBrief ? spreadsheetBrief.slice(0, 300) : mediaSummary,
-          recentDialogue: priorRows.slice(-6).map((m: Record<string, unknown>) => ({
-            who:
-              m.direction === "inbound"
-                ? execMember.short_name
-                : AGENT_LABELS[String(m.agent_key || "")]?.name || "AI Staff",
-            text: String(m.message_text || "").slice(0, 240),
-          })),
-        });
-      }
+      const bareMention = detectExplicitAgentMention(msgText);
+      const isBareAgentNameOnly =
+        Boolean(bareMention) &&
+        msgText.trim().replace(/[!?.,]+$/g, "").split(/\s+/).length <= 2 &&
+        execMember.allowed_agents.includes(String(bareMention));
+      const targetAgent = isBareAgentNameOnly && bareMention
+        ? bareMention
+        : await routeExecutiveAgentWithAi({
+            message: msgText,
+            currentAgent: previousAgent,
+            allowedAgents: execMember.allowed_agents,
+            mediaSummary: spreadsheetBrief ? spreadsheetBrief.slice(0, 300) : mediaSummary,
+            recentDialogue: priorRows.slice(-6).map((m: Record<string, unknown>) => ({
+              who:
+                m.direction === "inbound"
+                  ? execMember.short_name
+                  : AGENT_LABELS[String(m.agent_key || "")]?.name || "AI Staff",
+              text: String(m.message_text || "").slice(0, 240),
+            })),
+          });
 
       const switchedAgent = priorRows.length === 0 || targetAgent !== previousAgent;
       await Promise.all([
