@@ -745,10 +745,17 @@ OPERATIONAL & HUMAN-FIRST COMMUNICATION STANDARD (PILARK COMPOSITES):
     let lastLlmModel: string | undefined;
     const llmAttempts: string[] = [];
     const rawUserInstr = String(opts.instruction || "");
+    const quotedMatch = rawUserInstr.match(/lewat WhatsApp internal:\n"([^"]+)"/);
+    const coreUserMsg = (quotedMatch ? quotedMatch[1] : rawUserInstr).trim();
+    const isCasualGreetingOrMeta =
+      /^(pagi|siang|sore|malam|halo|hai|hello|hi|assalamu'?alaikum|met\s+(pagi|siang|sore|malam)|selamat\s+(pagi|siang|sore|malam))(\s+(semua|semuanya|tim|team|aria|clara|klara|rama|nadia|dara|sinta|kai|maya))?[!?.,]*$/i.test(coreUserMsg) ||
+      /^(saya\s+)?(hanya|cuma|mau|pengen|ingin)\s+(sapa|menyapa|halo|ngobrol)\b/i.test(coreUserMsg) ||
+      /\b(kenapa.*bahas.*lagi|ga lagi ngomong|gak lagi ngomong|bukan ngomong|bukan nanya|saya hanya menyapa|cuma menyapa)\b/i.test(coreUserMsg);
     const userAskedAction =
       !isExternalCustomerChannel &&
+      !isCasualGreetingOrMeta &&
       /\b(hapus|delete|buang|bersihkan|hilangkan|ubah|edit|update|ganti|buat|bikin|tambahkan|cari|carikan|cek|periksa|lihat|list|daftar|kirim|upload|unggah|approval|antrean|antrian|queue|jadwal|schedule|pause|stop|hentikan|jangan lagi|mulai sekarang|tolong catat|ingat ya|sambungkan|konektor|api|tabel|kolom|schema)\b/i.test(
-        rawUserInstr,
+        coreUserMsg,
       );
 
     for (let step = 0; step < maxSteps; step++) {
@@ -793,10 +800,12 @@ OPERATIONAL & HUMAN-FIRST COMMUNICATION STANDARD (PILARK COMPOSITES):
 
         const missedMemoryOnly =
           toolTrace.length === 0 &&
-          /\b(stop dulu|jangan lagi|mulai sekarang|tolong catat|ingat ya|ubah aturan)\b/i.test(rawUserInstr);
+          !isCasualGreetingOrMeta &&
+          /\b(stop dulu|jangan lagi|mulai sekarang|tolong catat|ingat ya|ubah aturan)\b/i.test(coreUserMsg);
 
         if (
           !antiBluffRetried &&
+          !isCasualGreetingOrMeta &&
           activeDeclarations.length > 0 &&
           step < maxSteps - 1 &&
           (missedMemoryOnly || (substantiveToolsCount === 0 && (looksLikeBluff || userAskedAction)))
