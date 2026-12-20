@@ -32,8 +32,8 @@ const GROQ_MODELS = [
 ];
 
 const BEASTFARMER_MODELS = [
-  "nemotron-lightning",
-  "flint-latest",
+  "subq-savant",
+  "glm-5.3-flash",
 ];
 
 function geminiSchemaToJsonSchema(node: unknown, depth = 0, ultraCompact = false): unknown {
@@ -220,7 +220,9 @@ async function callOpenAiCompatibleProvider(opts: {
     const body: Record<string, unknown> = {
       model,
       messages,
-      temperature: opts.temperature,
+      ...(opts.provider === "beastfarmer" && /subq/i.test(model)
+        ? {}
+        : { temperature: opts.temperature }),
       max_tokens: opts.provider === "groq" ? Math.min(opts.maxTokens, 900) : opts.maxTokens,
     };
     if (opts.provider === "groq" && /^openai\/gpt-oss/i.test(model)) {
@@ -375,8 +377,11 @@ export async function callMultiBrainLlm(opts: {
   const forceTool = opts.forceToolCall === true && opts.toolDeclarations.length > 0;
   const attempts: string[] = [];
 
-  // 1. Text & Tool turns -> GROQ LPU FIRST (120B/27B frontier intelligence in ~350ms!)
-  if (!hasMedia && groqKey) {
+  // 1. Light Text & Initial Tool turns -> GROQ LPU FIRST (120B/27B reasoning in ~1-2s!)
+  //    Skip Groq automatically if conversation already carries large tool results (avoids Free-Tier 8K TPM 429/413 stall).
+  const approxContentChars = JSON.stringify(opts.contents).length + opts.systemPrompt.length;
+  const fitsGroq8kBucket = approxContentChars < 12000 && opts.toolDeclarations.length <= 24;
+  if (!hasMedia && groqKey && fitsGroq8kBucket) {
     const customGroq = (Deno.env.get("GROQ_MODELS") || "").split(",").map((s) => s.trim()).filter(Boolean);
     const groqResult = await callOpenAiCompatibleProvider({
       provider: "groq",
