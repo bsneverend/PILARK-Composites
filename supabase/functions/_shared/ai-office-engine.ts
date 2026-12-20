@@ -739,6 +739,7 @@ OPERATIONAL & HUMAN-FIRST COMMUNICATION STANDARD (PILARK COMPOSITES):
   try {
     const exhaustedModels = new Set<string>();
     const maxSteps = depth > 0 ? 4 : 7;
+    let antiStallRetried = false;
     let lastLlmProvider: "groq" | "beastfarmer" | "gemini" | undefined;
     let lastLlmModel: string | undefined;
     const llmAttempts: string[] = [];
@@ -765,11 +766,39 @@ OPERATIONAL & HUMAN-FIRST COMMUNICATION STANDARD (PILARK COMPOSITES):
       const fnCalls = parts.filter((p) => p.functionCall);
 
       if (fnCalls.length === 0) {
-        finalAnswer = parts
+        const candidateText = parts
           .filter((p) => p.thought !== true && typeof p.text === "string")
           .map((p) => String(p.text || ""))
           .join("")
           .trim();
+
+        // Natural anti-stall only: if the AI explicitly promises "sebentar saya cek dulu / saya pastikan sekarang"
+        // without having executed ANY tool yet, let it immediately run the tool in this same turn instead of stalling!
+        // Never touches greetings, apologies, or normal conversation.
+        const isStallingPromise =
+          !antiStallRetried &&
+          toolTrace.length === 0 &&
+          activeDeclarations.length > 0 &&
+          step < maxSteps - 1 &&
+          /\b(sebentar ya|tunggu sebentar|saya cek dulu|saya pastikan sekarang|saya periksa dulu|saya cek sekarang)\b/i.test(
+            candidateText,
+          );
+
+        if (isStallingPromise) {
+          antiStallRetried = true;
+          contents.push({ role: "model", parts });
+          contents.push({
+            role: "user",
+            parts: [
+              {
+                text: "Langsung panggil tool yang diperlukan sekarang di giliran ini, jangan berhenti di pesan 'sebentar saya cek dulu'.",
+              },
+            ],
+          });
+          continue;
+        }
+
+        finalAnswer = candidateText;
         break;
       }
 

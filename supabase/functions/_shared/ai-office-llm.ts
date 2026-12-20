@@ -208,7 +208,7 @@ async function callOpenAiCompatibleProvider(opts: {
     type: "function",
     function: {
       name: t.name,
-      description: String(t.description || "").replace(/\s+/g, " ").trim().slice(0, ultraCompact ? 72 : 140),
+      description: String(t.description || "").replace(/\s+/g, " ").trim().slice(0, ultraCompact ? 110 : 160),
       parameters: geminiSchemaToJsonSchema(t.parameters, 0, ultraCompact),
     },
   }));
@@ -411,7 +411,7 @@ export async function callMultiBrainLlm(opts: {
       temperature,
       maxTokens,
       exhaustedKeys: opts.exhaustedKeys,
-      timeoutMs: 8500,
+      timeoutMs: 5500,
       attempts,
     });
     if (bfResult) return bfResult;

@@ -5130,7 +5130,7 @@ export const PILARK_TOOLS: Record<string, ToolDeclaration> = {
   finance_sync_mandiri_zoho_mail: {
     name: "finance_sync_mandiri_zoho_mail",
     description:
-      "BANK MANDIRI KOPRA RECONCILIATION & PILARK PDF ENGINE (MANAGEMENT / FINANCE MANAGER ONLY): Reads Bank Mandiri Kopra reports (.xls/.xlsx/.csv) directly from PILARK's dedicated private Finance Zoho Mail (finance@pilarkomposit.com) OR reconciles Kopra data received via WhatsApp (source_mode='manual_data'), cross-checks closing balance and row-by-row mutations against LIVE Odoo 20 Bank Mandiri General Ledger + open Draft Bills/Reimbursements, optionally syncs Account Statement mutations into CMS bank_transactions, and can IMMEDIATELY send an official PILARK-standard Executive Bank Mandiri Reconciliation PDF to WhatsApp (send_pdf=true).",
+      "CHECK ZOHO MAIL INBOX (finance@pilarkomposit.com) FOR BANK MANDIRI KOPRA EMAIL/ACCOUNT STATEMENT & RECONCILE ODOO 20: Reads latest Bank Mandiri/Kopra/MCM emails & .xls/.xlsx/.csv attachments directly from Finance Zoho Mail (source_mode='zoho_mail') OR reconciles a Kopra file sent via WhatsApp (source_mode='manual_data'), cross-checks closing balance & mutations against LIVE Odoo 20 Bank Mandiri GL + drafts, optionally saves to CMS bank_transactions, and sends an official PILARK PDF if send_pdf=true.",
     cms_module: "finance",
     parameters: {
       type: "OBJECT",
@@ -5331,6 +5331,7 @@ export const PILARK_TOOLS: Record<string, ToolDeclaration> = {
         );
 
         const checkedAttachmentLogs: Array<Record<string, unknown>> = [];
+        let latestEmptyMandiriNotice: Record<string, unknown> | null = null;
         for (const msg of prioritized.slice(0, 6)) {
           const detail = await fetchZohoMessageContentAndAttachments(session, msg.folderId, msg.messageId);
           if (!detail.ok) continue;
@@ -5338,12 +5339,28 @@ export const PILARK_TOOLS: Record<string, ToolDeclaration> = {
           checkedAttachmentLogs.push({
             subject: msg.subject,
             from: msg.fromAddress || msg.sender,
+            received_wib: msg.receivedWib,
             att_info_status: detail.attInfoStatus,
             all_attachment_names: detail.allAttachmentNames,
             downloaded_spreadsheets: spreadsheetAtts.map((a) => ({ name: a.attachmentName, size: a.attachmentSize })),
           });
           for (const att of spreadsheetAtts) {
             const parsed = parseKopraMandiriSpreadsheet(att.bytes, att.attachmentName);
+            const isEmptyZeroReport =
+              (parsed.transactions.length === 0 && (parsed.closingBalance === null || parsed.closingBalance === 0));
+            if (isEmptyZeroReport && !latestEmptyMandiriNotice) {
+              latestEmptyMandiriNotice = {
+                subject: msg.subject,
+                from: msg.fromAddress || msg.sender,
+                received_wib: msg.receivedWib,
+                attachment_name: att.attachmentName,
+                attachment_size_bytes: att.attachmentSize,
+                report_date: parsed.reportDate || null,
+                account_no: parsed.accountNo || null,
+                note: "Email otomatis Mandiri sudah masuk & terbaca, namun isinya 0 transaksi baru (No record found) pada periode laporan tersebut.",
+              };
+              continue;
+            }
             if (parsed.ok && (parsed.closingBalance !== null || parsed.transactions.length > 0)) {
               parsedReport = parsed;
               matchedEmailMeta = {
@@ -5352,6 +5369,7 @@ export const PILARK_TOOLS: Record<string, ToolDeclaration> = {
                 received_wib: msg.receivedWib,
                 attachment_name: att.attachmentName,
                 attachment_size_bytes: att.attachmentSize,
+                ...(latestEmptyMandiriNotice ? { newer_empty_mandiri_email: latestEmptyMandiriNotice } : {}),
               };
               break;
             }
@@ -5362,12 +5380,14 @@ export const PILARK_TOOLS: Record<string, ToolDeclaration> = {
         if (!parsedReport) {
           return {
             ok: true,
-            kopra_email_found: false,
+            kopra_email_found: Boolean(latestEmptyMandiriNotice),
             zoho_mailbox: zohoMailboxEmail,
+            latest_empty_mandiri_email: latestEmptyMandiriNotice,
             checked_recent_emails: zohoCheckedMessages,
             checked_attachments: checkedAttachmentLogs,
-            message:
-              `Zoho Mail (${zohoMailboxEmail}) sudah tersambung & dicek, tetapi belum ditemukan lampiran laporan Bank Mandiri / Kopra (.XLS/.XLSX/.CSV/.ZIP) yang valid untuk diparsing. Periksa checked_attachments untuk melihat nama lampiran yang ditemukan.`,
+            message: latestEmptyMandiriNotice
+              ? `Email laporan Mandiri terbaru (${String(latestEmptyMandiriNotice.from)}, diterima ${String(latestEmptyMandiriNotice.received_wib)}) SUDAH MASUK di ${zohoMailboxEmail}, tetapi isi lampiran ${String(latestEmptyMandiriNotice.attachment_name)} mencatat 0 transaksi baru (No record found).`
+              : `Zoho Mail (${zohoMailboxEmail}) sudah tersambung & dicek, tetapi belum ditemukan lampiran laporan Bank Mandiri / Kopra (.XLS/.XLSX/.CSV/.ZIP) yang valid untuk diparsing. Periksa checked_attachments untuk melihat nama lampiran yang ditemukan.`,
           };
         }
       }
