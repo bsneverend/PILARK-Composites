@@ -739,35 +739,17 @@ OPERATIONAL & HUMAN-FIRST COMMUNICATION STANDARD (PILARK COMPOSITES):
   try {
     const exhaustedModels = new Set<string>();
     const maxSteps = depth > 0 ? 4 : 7;
-    let antiBluffRetried = false;
-    let forceToolCallNextStep = false;
     let lastLlmProvider: "groq" | "beastfarmer" | "gemini" | undefined;
     let lastLlmModel: string | undefined;
     const llmAttempts: string[] = [];
-    const rawUserInstr = String(opts.instruction || "");
-    const quotedMatch = rawUserInstr.match(/lewat WhatsApp internal:\n"([^"]+)"/);
-    const coreUserMsg = (quotedMatch ? quotedMatch[1] : rawUserInstr).trim();
-    const isCasualGreetingOrMeta =
-      /^(pagi|siang|sore|malam|halo|hai|hello|hi|assalamu'?alaikum|met\s+(pagi|siang|sore|malam)|selamat\s+(pagi|siang|sore|malam))(\s+(semua|semuanya|tim|team|aria|clara|klara|rama|nadia|dara|sinta|kai|maya))?[!?.,]*$/i.test(coreUserMsg) ||
-      /^(saya\s+)?(hanya|cuma|mau|pengen|ingin)\s+(sapa|menyapa|halo|ngobrol)\b/i.test(coreUserMsg) ||
-      /\b(kenapa.*bahas.*lagi|ga lagi ngomong|gak lagi ngomong|bukan ngomong|bukan nanya|saya hanya menyapa|cuma menyapa)\b/i.test(coreUserMsg);
-    const userAskedAction =
-      !isExternalCustomerChannel &&
-      !isCasualGreetingOrMeta &&
-      /\b(hapus|delete|buang|bersihkan|hilangkan|ubah|edit|update|ganti|buat|bikin|tambahkan|cari|carikan|cek|periksa|lihat|list|daftar|kirim|upload|unggah|approval|antrean|antrian|queue|jadwal|schedule|pause|stop|hentikan|jangan lagi|mulai sekarang|tolong catat|ingat ya|sambungkan|konektor|api|tabel|kolom|schema)\b/i.test(
-        coreUserMsg,
-      );
 
     for (let step = 0; step < maxSteps; step++) {
-      const shouldForceTool = forceToolCallNextStep && activeDeclarations.length > 0;
-      if (forceToolCallNextStep) forceToolCallNextStep = false;
-
       const llmRes = await callMultiBrainLlm({
         systemPrompt,
         contents,
         toolDeclarations: activeDeclarations,
-        forceToolCall: shouldForceTool,
-        temperature: 0.25,
+        forceToolCall: false,
+        temperature: 0.3,
         maxTokens: 2048,
         preferredThinking: "low",
         geminiApiKey,
@@ -783,52 +765,11 @@ OPERATIONAL & HUMAN-FIRST COMMUNICATION STANDARD (PILARK COMPOSITES):
       const fnCalls = parts.filter((p) => p.functionCall);
 
       if (fnCalls.length === 0) {
-        const candidateText = parts
+        finalAnswer = parts
           .filter((p) => p.thought !== true && typeof p.text === "string")
           .map((p) => String(p.text || ""))
           .join("")
           .trim();
-
-        const substantiveToolsCount = toolTrace.filter(
-          (t) => t.tool !== "agent_save_memory" && t.tool !== "agent_forget_memory",
-        ).length;
-
-        const looksLikeBluff =
-          /(sudah saya (catat|simpan|stop|hentikan|hapus|bersihkan|kosongkan|batalkan|ubah|perbarui|kirim|proses|selesaikan|input|unggah|upload|bereskan|eksekusi)|instruksi.*(saya terima|dicatat|disimpan)|(lagi|sedang|sebentar|coba|segera|langsung).{0,28}(saya )?(cek|periksa|bersihkan|beresin|bereskan|hapus|eksekusi|proses|kirim|selesaikan)|saya (langsung |segera |akan )?(cek|periksa|bersihkan|beresin|bereskan|hapus|eksekusi|proses|selesaikan)|sekarang juga|langsung eksekusi)/i.test(
-            candidateText,
-          );
-
-        const missedMemoryOnly =
-          toolTrace.length === 0 &&
-          !isCasualGreetingOrMeta &&
-          /\b(stop dulu|jangan lagi|mulai sekarang|tolong catat|ingat ya|ubah aturan)\b/i.test(coreUserMsg);
-
-        if (
-          !antiBluffRetried &&
-          !isCasualGreetingOrMeta &&
-          activeDeclarations.length > 0 &&
-          step < maxSteps - 1 &&
-          (missedMemoryOnly || (substantiveToolsCount === 0 && (looksLikeBluff || userAskedAction)))
-        ) {
-          antiBluffRetried = true;
-          forceToolCallNextStep = true;
-          contents.push({ role: "model", parts });
-          contents.push({
-            role: "user",
-            parts: [
-              {
-                text:
-                  "PERINGATAN KERAS SISTEM ANTI-BOHONG: Jawaban di atas DITOLAK karena kamu BELUM menjalankan tool aksi nyata (menyimpan ke memori SAJA tidak menghapus/mengubah data!). " +
-                  "DILARANG KERAS menulis 'lagi saya cek', 'sebentar', 'langsung saya eksekusi', atau 'sudah saya bersihkan'. " +
-                  "PANGGIL TOOL NYATA SEKARANG di giliran ini: gunakan office_universal_cms_bridge(action='read', table_name=...) lalu action='propose_write' (insert/update/delete) untuk baca/ubah/hapus data CRM/CMS, " +
-                  "office_schema_manager untuk buat tabel/kolom custom_* baru, office_manage_approvals untuk Approval Queue, office_manage_schedules untuk jadwal, office_external_connector untuk API luar, pilark_web_search untuk riset web, atau tool spesifik divisimu!",
-              },
-            ],
-          });
-          continue;
-        }
-
-        finalAnswer = candidateText;
         break;
       }
 

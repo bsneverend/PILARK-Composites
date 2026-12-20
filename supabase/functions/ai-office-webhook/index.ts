@@ -50,17 +50,6 @@ const AGENT_LABELS: Record<string, { name: string; role: string; scope: string }
   social_brand: { name: "Maya", role: "Social Media & Branding Manager", scope: "Instagram, Facebook, LinkedIn, konten visual, kampanye branding & jadwal posting medsos" },
 };
 
-function isPureGroupGreeting(message: string): boolean {
-  const s = message.trim().toLowerCase().replace(/[!?.,]+$/g, "");
-  return /^(pagi|siang|sore|malam|halo|hai|hello|hi|assalamu'?alaikum|met\s+(pagi|siang|sore|malam)|selamat\s+(pagi|siang|sore|malam))(\s+(semua|semuanya|tim|team|teman-?teman|rekan-?rekan|guys|all))?$/i.test(s);
-}
-
-function isDismissingAgent(message: string): boolean {
-  const s = message.trim().toLowerCase();
-  return /\b(ga|gak|nggak|tidak|bukan|stop|udah|sudah)\b.{0,24}\b(ngomong|bicara|tanya|nanya|panggil|maksud|sama\s+kamu|sm\s+kamu|ke\s+kamu|bahas\s+.*lagi)\b/i.test(s) ||
-    /\b(saya hanya menyapa|cuma menyapa|hanya menyapa|cuma sapa|bukan kamu|diem dulu)\b/i.test(s);
-}
-
 function sanitizeOutboundExecutiveText(text: string): string {
   return String(text || "")
     .replace(/^\s*\((?:pesan sebelumnya dari|previous message from)[^)]*\)\s*:?\s*/gi, "")
@@ -72,20 +61,6 @@ function tryInstantFastPathRoute(message: string, currentAgent: string, allowedA
   if (!allowedAgents.includes(currentAgent)) return null;
   const s = message.trim().toLowerCase();
   if (!s) return currentAgent;
-
-  // 0. Group greetings ("Pagi semua", "Halo tim") -> coordinator (Aria) so a specialist doesn't hijack with stale domain talk
-  if (isPureGroupGreeting(s) && /\b(semua|semuanya|tim|team|teman|rekan|guys|all)\b/i.test(s)) {
-    return allowedAgents.includes("coo") ? "coo" : currentAgent;
-  }
-
-  // 1. Short conversational follow-ups / confirmations / reactions (no explicit agent name!)
-  // MUST ALWAYS stay locked to currentAgent (e.g. "Ga bisa?", "Masih ada tuh", "Oke lanjut", "Coba kirim")!
-  if (
-    /^(oke|ok|ya|iya|sip|siap|lanjut|setuju|gas|batal|tidak|gak|ga|nggak|engga|belum|blm|masih|sudah|udh|makasih|terima kasih|thanks|halo|hai|pagi|siang|sore|malam|coba|cek|detail|kirim|ulang|revisi|betul|bener|mana|kenapa|kok|gimana|bagaimana)\b/i.test(s) &&
-    s.length <= 48
-  ) {
-    return currentAgent;
-  }
 
   // Detect clear, unambiguous cross-division keywords (NEVER match Indonesian words like "ga" = "tidak"!)
   const hasFinanceKw = /\b(odoo|mandiri|kopra|reimburse|reimbursement|prf|payment request|invoice|bill|jurnal|saldo|mutasi|kas|bank|neraca|ledger|rekon|rekonsiliasi|transfer|bukti bayar|struk|expense|utang|piutang)\b/i.test(s);
@@ -152,9 +127,10 @@ async function routeExecutiveAgentWithGemini(opts: {
     `Pesan terbaru manajemen: "${opts.message}"\n` +
     (opts.mediaSummary ? `Ringkasan gambar/dokumen yang dilampirkan: "${opts.mediaSummary}"\n` : "") +
     `\nATURAN ROUTING:\n` +
-    `1. Jika pesan adalah lanjutan alami dari obrolan sebelumnya (mis. "detailnya?", "lanjut", "oke", "berapa totalnya?", "siapa PIC-nya?", "ini apa?", "coba buatkan", atau screenshot terkait topik yang sedang dibahas), PERTAHANKAN agent aktif "${opts.currentAgent}".\n` +
-    `2. Jika pesan atau isi gambarnya jelas membahas topik/divisi lain (mis. tiba-tiba tanya stok -> "ops", tanya prospek/quotation -> "sales", tanya kas/Odoo/AR/AP -> "finance", tanya konten IG/LinkedIn -> "social_brand", tanya R&D/jadwal/Gantt/website -> "content_rd", tanya surat resmi -> "admin_ga", tanya chat customer -> "cs", tanya rangkuman seluruh kantor -> "coo"), pindahkan ke agent spesialis tersebut.\n` +
-    `3. Balas HANYA JSON valid: {"agent_key":"..."} dengan nilai salah satu dari ${JSON.stringify(opts.allowedAgents)}.`;
+    `1. Jika pesan adalah sapaan umum ke semua orang (mis. "pagi semua", "halo tim") atau user sedang menegur/berhenti bicara dengan agent sebelumnya, arahkan ke "coo" (Aria) sebagai koordinator kantor.\n` +
+    `2. Jika pesan adalah lanjutan alami dari obrolan sebelumnya (mis. "detailnya?", "lanjut", "oke", "berapa totalnya?", "siapa PIC-nya?", "ini apa?", "coba buatkan", atau screenshot terkait topik yang sedang dibahas), PERTAHANKAN agent aktif "${opts.currentAgent}".\n` +
+    `3. Jika pesan atau isi gambarnya jelas membahas topik/divisi lain (mis. tiba-tiba tanya stok -> "ops", tanya prospek/quotation -> "sales", tanya kas/Odoo/AR/AP -> "finance", tanya konten IG/LinkedIn -> "social_brand", tanya R&D/jadwal/Gantt/website -> "content_rd", tanya surat resmi -> "admin_ga", tanya chat customer -> "cs", tanya rangkuman seluruh kantor -> "coo"), pindahkan ke agent spesialis tersebut.\n` +
+    `4. Balas HANYA JSON valid: {"agent_key":"..."} dengan nilai salah satu dari ${JSON.stringify(opts.allowedAgents)}.`;
 
   for (const model of ROUTER_MODELS) {
     try {
@@ -917,24 +893,13 @@ Deno.serve(async (req: Request) => {
           return Number.isFinite(ts) && nowMs - ts <= ACTIVE_WINDOW_MS;
         });
 
-      const isPureGreeting = isPureGroupGreeting(msgText);
-      const isDismissal = isDismissingAgent(msgText);
       const explicitMention = detectExplicitAgentMention(msgText);
+      const isDismissingMention =
+        /\b(bukan|sudah|udah|stop|jangan|gak\s+lagi|ga\s+lagi|nggak\s+lagi|tidak\s+lagi)\b/i.test(msgText) &&
+        /\b(kamu|bahas|ngomong|tanya|nanya)\b/i.test(msgText);
       let targetAgent = previousAgent;
-      if (isDismissal && !/\b(mau|panggil|tanya|nanya|sapa|hubungi|minta)\s+(aria|clara|klara|rama|nadia|nadya|dara|sinta|shinta|kai|maya)\b/i.test(msgText)) {
-        // User is dismissing the active/mentioned agent (e.g. "Sudah rama, saya ga lagi ngomong sm kamu")
-        targetAgent = execMember.allowed_agents.includes("coo") ? "coo" : previousAgent;
-      } else if (explicitMention && execMember.allowed_agents.includes(explicitMention)) {
+      if (explicitMention && !isDismissingMention && execMember.allowed_agents.includes(explicitMention)) {
         targetAgent = explicitMention;
-      } else if (isPureGreeting) {
-        targetAgent =
-          /\b(semua|semuanya|tim|team|teman|rekan|guys|all)\b/i.test(msgText) && execMember.allowed_agents.includes("coo")
-            ? "coo"
-            : priorRows.length === 0
-            ? execMember.allowed_agents.includes("coo")
-              ? "coo"
-              : previousAgent
-            : previousAgent;
       } else {
         targetAgent = await routeExecutiveAgentWithGemini({
           message: msgText,
@@ -987,39 +952,6 @@ Deno.serve(async (req: Request) => {
         .filter((h) => Boolean(h.text));
 
       const agentInfo = AGENT_LABELS[targetAgent] || { name: targetAgent.toUpperCase(), role: "PILARK AI Staff", scope: "" };
-      const isSimpleSapa =
-        isPureGreeting ||
-        /^(saya\s+)?(mau|pengen|ingin|cuma|hanya)\s+(sapa|menyapa|halo|ngobrol)\b/i.test(msgText.trim());
-      if (isSimpleSapa && !mediaAttachment && !spreadsheetText) {
-        const nowWibHour = Number(
-          new Intl.DateTimeFormat("en-GB", { timeZone: "Asia/Jakarta", hour: "2-digit", hour12: false }).format(new Date()),
-        );
-        const sapaWaktu = nowWibHour >= 4 && nowWibHour < 11 ? "Pagi" : nowWibHour >= 11 && nowWibHour < 15 ? "Siang" : nowWibHour >= 15 && nowWibHour < 18 ? "Sore" : "Malam";
-        const greetingReply =
-          /\b(semua|semuanya|tim|team|teman|rekan|guys|all)\b/i.test(msgText)
-            ? `${sapaWaktu} ${execMember.short_name}! Kami semua standby — Aria, Clara, Rama, Nadia, Dara, Sinta, Kai, dan Maya siap bantu kalau ada yang mau dicek.`
-            : `${sapaWaktu} ${execMember.short_name}, ini ${agentInfo.name}. Hadir dan siap, ada yang bisa dibantu?`;
-        await sendPrivateExecutiveWhatsApp(adminDb, {
-          waId,
-          agentKey: targetAgent,
-          message: greetingReply,
-        });
-        return new Response(JSON.stringify({ ok: true, private: true, agent: targetAgent, fast_greeting: true }), {
-          headers: { ...corsHeaders, "Content-Type": "application/json" },
-        });
-      }
-      if (isDismissal && !mediaAttachment && !spreadsheetText) {
-        const apologyReply = `Maaf ${execMember.short_name}, saya tahan dulu bahasan sebelumnya. Silakan mau ngobrol dengan siapa atau ada topik baru yang ingin dibahas?`;
-        await sendPrivateExecutiveWhatsApp(adminDb, {
-          waId,
-          agentKey: targetAgent,
-          message: apologyReply,
-        });
-        return new Response(JSON.stringify({ ok: true, private: true, agent: targetAgent, fast_dismissal: true }), {
-          headers: { ...corsHeaders, "Content-Type": "application/json" },
-        });
-      }
-
       let pendingOdooNote = "";
       if (isManagementPrivilege) {
         const [{ data: pendingConfs }, { data: pendingOfficeAps }] = await Promise.all([
