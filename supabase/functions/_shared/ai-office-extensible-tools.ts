@@ -969,3 +969,185 @@ export async function runOfficeSchemaManager(
   return { ok: false, error: `Action "${action}" tidak dikenal. Gunakan: list_custom_tables, propose_create_table, atau propose_add_column.` };
 }
 
+function parseWibMeetingIso(raw: unknown): string | null {
+  const s = String(raw || "").trim();
+  if (!s) return null;
+  // Already has timezone offset or Z
+  if (/[zZ]$|[+-]\d{2}:\d{2}$/.test(s)) {
+    const d = new Date(s);
+    return Number.isNaN(d.getTime()) ? null : d.toISOString();
+  }
+  // Treat YYYY-MM-DD HH:MM or YYYY-MM-DDTHH:MM as Asia/Jakarta (+07:00)
+  const norm = s.replace(" ", "T");
+  if (/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}(:\d{2})?$/.test(norm)) {
+    const withSec = norm.length === 16 ? `${norm}:00` : norm;
+    const d = new Date(`${withSec}+07:00`);
+    return Number.isNaN(d.getTime()) ? null : d.toISOString();
+  }
+  if (/^\d{4}-\d{2}-\d{2}$/.test(norm)) {
+    const d = new Date(`${norm}T09:00:00+07:00`);
+    return Number.isNaN(d.getTime()) ? null : d.toISOString();
+  }
+  const fallback = new Date(s);
+  return Number.isNaN(fallback.getTime()) ? null : fallback.toISOString();
+}
+
+function formatWibDateTime(iso: string): { date: string; time: string; full: string } {
+  const d = new Date(iso);
+  const date = d.toLocaleDateString("id-ID", { timeZone: "Asia/Jakarta", weekday: "short", day: "2-digit", month: "short", year: "numeric" });
+  const time = d.toLocaleTimeString("id-ID", { timeZone: "Asia/Jakarta", hour: "2-digit", minute: "2-digit", hour12: false }).replace(":", ".") + " WIB";
+  return { date, time, full: `${date} • ${time}` };
+}
+
+export async function runOfficeManageMeetings(
+  adminDb: SupabaseClient,
+  args: Record<string, unknown>,
+  ctxMeta: {
+    callerWaPhone: string;
+    callerName?: string;
+    sendPdfFn?: (opts: { title: string; subtitle: string; rows: Array<Record<string, unknown>>; totalCount: number; daysAhead: number }) => Promise<{ ok: boolean; filename?: string; error?: string }>;
+  },
+): Promise<Record<string, unknown>> {
+  const action = String(args.action || "list").trim().toLowerCase();
+
+  if (action === "create") {
+    const title = String(args.title || "").trim();
+    const meetingIso = parseWibMeetingIso(args.meeting_at);
+    if (!title) return { ok: false, error: "Judul rapat/kegiatan (title) wajib diisi." };
+    if (!meetingIso) {
+      return { ok: false, error: `Format meeting_at tidak valid ("${String(args.meeting_at || "")}"). Gunakan ISO WIB, contoh: "2026-12-22T09:00:00+07:00".` };
+    }
+    const endIso = args.end_at ? parseWibMeetingIso(args.end_at) : null;
+    const { data, error } = await adminDb
+      .from("company_meeting_schedules")
+      .insert({
+        title,
+        meeting_at: meetingIso,
+        end_at: endIso,
+        location: args.location ? String(args.location).trim() : null,
+        participants: args.participants ? String(args.participants).trim() : "Director, Pak Dhiego",
+        related_project: args.related_project ? String(args.related_project).trim() : null,
+        notes: args.notes ? String(args.notes).trim() : null,
+        status: "scheduled",
+        created_by_name: ctxMeta.callerName || "PILARK Team",
+        created_by_wa_id: normalizeWaPhone(ctxMeta.callerWaPhone) || null,
+        notify_director: args.notify_director !== false,
+        notify_dhiego: args.notify_dhiego !== false,
+      })
+      .select("*")
+      .single();
+    if (error) return { ok: false, error: error.message };
+    return {
+      ok: true,
+      created: true,
+      meeting: data,
+      waktu_wib: formatWibDateTime(data.meeting_at).full,
+      reminder_note: "Pengingat WhatsApp otomatis (H-1 dan ~2 jam sebelum acara) aktif untuk Pak Bagus & Pak Dhiego melalui Sinta (Admin HR/GA).",
+    };
+  }
+
+  if (action === "update") {
+    const id = String(args.meeting_id || "").trim();
+    if (!id) return { ok: false, error: "meeting_id wajib diisi untuk update (panggil action='list' dulu)." };
+    const patch: Record<string, unknown> = { updated_at: new Date().toISOString() };
+    if (args.title) patch.title = String(args.title).trim();
+    if (args.meeting_at) {
+      const iso = parseWibMeetingIso(args.meeting_at);
+      if (!iso) return { ok: false, error: "Format meeting_at tidak valid." };
+      patch.meeting_at = iso;
+      patch.reminded_h1_at = null;
+      patch.reminded_soon_at = null;
+    }
+    if (args.end_at !== undefined) patch.end_at = args.end_at ? parseWibMeetingIso(args.end_at) : null;
+    if (args.location !== undefined) patch.location = args.location ? String(args.location).trim() : null;
+    if (args.participants !== undefined) patch.participants = args.participants ? String(args.participants).trim() : null;
+    if (args.related_project !== undefined) patch.related_project = args.related_project ? String(args.related_project).trim() : null;
+    if (args.notes !== undefined) patch.notes = args.notes ? String(args.notes).trim() : null;
+    if (args.status && ["scheduled", "done", "cancelled"].includes(String(args.status))) patch.status = String(args.status);
+
+    const { data, error } = await adminDb
+      .from("company_meeting_schedules")
+      .update(patch)
+      .eq("id", id)
+      .select("*")
+      .maybeSingle();
+    if (error) return { ok: false, error: error.message };
+    if (!data) return { ok: false, error: `Jadwal meeting id="${id}" tidak ditemukan.` };
+    return { ok: true, updated: true, meeting: data, waktu_wib: formatWibDateTime(data.meeting_at).full };
+  }
+
+  if (action === "cancel") {
+    const id = String(args.meeting_id || "").trim();
+    if (!id) return { ok: false, error: "meeting_id wajib diisi untuk cancel." };
+    const { data, error } = await adminDb
+      .from("company_meeting_schedules")
+      .update({ status: "cancelled", updated_at: new Date().toISOString() })
+      .eq("id", id)
+      .select("id, title, status")
+      .maybeSingle();
+    if (error) return { ok: false, error: error.message };
+    if (!data) return { ok: false, error: `Jadwal meeting id="${id}" tidak ditemukan.` };
+    return { ok: true, cancelled: true, meeting: data };
+  }
+
+  // list or send_pdf_recap
+  const daysAhead = Math.max(1, Math.min(90, Number(args.days_ahead || 7)));
+  const startIso = args.date_from
+    ? parseWibMeetingIso(args.date_from) || new Date(Date.now() - 2 * 3600 * 1000).toISOString()
+    : new Date(Date.now() - 2 * 3600 * 1000).toISOString();
+  const endIso = args.date_to
+    ? parseWibMeetingIso(args.date_to) || new Date(Date.now() + daysAhead * 86400 * 1000).toISOString()
+    : new Date(Date.now() + daysAhead * 86400 * 1000).toISOString();
+
+  const { data: rows, error } = await adminDb
+    .from("company_meeting_schedules")
+    .select("*")
+    .eq("status", "scheduled")
+    .gte("meeting_at", startIso)
+    .lte("meeting_at", endIso)
+    .order("meeting_at", { ascending: true })
+    .limit(50);
+  if (error) return { ok: false, error: error.message };
+
+  const enriched = (rows || []).map((r: any) => {
+    const fmt = formatWibDateTime(r.meeting_at);
+    return {
+      ...r,
+      tanggal_wib: fmt.date,
+      jam_wib: fmt.time,
+      waktu_wib: fmt.full,
+    };
+  });
+
+  if (action === "send_pdf_recap") {
+    if (!ctxMeta.sendPdfFn) {
+      return { ok: false, error: "Renderer PDF tidak tersedia di saluran ini." };
+    }
+    const startLbl = new Date(startIso).toLocaleDateString("id-ID", { timeZone: "Asia/Jakarta", day: "2-digit", month: "short", year: "numeric" });
+    const endLbl = new Date(endIso).toLocaleDateString("id-ID", { timeZone: "Asia/Jakarta", day: "2-digit", month: "short", year: "numeric" });
+    const pdfRes = await ctxMeta.sendPdfFn({
+      title: `Jadwal Kegiatan & Rapat PILARK (${daysAhead} Hari Ke Depan)`,
+      subtitle: `Periode ${startLbl} s.d. ${endLbl}  |  Disusun oleh Admin & HR/GA (Sinta)`,
+      rows: enriched,
+      totalCount: enriched.length,
+      daysAhead,
+    });
+    return {
+      ok: pdfRes.ok,
+      sent_pdf: pdfRes.ok,
+      filename: pdfRes.filename,
+      count: enriched.length,
+      meetings: enriched,
+      ...(pdfRes.error ? { error: pdfRes.error } : {}),
+    };
+  }
+
+  return {
+    ok: true,
+    days_ahead: daysAhead,
+    count: enriched.length,
+    meetings: enriched,
+  };
+}
+
+

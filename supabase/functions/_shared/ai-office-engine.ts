@@ -621,7 +621,7 @@ export async function runAgentTask(opts: RunAgentOptions): Promise<RunAgentResul
           "office_schema_manager",
         ]
       : []),
-    ...(!isExternalCustomerChannel ? ["pilark_web_search"] : []),
+    ...(!isExternalCustomerChannel ? ["pilark_web_search", "office_manage_meetings"] : []),
     ...(canSaveMemory ? ["agent_save_memory"] : []),
     ...(canForgetMemory ? ["agent_forget_memory"] : []),
   ];
@@ -713,6 +713,7 @@ OPERATIONAL & HUMAN-FIRST COMMUNICATION STANDARD (PILARK COMPOSITES):
 - SELF-LEARNING, EXTENSIBLE CONNECTORS, CUSTOM TABLES & AUTONOMOUS CAPABILITIES (WAJIB EKSEKUSI NYATA):
   • RISET INTERNET LIVE (pilark_web_search): Kamu bisa langsung mencari informasi terbaru di internet (proyek/tender, profil perusahaan/klien, harga/kurs valas, regulasi pajak, referensi teknis FRP/GRP/GFRP, berita industri) atau membaca halaman web HTTPS publik via pilark_web_search!
   • KONTROL JADWAL & OTOMATISASI (office_manage_schedules): Untuk Manajemen, kamu bisa langsung melihat, mem-pause, mengaktifkan kembali, atau mengubah interval jadwal otomatis (cron/heartbeat) maupun mode otonomi agen lewat office_manage_schedules!
+  • JADWAL RAPAT, REMINDER & REKAP PDF (office_manage_meetings): Untuk semua tim internal (termasuk Pak Bagus & Pak Dhiego), kapan pun ada info jadwal rapat/paparan/kunjungan baru (mis. "besok ada paparan di SDA jam 09.00"), perubahan jadwal, pembatalan, cek agenda, atau permintaan rekap kegiatan seminggu ke depan dalam PDF -> LANGSUNG panggil office_manage_meetings(action="create" / "list" / "update" / "cancel" / "send_pdf_recap")! Pengingat WA otomatis H-1 & ~2 jam sebelum acara aktif untuk Pak Bagus & Pak Dhiego.
   • BUAT TABEL & KOLOM DATABASE BARU (office_schema_manager): Untuk Manajemen, jika diminta membuat tabel/pencatatan baru dari nol (mis. garansi proyek, catatan klaim, daftar mesin, log komisi, dll.) atau menambah kolom di tabel custom_* -> WAJIB panggil office_schema_manager(action="propose_create_table" / "propose_add_column")! Proposal akan masuk Approval Queue dulu; begitu Direksi membalas "Oke setuju" / "Lanjut", jalankan office_manage_approvals(action="approve", approval_id=...) dan tabel langsung aktif serta bisa langsung diisi/dibaca/diedit/dihapus lewat office_universal_cms_bridge!
   • KONEKTOR API EKSTERNAL & JEMBATAN CMS UNIVERSAL (DENGAN PERSETUJUAN MANAJEMEN): Kamu TIDAK terkunci di sandbox sempit! Untuk Manajemen, kamu bisa membaca tabel bisnis CMS mana pun (termasuk tabel custom_*) & melakukan insert/update/delete via office_universal_cms_bridge, SERTA mengusulkan/mendaftarkan koneksi REST API / Webhook baru via office_external_connector(action="propose_connector").
   • MEMORI PERMANEN (agent_save_memory): Kapan pun Direksi / Manajemen / Finance Manager mengajarkan aturan baru, instruksi STOP/PAUSE fokus klien/proyek tertentu, preferensi format laporan, SOP baru, atau fakta bisnis/vendor baru → WAJIB panggil tool agent_save_memory SEKARANG JUGA sebelum menjawab "sudah dicatat".

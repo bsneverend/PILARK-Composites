@@ -14,7 +14,12 @@ import {
 } from "../_shared/ai-office-engine.ts";
 import { PROACTIVE_JOB_PROMPTS } from "../_shared/ai-office-jobs.ts";
 import { fetchExternalComments, publishPostSimultaneous } from "../_shared/social-connectors.ts";
-import { getFinanceManagerConfig, sendPrivateFinanceWhatsApp } from "../_shared/whatsapp.ts";
+import {
+  getExecutiveWaDirectory,
+  getFinanceManagerConfig,
+  sendPrivateExecutiveWhatsApp,
+  sendPrivateFinanceWhatsApp,
+} from "../_shared/whatsapp.ts";
 
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
@@ -127,9 +132,13 @@ async function runPrivateFinanceWhatsAppRoutine(
         taskTitle: "Private Daily Finance Morning Report",
         instruction:
           `Tulis update pagi yang hangat dan natural (pukul 08:30 WIB) untuk ${name} (Finance Manager PILARK Composites), persis seperti rekan Finance senior yang mengirim pesan WhatsApp singkat di pagi hari:\n` +
-          `1. Panggil finance_get_odoo_director_snapshot dan finance_get_expense_inputs untuk data live terbaru.\n` +
-          `2. Mulai dengan sapaan pagi hangat (mis. "Selamat pagi ${name}, izin update singkat kondisi keuangan pagi ini ya"), lalu rangkum secara padat dan enak dibaca di HP (maks. 750 karakter): posisi Kas & Bank, AR/AP, draft Expense Center / transaksi bank yang belum rekonsiliasi, dan draft entri Odoo yang perlu dicek hari ini.\n` +
-          `3. WAJIB kirim 1 kali via finance_send_private_wa (message_kind="daily_report"). Teks polos rapi TANPA tanda bintang/Markdown (**, *, _, #, backtick), tidak kaku seperti robot, dan tutup dengan tawaran singkat kalau Ibu mau dibantu cek detailnya.`,
+          `1. WAJIB panggil KETIGA tool ini dulu untuk data live lengkap: finance_sync_mandiri_zoho_mail(source_mode="zoho_mail", send_pdf=false), odoo_audit_reimbursements(), dan finance_get_odoo_director_snapshot().\n` +
+          `2. Mulai dengan sapaan pagi hangat (mis. "Selamat pagi ${name}, izin update singkat kondisi keuangan pagi ini ya"), lalu rangkum secara padat dan enak dibaca di HP (maks. 820 karakter) dengan angka AKURAT dari ketiga tool tadi:\n` +
+          `   • Saldo Riil Bank Mandiri (Kopra Zoho Mail) + info bila email pagi ini 0 transaksi (No record found)\n` +
+          `   • Saldo Buku Odoo Bank Mandiri (11120004) & Selisih (Variance) Kopra vs Odoo\n` +
+          `   • AR / AP & Draft Vendor Bills\n` +
+          `   • Total Draft Reimburse Odoo penuh (jumlah item + total Rp lintas hr.expense & MISC dari odoo_audit_reimbursements — jangan cuma sebut draft CMS lokal!)\n` +
+          `3. WAJIB kirim 1 kali via finance_send_private_wa (message_kind="daily_report"). Teks polos rapi TANPA tanda bintang/Markdown (**, *, _, #, backtick), tidak kaku seperti robot, dan tutup dengan tawaran singkat kalau Ibu mau dikirim PDF detailnya.`,
       });
       return { action: "daily_report_sent", ok: res.ok };
     }
@@ -561,6 +570,14 @@ Deno.serve(async (req: Request) => {
       privateFinanceStatus = { action: "error", ok: false };
     }
 
+    // 4. SINTA (Admin HR/GA) automatic company meeting WA reminders (H-1 & ~2 hours before)
+    let meetingRemindersSent = 0;
+    try {
+      meetingRemindersSent = await runCompanyMeetingReminders(adminDb, now);
+    } catch (mtgErr) {
+      console.error("Meeting reminder routine error:", mtgErr);
+    }
+
     return new Response(
       JSON.stringify({
         ok: true,
@@ -569,6 +586,7 @@ Deno.serve(async (req: Request) => {
         proactive_jobs_processed: executedJobs.length,
         proactive_jobs_skipped_zero_call: skippedJobs.length,
         private_finance_wa: privateFinanceStatus.action,
+        meeting_reminders_sent: meetingRemindersSent,
         executedTasks,
         executedJobs,
         skippedJobs,
@@ -582,3 +600,77 @@ Deno.serve(async (req: Request) => {
     );
   }
 });
+
+async function runCompanyMeetingReminders(
+  adminDb: ReturnType<typeof createAdminClient>,
+  now: Date,
+): Promise<number> {
+  const windowEnd = new Date(now.getTime() + 27 * 3600 * 1000).toISOString();
+  const { data: meetings, error } = await adminDb
+    .from("company_meeting_schedules")
+    .select("*")
+    .eq("status", "scheduled")
+    .gt("meeting_at", now.toISOString())
+    .lte("meeting_at", windowEnd)
+    .order("meeting_at", { ascending: true })
+    .limit(15);
+  if (error || !meetings || meetings.length === 0) return 0;
+
+  const wib = getJakartaParts(now);
+  const directory = getExecutiveWaDirectory();
+  const directorPhone = directory.find((m) => m.role_type === "director")?.phone || "62811230893";
+  const dhiegoPhone = directory.find((m) => /dhiego/i.test(m.name || m.short_name))?.phone || "628111618368";
+  let sentCount = 0;
+
+  for (const m of meetings) {
+    const startMs = new Date(String(m.meeting_at)).getTime();
+    const hoursLeft = (startMs - now.getTime()) / (3600 * 1000);
+    const fmtDate = new Date(startMs).toLocaleDateString("id-ID", {
+      timeZone: "Asia/Jakarta",
+      weekday: "long",
+      day: "2-digit",
+      month: "long",
+      year: "numeric",
+    });
+    const fmtTime = new Date(startMs).toLocaleTimeString("id-ID", {
+      timeZone: "Asia/Jakarta",
+      hour: "2-digit",
+      minute: "2-digit",
+      hour12: false,
+    }).replace(":", ".") + " WIB";
+
+    const sendH1 = !m.reminded_h1_at && hoursLeft <= 26 && hoursLeft > 16 && wib.hour >= 7 && wib.hour <= 20;
+    const sendSoon = !m.reminded_soon_at && hoursLeft <= 2.25 && hoursLeft > 0.1;
+    if (!sendH1 && !sendSoon) continue;
+
+    const label = sendSoon ? "PENGINGAT RAPAT (~2 JAM LAGI)" : "PENGINGAT JADWAL BESOK (H-1)";
+    const recipients: Array<{ phone: string; callName: string }> = [];
+    if (m.notify_director) recipients.push({ phone: directorPhone, callName: "Pak Bagus" });
+    if (m.notify_dhiego) recipients.push({ phone: dhiegoPhone, callName: "Pak Dhiego" });
+
+    for (const r of recipients) {
+      const msg =
+        `${label}\n` +
+        `Halo ${r.callName}, ini Sinta (Admin HR/GA). Mengingatkan agenda kegiatan berikut:\n\n` +
+        `• Agenda: ${String(m.title)}\n` +
+        `• Waktu: ${fmtDate}, pukul ${fmtTime}\n` +
+        (m.location ? `• Lokasi: ${String(m.location)}\n` : "") +
+        (m.participants ? `• Peserta: ${String(m.participants)}\n` : "") +
+        (m.notes ? `• Catatan: ${String(m.notes)}\n` : "") +
+        `\nMohon persiapannya ya Pak. Terima kasih.`;
+      await sendPrivateExecutiveWhatsApp(adminDb, {
+        waId: r.phone,
+        agentKey: "admin_ga",
+        message: msg,
+      });
+      sentCount++;
+    }
+
+    const patch: Record<string, unknown> = { updated_at: new Date().toISOString() };
+    if (sendH1) patch.reminded_h1_at = new Date().toISOString();
+    if (sendSoon) patch.reminded_soon_at = new Date().toISOString();
+    await adminDb.from("company_meeting_schedules").update(patch).eq("id", m.id);
+  }
+  return sentCount;
+}
+

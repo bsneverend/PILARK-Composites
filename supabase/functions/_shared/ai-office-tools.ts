@@ -44,6 +44,7 @@ import {
 } from "./executive-visual-reports.ts";
 import {
   runOfficeExternalConnector,
+  runOfficeManageMeetings,
   runOfficeManageSchedules,
   runOfficeSchemaManager,
   runOfficeUniversalCmsBridge,
@@ -6395,6 +6396,87 @@ export const PILARK_TOOLS: Record<string, ToolDeclaration> = {
         taskId: ctx.taskId ?? null,
         callerWaPhone: ctx.executiveWaPhone || "",
         executiveName: ctx.executiveName,
+      });
+    },
+  },
+
+  office_manage_meetings: {
+    name: "office_manage_meetings",
+    description:
+      "MEETING & AGENDA SCHEDULE MANAGER (SINTA ADMIN HR/GA, ARIA, RAMA, CLARA — ALSO FOR PAK DHIEGO): Save new meetings/presentations/site visits (action='create'), list upcoming agendas (action='list'), update/reschedule (action='update'), cancel (action='cancel'), or render & send an official PILARK PDF schedule recap for the next N days (action='send_pdf_recap'). Automatically schedules H-1 and ~2-hour WhatsApp reminders to Director & Pak Dhiego!",
+    cms_module: "admin_ga",
+    parameters: {
+      type: "OBJECT",
+      required: ["action"],
+      properties: {
+        action: { type: "STRING", enum: ["create", "list", "update", "cancel", "send_pdf_recap"] },
+        meeting_id: { type: "STRING", description: "Meeting UUID (required for update/cancel)." },
+        title: { type: "STRING", description: "Meeting/agenda title (e.g. 'Paparan SDA — Pekerjaan Tunneling Kamal')." },
+        meeting_at: { type: "STRING", description: "Start date & time in WIB ISO format, e.g. '2026-12-22T09:00:00+07:00'." },
+        end_at: { type: "STRING", description: "Optional end date & time in WIB ISO format." },
+        location: { type: "STRING", description: "Venue or online meeting link (e.g. 'Kantor Ditjen SDA Kementerian PU')." },
+        participants: { type: "STRING", description: "Comma-separated attendees (default 'Director, Pak Dhiego')." },
+        related_project: { type: "STRING", description: "Optional related project name (e.g. 'Tunneling Kamal')." },
+        notes: { type: "STRING", description: "Optional preparation notes or documents needed." },
+        days_ahead: { type: "INTEGER", description: "For list/send_pdf_recap: number of upcoming days (default 7)." },
+        date_from: { type: "STRING", description: "Optional start date YYYY-MM-DD." },
+        date_to: { type: "STRING", description: "Optional end date YYYY-MM-DD." },
+        notify_director: { type: "BOOLEAN", description: "Send H-1 & H-2h WA reminders to Director (default true)." },
+        notify_dhiego: { type: "BOOLEAN", description: "Send H-1 & H-2h WA reminders to Pak Dhiego (default true)." },
+        status: { type: "STRING", enum: ["scheduled", "done", "cancelled"] },
+      },
+    },
+    execute: async (args, ctx) => {
+      if (ctx.triggerSource === "whatsapp_event" || ctx.triggerSource === "chat_event") {
+        return { ok: false, error: "Pengelolaan jadwal rapat hanya untuk tim internal PILARK." };
+      }
+      const recipientWa = normalizeWaPhone(ctx.executiveWaPhone || "");
+      return await runOfficeManageMeetings(ctx.adminDb, args, {
+        callerWaPhone: recipientWa,
+        callerName: ctx.executiveFullName || ctx.executiveName || "PILARK Team",
+        sendPdfFn: async (pdfOpts) => {
+          if (!recipientWa) return { ok: false, error: "Nomor WhatsApp penerima tidak tersedia." };
+          const rendered = await generateFlexibleCustomPdf(ctx.adminDb, {
+            title: pdfOpts.title,
+            subtitle: pdfOpts.subtitle,
+            kicker: "PILARK COMPOSITES  |  ADMIN & HR/GA AGENDA",
+            divisionLabel: "Administration & HR/GA Division",
+            columns: [
+              { label: "TANGGAL", widthPct: 16 },
+              { label: "JAM", widthPct: 12 },
+              { label: "AGENDA / KEGIATAN", widthPct: 28 },
+              { label: "LOKASI", widthPct: 18 },
+              { label: "PESERTA", widthPct: 14 },
+              { label: "CATATAN", widthPct: 12 },
+            ],
+            rows: pdfOpts.rows.length > 0
+              ? pdfOpts.rows.map((r: any) => [
+                  String(r.tanggal_wib || "-"),
+                  String(r.jam_wib || "-"),
+                  String(r.title || "-"),
+                  String(r.location || "-"),
+                  String(r.participants || "-"),
+                  String(r.notes || r.related_project || "-"),
+                ])
+              : [["-", "-", "Belum ada jadwal rapat terjadwal pada periode ini.", "-", "-", "-"]],
+            kpis: [
+              { label: "TOTAL AGENDA", value: String(pdfOpts.totalCount) },
+              { label: "RENTANG", value: `${pdfOpts.daysAhead} Hari` },
+              { label: "REMINDER WA", value: "H-1 & H-2 Jam" },
+            ],
+            includeSignature: false,
+            filenameSlug: `jadwal-rapat-${pdfOpts.daysAhead}hari`,
+          });
+          const caption = `Berikut rekap jadwal kegiatan & rapat PILARK untuk ${pdfOpts.daysAhead} hari ke depan (${pdfOpts.totalCount} agenda).`;
+          const sent = await sendWhatsAppFileMedia({
+            toPhone: recipientWa,
+            fileBytes: rendered.pdfBytes,
+            mimeType: "application/pdf",
+            filename: rendered.pdfFilename,
+            caption,
+          });
+          return { ok: sent.ok, filename: rendered.pdfFilename, error: sent.error };
+        },
       });
     },
   },
