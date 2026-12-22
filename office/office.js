@@ -104,6 +104,12 @@
   // 2. FLOATING WORKSPACE SHEET & SPATIAL DOCK CONTROLLER
   // ==========================================================================
   function openWorkspaceTab(tabName) {
+    if (tabName === "social" || tabName === "policies") {
+      const dockBtn = document.querySelector(`[data-vo-tab="${tabName}"]`);
+      if (dockBtn && (dockBtn.hidden || dockBtn.style.display === "none")) {
+        tabName = "floor";
+      }
+    }
     const sheet = $("officeWorkspaceSheet");
     if (!sheet) return;
     currentDrawerTab = tabName;

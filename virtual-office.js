@@ -267,10 +267,18 @@
     ],
   };
 
+  const RESTRICTED_OWNER_EMAILS = new Set([
+    "admin@pilarkomposit.com",
+    "bsneverend@gmail.com",
+  ]);
+  const RESTRICTED_TABS = new Set(["social", "policies"]);
+
   let state = {
     initialized: false,
     backendReady: true,
     canManage: false,
+    userEmail: "",
+    canViewRestrictedTabs: false,
     activeTab: "floor",
     selectedAgent: "coo",
     approvalFilter: "pending",
@@ -344,9 +352,37 @@
     }
   }
 
+  function applyRestrictedTabVisibility() {
+    const allow = Boolean(state.canViewRestrictedTabs);
+    document.querySelectorAll("[data-vo-tab]").forEach((btn) => {
+      if (RESTRICTED_TABS.has(btn.dataset.voTab)) {
+        btn.hidden = !allow;
+        btn.style.display = allow ? "" : "none";
+      }
+    });
+    document.querySelectorAll("[data-vo-panel]").forEach((panel) => {
+      if (RESTRICTED_TABS.has(panel.dataset.voPanel) && !allow) {
+        panel.hidden = true;
+      }
+    });
+    if (!allow && RESTRICTED_TABS.has(state.activeTab)) {
+      showTab("floor");
+    }
+  }
+
   async function loadOverview() {
     const c = client();
     if (!c) return;
+    try {
+      const { data: userRes } = await c.auth.getUser();
+      const email = String(userRes?.user?.email || "").trim().toLowerCase();
+      state.userEmail = email;
+      state.canViewRestrictedTabs = RESTRICTED_OWNER_EMAILS.has(email);
+    } catch {
+      state.userEmail = "";
+      state.canViewRestrictedTabs = false;
+    }
+    applyRestrictedTabVisibility();
     try {
       const { data, error } = await c.rpc("ai_office_get_overview");
       if (error) throw error;
@@ -371,7 +407,8 @@
       if ($("voSetupNotice")) $("voSetupNotice").hidden = false;
     }
     renderAll();
-    if (!state.socialConnectors) loadSocialConnectorStatus();
+    applyRestrictedTabVisibility();
+    if (state.canViewRestrictedTabs && !state.socialConnectors) loadSocialConnectorStatus();
   }
 
   async function loadThreadMessages() {
@@ -2267,6 +2304,9 @@
   }
 
   function showTab(name) {
+    if (RESTRICTED_TABS.has(name) && !state.canViewRestrictedTabs) {
+      name = "floor";
+    }
     state.activeTab = name;
     document.querySelectorAll("[data-vo-tab]").forEach((b) => b.classList.toggle("active", b.dataset.voTab === name));
     document.querySelectorAll("[data-vo-panel]").forEach((p) => {
