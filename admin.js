@@ -113,32 +113,136 @@ function applyAdminAccess(){
   if(bootstrap) bootstrap.hidden=adminAccessState.roles.length!==0;
 }
 
-function renderSettingsAccess(){
-  const summary=document.getElementById('myAccessSummary');
-  if(!summary)return;
-  if(!adminAccessState.roles.length){
-    summary.innerHTML='<div class="settings-access-item"><b>No application role assigned</b><span>Use the first-time Administrator activation above if this is the initial setup.</span></div>';
-  }else{
-    const roles=adminAccessState.roles.map(r=>'<span class="settings-role-chip">'+escapeHtml(r.name||roleLabels[r.key]||r.key)+'</span>').join('');
-    const permissions=adminAccessState.permissions.map(p=>'<span class="settings-role-chip">'+escapeHtml(p)+'</span>').join('');
-    summary.innerHTML='<div class="settings-access-item"><b>Roles</b><span>'+roles+'</span></div><div class="settings-access-item"><b>Permissions</b><span>'+permissions+'</span></div>';
-  }
-  if(hasAdminPermission('settings.manage')) loadSettingsUsers();
-}
+const UA_OWNER_EMAILS=new Set(['admin@pilarkomposit.com','bsneverend@gmail.com']);
+const UA_ROLE_META={
+  administrator:{label:'Administrator',desc:'Full governance across CMS, ERP, AI Office, and User Access control.',scope:'All Modules · Full Control'},
+  finance:{label:'Finance',desc:'Odoo Accounting, General Ledger, Expense Center, and Bank reconciliation.',scope:'Finance · Accounting'},
+  sales:{label:'Sales',desc:'B2B CRM pipeline, prospects, quotations, and commercial follow-ups.',scope:'Sales & Commercial'},
+  purchase:{label:'Purchase',desc:'Vendor management, RFQ creation, and Purchase Order approvals.',scope:'Procurement'},
+  inventory:{label:'Inventory',desc:'Warehouse stock balance, receipts, deliveries, and adjustments.',scope:'Supply Chain'},
+  research:{label:'Research',desc:'76-Week R&D Gantt schedule, progress tracking, and team notes.',scope:'R&D Schedule'},
+  content_manager:{label:'Content Manager',desc:'Website overview, copy sections, product catalog, and media library.',scope:'CMS & Catalog'},
+  support:{label:'Support',desc:'Customer live chat, WhatsApp Center, and visitor inquiry triage.',scope:'Customer Care'}
+};
+const uaState={users:[],search:'',roleFilter:'all',currentEmail:'',eventsBound:false};
 
-async function loadSettingsUsers(){
+function uaInitials(email){
+  const local=String(email||'U').split('@')[0].replace(/[^a-zA-Z0-9]+/g,' ').trim();
+  const parts=local.split(/\s+/).filter(Boolean);
+  return (parts.length>=2?parts[0][0]+parts[1][0]:local.slice(0,2)||'U').toUpperCase();
+}
+function uaAvatarTone(email){
+  const tones=['','tone-amber','tone-emerald','tone-violet','tone-slate'];
+  let h=0; for(const ch of String(email||'')) h=(h*31+ch.charCodeAt(0))>>>0;
+  return tones[h%tones.length];
+}
+function uaGroupPermissions(perms){
+  const groups={
+    'AI & Governance':[],
+    'CMS & Brand':[],
+    'Finance & ERP':[],
+    'Operations & Sales':[],
+    'Research & Care':[]
+  };
+  (perms||[]).forEach(p=>{
+    if(/^(ai_office|settings)\./.test(p)) groups['AI & Governance'].push(p);
+    else if(/^cms\./.test(p)) groups['CMS & Brand'].push(p);
+    else if(/^(accounting|erp)\./.test(p)) groups['Finance & ERP'].push(p);
+    else if(/^(sales|purchase|inventory)\./.test(p)) groups['Operations & Sales'].push(p);
+    else groups['Research & Care'].push(p);
+  });
+  return Object.entries(groups).filter(([,list])=>list.length>0);
+}
+function renderUaRoleMatrix(){
+  const host=document.getElementById('uaRoleMatrix');
+  if(!host)return;
+  host.innerHTML=Object.entries(UA_ROLE_META).map(([key,meta])=>
+    '<div class="ua-matrix-item">'+
+      '<span class="ua-role-pill role-'+escapeHtml(key)+'">'+escapeHtml(meta.label)+'</span>'+
+      '<h4>'+escapeHtml(meta.label)+'</h4>'+
+      '<p>'+escapeHtml(meta.desc)+'</p>'+
+      '<div class="ua-matrix-scope">'+escapeHtml(meta.scope)+'</div>'+
+    '</div>'
+  ).join('');
+}
+function bindUaEventsOnce(){
+  if(uaState.eventsBound)return;
+  uaState.eventsBound=true;
+  const searchEl=document.getElementById('uaSearchInput');
+  if(searchEl){
+    searchEl.addEventListener('input',()=>{
+      uaState.search=searchEl.value.trim().toLowerCase();
+      renderUaUsersTable();
+    });
+  }
+  const refreshBtn=document.getElementById('uaRefreshBtn');
+  if(refreshBtn){
+    refreshBtn.addEventListener('click',()=>loadSettingsUsers());
+  }
+}
+function renderUaFilterPills(){
+  const host=document.getElementById('uaRoleFilters');
+  if(!host)return;
+  const counts={all:uaState.users.length,unassigned:uaState.users.filter(u=>!(u.roles||[]).length).length};
+  Object.keys(UA_ROLE_META).forEach(k=>{counts[k]=uaState.users.filter(u=>(u.roles||[]).includes(k)).length;});
+  const items=[['all','All'],...Object.entries(UA_ROLE_META).map(([k,m])=>[k,m.label]),['unassigned','Unassigned']];
+  host.innerHTML=items.filter(([k])=>k==='all'||k==='unassigned'||counts[k]>0).map(([k,label])=>
+    '<button type="button" class="ua-filter-pill'+(uaState.roleFilter===k?' active':'')+'" data-ua-filter="'+escapeHtml(k)+'">'+
+      escapeHtml(label)+' · '+counts[k]+
+    '</button>'
+  ).join('');
+  host.querySelectorAll('[data-ua-filter]').forEach(btn=>{
+    btn.onclick=()=>{uaState.roleFilter=btn.dataset.uaFilter||'all';renderUaFilterPills();renderUaUsersTable();};
+  });
+}
+function renderUaUsersTable(){
   const body=document.getElementById('settingsUsersBody');
-  if(!body||!hasAdminPermission('settings.manage'))return;
-  body.innerHTML='<tr><td colspan="4">Loading users…</td></tr>';
-  const {data,error}=await window.PILARK_CMS.client.rpc('cms_list_users');
-  if(error){body.innerHTML='<tr><td colspan="4">Unable to load users.</td></tr>';console.warn('Role user list failed:',error.message);return;}
-  body.innerHTML=(data||[]).map(user=>{
-    const roles=(user.roles||[]).map(role=>'<span class="settings-role-chip">'+escapeHtml(role)+'</span>').join('');
-    const actions=(user.roles||[]).map(role=>'<button type="button" class="settings-remove-btn" data-remove-email="'+escapeHtml(user.email||'')+'" data-remove-role="'+escapeHtml(role)+'">Remove '+escapeHtml(role)+'</button>').join(' ');
-    return '<tr><td><b>'+escapeHtml(user.email||'Unknown user')+'</b></td><td>'+new Date(user.created_at).toLocaleDateString()+'</td><td>'+roles+'</td><td>'+actions+'</td></tr>';
-  }).join('')||'<tr><td colspan="4">No users found.</td></tr>';
+  if(!body)return;
+  const q=uaState.search;
+  const f=uaState.roleFilter;
+  const rows=uaState.users.filter(u=>{
+    const email=String(u.email||'').toLowerCase();
+    const roles=(u.roles||[]);
+    if(f==='unassigned'&&roles.length>0)return false;
+    if(f!=='all'&&f!=='unassigned'&&!roles.includes(f))return false;
+    if(q&&!email.includes(q)&&!roles.some(r=>r.toLowerCase().includes(q)))return false;
+    return true;
+  });
+  if(!rows.length){
+    body.innerHTML='<tr><td colspan="5" style="text-align:center;color:#64748b;padding:22px">No matching accounts found.</td></tr>';
+    return;
+  }
+  body.innerHTML=rows.map(user=>{
+    const email=String(user.email||'Unknown user');
+    const emailLo=email.toLowerCase();
+    const roles=Array.isArray(user.roles)?user.roles:[];
+    const isYou=uaState.currentEmail&&emailLo===uaState.currentEmail;
+    const isOwner=UA_OWNER_EMAILS.has(emailLo);
+    const joined=user.created_at?new Date(user.created_at).toLocaleDateString('en-GB',{day:'2-digit',month:'short',year:'numeric'}):'—';
+    const tags=(isYou?'<span class="ua-mini-tag is-you">You</span>':'')+(isOwner?'<span class="ua-mini-tag is-owner">Owner</span>':'');
+    const statusBadge=roles.length
+      ?'<span class="ua-state-badge is-active">● Active</span>'
+      :'<span class="ua-state-badge is-empty">○ No Role</span>';
+    const rolePills=roles.length
+      ?'<div class="ua-role-pills">'+roles.map(role=>{
+          const lbl=UA_ROLE_META[role]?.label||role;
+          return '<span class="ua-role-pill role-'+escapeHtml(role)+'">'+
+            escapeHtml(lbl)+
+            '<button type="button" class="ua-role-x" title="Revoke '+escapeHtml(lbl)+'" data-remove-email="'+escapeHtml(email)+'" data-remove-role="'+escapeHtml(role)+'">×</button>'+
+          '</span>';
+        }).join('')+'</div>'
+      :'<span style="color:#94a3b8;font-size:12px">No roles assigned</span>';
+    return '<tr>'+
+      '<td><div class="ua-user-cell"><div class="ua-avatar is-sm '+uaAvatarTone(email)+'">'+escapeHtml(uaInitials(email))+'</div><div><b>'+escapeHtml(email)+'</b>'+(tags?'<div class="ua-user-tags">'+tags+'</div>':'')+'</div></div></td>'+
+      '<td>'+statusBadge+'</td>'+
+      '<td style="color:#475569;white-space:nowrap">'+escapeHtml(joined)+'</td>'+
+      '<td>'+rolePills+'</td>'+
+      '<td style="text-align:right"><button type="button" class="ua-quick-add-btn" data-quick-email="'+escapeHtml(email)+'">+ Role</button></td>'+
+    '</tr>';
+  }).join('');
+
   body.querySelectorAll('[data-remove-email]').forEach(button=>button.onclick=async()=>{
-    if(!confirm('Remove the '+button.dataset.removeRole+' role from '+button.dataset.removeEmail+'?'))return;
+    if(!confirm('Revoke the '+(UA_ROLE_META[button.dataset.removeRole]?.label||button.dataset.removeRole)+' role from '+button.dataset.removeEmail+'?'))return;
     try{
       button.disabled=true;
       const {error}=await window.PILARK_CMS.client.rpc('cms_remove_role',{p_email:button.dataset.removeEmail,p_role_key:button.dataset.removeRole});
@@ -146,6 +250,73 @@ async function loadSettingsUsers(){
       await loadAdminAccess();
     }catch(err){button.disabled=false;alert('Role removal failed: '+err.message);}
   });
+  body.querySelectorAll('[data-quick-email]').forEach(button=>button.onclick=()=>{
+    const input=document.getElementById('roleUserEmail');
+    const select=document.getElementById('roleUserRole');
+    if(input){input.value=button.dataset.quickEmail||'';}
+    if(select){select.focus();}
+  });
+}
+
+async function renderSettingsAccess(){
+  bindUaEventsOnce();
+  renderUaRoleMatrix();
+  const summary=document.getElementById('myAccessSummary');
+  if(!summary)return;
+  try{
+    const {data}=await window.PILARK_CMS.client.auth.getUser();
+    uaState.currentEmail=String(data?.user?.email||'').trim().toLowerCase();
+  }catch{uaState.currentEmail='';}
+
+  const emailDisplay=uaState.currentEmail||'Signed-in Account';
+  const isOwner=UA_OWNER_EMAILS.has(uaState.currentEmail);
+  if(!adminAccessState.roles.length){
+    summary.innerHTML='<div class="ua-profile-identity"><div class="ua-avatar">'+escapeHtml(uaInitials(emailDisplay))+'</div><div class="ua-identity-meta"><b>'+escapeHtml(emailDisplay)+'</b><small>No application role assigned</small></div></div><div class="settings-access-item"><b>Setup Required</b><span>Use the first-time Administrator activation above if this is the initial setup.</span></div>';
+  }else{
+    const rolePills=adminAccessState.roles.map(r=>'<span class="ua-role-pill role-'+escapeHtml(r.key)+'">'+escapeHtml(r.name||roleLabels[r.key]||r.key)+'</span>').join('');
+    const grouped=uaGroupPermissions(adminAccessState.permissions).map(([title,list])=>
+      '<div class="ua-perm-group"><div class="ua-perm-group-title"><span>'+escapeHtml(title)+'</span><span>'+list.length+'</span></div><div class="ua-perm-chips">'+list.map(p=>'<span class="ua-perm-chip">'+escapeHtml(p)+'</span>').join('')+'</div></div>'
+    ).join('');
+    summary.innerHTML=
+      '<div class="ua-profile-identity">'+
+        '<div class="ua-avatar '+uaAvatarTone(emailDisplay)+'">'+escapeHtml(uaInitials(emailDisplay))+'</div>'+
+        '<div class="ua-identity-meta">'+
+          '<b>'+escapeHtml(emailDisplay)+'</b>'+
+          '<small>'+adminAccessState.roles.length+' Role(s) · '+adminAccessState.permissions.length+' Permissions</small>'+
+          (isOwner?'<span class="ua-owner-badge">★ Executive Owner</span>':'')+
+        '</div>'+
+      '</div>'+
+      '<div class="ua-perm-group" style="margin-bottom:12px"><div class="ua-perm-group-title"><span>Assigned Roles</span></div><div class="ua-role-pills">'+rolePills+'</div></div>'+
+      '<div class="ua-perm-groups">'+grouped+'</div>';
+  }
+  if(hasAdminPermission('settings.manage')) loadSettingsUsers();
+}
+
+async function loadSettingsUsers(){
+  const body=document.getElementById('settingsUsersBody');
+  if(!body||!hasAdminPermission('settings.manage'))return;
+  body.innerHTML='<tr><td colspan="5" style="text-align:center;color:#64748b;padding:22px">Loading directory…</td></tr>';
+  const {data,error}=await window.PILARK_CMS.client.rpc('cms_list_users');
+  if(error){body.innerHTML='<tr><td colspan="5" style="text-align:center;color:#b91c1c;padding:22px">Unable to load users.</td></tr>';console.warn('Role user list failed:',error.message);return;}
+  uaState.users=Array.isArray(data)?data:[];
+
+  // Update Hero KPIs
+  const totalUsers=uaState.users.length;
+  const admins=uaState.users.filter(u=>(u.roles||[]).includes('administrator')).length;
+  const assignments=uaState.users.reduce((s,u)=>s+((u.roles||[]).length),0);
+  const unassigned=uaState.users.filter(u=>!(u.roles||[]).length).length;
+  const setText=(id,val)=>{const el=document.getElementById(id);if(el)el.textContent=String(val);};
+  setText('uaKpiUsers',totalUsers);
+  setText('uaKpiAdmins',admins);
+  setText('uaKpiAssignments',assignments);
+  setText('uaKpiUnassigned',unassigned);
+
+  // Populate autocomplete datalist
+  const dl=document.getElementById('uaEmailSuggestions');
+  if(dl)dl.innerHTML=uaState.users.map(u=>'<option value="'+escapeHtml(u.email||'')+'"></option>').join('');
+
+  renderUaFilterPills();
+  renderUaUsersTable();
 }
 
 async function bootstrapAdmin(){

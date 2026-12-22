@@ -1696,33 +1696,104 @@
 </div>
 </section>
 <section class="view" id="view-settings">
-  <div class="section-intro">
-    <div><h2>User Access</h2><p>Manage PILARK CMS and ERP user roles. Access is enforced through Supabase database permissions as well as the dashboard navigation.</p></div>
+  <div class="ua-hero">
+    <div class="ua-hero-left">
+      <div class="ua-eyebrow"><span class="ua-dot"></span>IDENTITY &amp; ACCESS GOVERNANCE · SUPABASE RBAC</div>
+      <h2>User Access Control</h2>
+      <p>Enterprise role-based access management enforced simultaneously at the database policy layer and dashboard navigation.</p>
+    </div>
+    <div class="ua-hero-kpis">
+      <div class="ua-kpi"><span>Total Accounts</span><b id="uaKpiUsers">—</b><small>Supabase Auth</small></div>
+      <div class="ua-kpi"><span>Administrators</span><b id="uaKpiAdmins">—</b><small>Full Governance</small></div>
+      <div class="ua-kpi"><span>Role Grants</span><b id="uaKpiAssignments">—</b><small>Active Assignments</small></div>
+      <div class="ua-kpi is-warn"><span>Unassigned</span><b id="uaKpiUnassigned">—</b><small>Needs Review</small></div>
+    </div>
   </div>
+
   <div id="settingsBootstrap" class="panel settings-bootstrap" hidden>
     <div class="panel-head"><div><h2>Activate Administrator Access</h2><p>No application role is assigned to your account yet. If this is the first setup, activate Administrator access for the currently signed-in account.</p></div></div>
     <button id="bootstrapAdminBtn" class="primary-btn" type="button">Activate Administrator Access →</button>
     <div id="bootstrapStatus" class="content-status"></div>
   </div>
-  <div id="settingsAccess" class="settings-grid">
-    <div class="panel">
-      <div class="panel-head"><div><h2>My access</h2><p>Roles and permissions currently assigned to this account.</p></div></div>
-      <div id="myAccessSummary" class="settings-access-list"></div>
-    </div>
-    <div class="panel" id="settingsUserManagement">
-      <div class="panel-head"><div><h2>User roles</h2><p>Assign multiple roles to existing Supabase Auth users. Passwords are never handled here.</p></div></div>
-      <form id="roleAssignForm" class="settings-role-form">
-        <label>User email<input id="roleUserEmail" type="email" placeholder="user@company.com" required></label>
-        <label>Role<select id="roleUserRole" required>
-          <option value="administrator">Administrator</option><option value="finance">Finance</option><option value="sales">Sales</option><option value="purchase">Purchase</option><option value="inventory">Inventory</option><option value="research">Research</option><option value="content_manager">Content Manager</option><option value="support">Support</option>
-        </select></label>
-        <button class="primary-btn" type="submit">Assign Role →</button>
+
+  <div id="settingsAccess" class="ua-layout">
+    <!-- LEFT: MY ACCESS PROFILE -->
+    <aside class="ua-card ua-profile-card">
+      <div class="ua-card-head">
+        <div>
+          <h3>My Access Profile</h3>
+          <p>Current session identity &amp; granted permissions</p>
+        </div>
+        <span class="ua-live-pill">LIVE</span>
+      </div>
+      <div id="myAccessSummary" class="ua-profile-body"></div>
+    </aside>
+
+    <!-- RIGHT: USER DIRECTORY & ROLE ASSIGNMENT -->
+    <div class="ua-card ua-directory-card" id="settingsUserManagement">
+      <div class="ua-card-head">
+        <div>
+          <h3>Directory &amp; Role Assignments</h3>
+          <p>Assign or revoke multiple roles per account. Credentials are never handled here.</p>
+        </div>
+        <button id="uaRefreshBtn" class="ua-ghost-btn" type="button">↻ Refresh</button>
+      </div>
+
+      <form id="roleAssignForm" class="ua-assign-bar">
+        <label class="ua-field">
+          <span>Account Email</span>
+          <input id="roleUserEmail" type="email" list="uaEmailSuggestions" placeholder="name@pilarkomposit.com" required autocomplete="off">
+          <datalist id="uaEmailSuggestions"></datalist>
+        </label>
+        <label class="ua-field">
+          <span>Grant Role</span>
+          <select id="roleUserRole" required>
+            <option value="administrator">Administrator</option>
+            <option value="finance">Finance</option>
+            <option value="sales">Sales</option>
+            <option value="purchase">Purchase</option>
+            <option value="inventory">Inventory</option>
+            <option value="research">Research</option>
+            <option value="content_manager">Content Manager</option>
+            <option value="support">Support</option>
+          </select>
+        </label>
+        <button class="ua-primary-btn" type="submit">+ Assign Role</button>
       </form>
-      <div id="roleAssignStatus" class="content-status"></div>
-      <div class="accounting-table-wrap settings-users-wrap">
-        <table class="accounting-table"><thead><tr><th>User</th><th>Created</th><th>Roles</th><th>Action</th></tr></thead><tbody id="settingsUsersBody"></tbody></table>
+      <div id="roleAssignStatus" class="content-status ua-status"></div>
+
+      <div class="ua-toolbar">
+        <input id="uaSearchInput" class="ua-search" type="search" placeholder="Search account email or role…">
+        <div id="uaRoleFilters" class="ua-filter-pills" role="tablist" aria-label="Filter users by role"></div>
+      </div>
+
+      <div class="ua-table-wrap">
+        <table class="ua-table">
+          <thead>
+            <tr>
+              <th>Account</th>
+              <th>Status</th>
+              <th>Joined</th>
+              <th>Assigned Roles <small>(click × to revoke)</small></th>
+              <th style="text-align:right">Quick Action</th>
+            </tr>
+          </thead>
+          <tbody id="settingsUsersBody"></tbody>
+        </table>
       </div>
     </div>
+  </div>
+
+  <!-- BOTTOM: ROLE & PERMISSION REFERENCE MATRIX -->
+  <div class="ua-card ua-matrix-card">
+    <div class="ua-card-head">
+      <div>
+        <h3>Role &amp; Permission Reference Matrix</h3>
+        <p>Standard access blueprint across PILARK Composites CMS, ERP, and AI Virtual Office.</p>
+      </div>
+      <span class="ua-muted-tag">8 Defined Roles</span>
+    </div>
+    <div id="uaRoleMatrix" class="ua-matrix-grid"></div>
   </div>
 </section>
 <section class="view" id="view-research-schedule">
