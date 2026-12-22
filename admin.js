@@ -179,6 +179,42 @@ function bindUaEventsOnce(){
   if(refreshBtn){
     refreshBtn.addEventListener('click',()=>loadSettingsUsers());
   }
+  document.querySelectorAll('[data-pw-toggle]').forEach(btn=>{
+    btn.addEventListener('click',()=>{
+      const input=document.getElementById(btn.dataset.pwToggle);
+      if(!input)return;
+      const show=input.type==='password';
+      input.type=show?'text':'password';
+      btn.textContent=show?'Hide':'Show';
+    });
+  });
+  const pwForm=document.getElementById('uaChangePasswordForm');
+  if(pwForm){
+    pwForm.addEventListener('submit',async e=>{
+      e.preventDefault();
+      const newPwEl=document.getElementById('uaNewPassword');
+      const confirmEl=document.getElementById('uaConfirmPassword');
+      const btn=document.getElementById('uaChangePasswordBtn');
+      const status=document.getElementById('uaChangePasswordStatus');
+      const setStatus=(msg,cls)=>{if(!status)return;status.textContent=msg;status.className='ua-pw-status'+(cls?' '+cls:'');};
+      const newPw=String(newPwEl?.value||'');
+      const confirmPw=String(confirmEl?.value||'');
+      if(newPw.length<8){setStatus('Password minimal 8 karakter.','is-err');return;}
+      if(newPw!==confirmPw){setStatus('Konfirmasi password tidak cocok.','is-err');return;}
+      try{
+        if(btn)btn.disabled=true;
+        setStatus('Memperbarui password…','');
+        const {error}=await window.PILARK_CMS.client.auth.updateUser({password:newPw});
+        if(error)throw error;
+        pwForm.reset();
+        setStatus('Password berhasil diperbarui.','is-ok');
+      }catch(err){
+        setStatus('Gagal memperbarui password: '+(err?.message||err),'is-err');
+      }finally{
+        if(btn)btn.disabled=false;
+      }
+    });
+  }
 }
 function renderUaFilterPills(){
   const host=document.getElementById('uaRoleFilters');

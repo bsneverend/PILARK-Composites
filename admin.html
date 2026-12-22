@@ -1727,6 +1727,31 @@
         <span class="ua-live-pill">LIVE</span>
       </div>
       <div id="myAccessSummary" class="ua-profile-body"></div>
+
+      <div class="ua-pw-section">
+        <div class="ua-pw-head">
+          <h4>Change Password</h4>
+          <p>Update the password for your currently signed-in account</p>
+        </div>
+        <form id="uaChangePasswordForm" class="ua-pw-form" autocomplete="off">
+          <label class="ua-field">
+            <span>New Password</span>
+            <div class="ua-pw-input-wrap">
+              <input id="uaNewPassword" type="password" minlength="8" placeholder="Minimum 8 characters" required autocomplete="new-password">
+              <button type="button" class="ua-pw-toggle" data-pw-toggle="uaNewPassword" aria-label="Show password">Show</button>
+            </div>
+          </label>
+          <label class="ua-field">
+            <span>Confirm New Password</span>
+            <div class="ua-pw-input-wrap">
+              <input id="uaConfirmPassword" type="password" minlength="8" placeholder="Repeat new password" required autocomplete="new-password">
+              <button type="button" class="ua-pw-toggle" data-pw-toggle="uaConfirmPassword" aria-label="Show password">Show</button>
+            </div>
+          </label>
+          <button id="uaChangePasswordBtn" class="ua-primary-btn ua-pw-submit" type="submit">Update Password</button>
+          <div id="uaChangePasswordStatus" class="ua-pw-status" role="status" aria-live="polite"></div>
+        </form>
+      </div>
     </aside>
 
     <!-- RIGHT: USER DIRECTORY & ROLE ASSIGNMENT -->
