@@ -567,13 +567,10 @@ Deno.serve(async (req: Request) => {
                 lowerMime.includes("spreadsheet") ||
                 lowerMime.includes("excel") ||
                 lowerMime.includes("csv");
-              const financeMgrSelfClaim =
-                !isDirectorOrFinanceMgr ||
-                /\b(reimburse\s+saya|klaim\s+(?:reimburse\s+)?saya|pengajuan\s+saya|masuk(?:in|kan)\s+(?:ke\s+)?reimburse)\b/i.test(
-                  String(text || ""),
-                );
-              if (isSpreadsheetDoc || (explicitAgent && explicitAgent !== "finance") || !financeMgrSelfClaim) {
-                // Spreadsheet workbook, explicit non-finance agent, OR Director / Finance Manager sending a document for review/PR -> Private AI channel!
+              if (isDirectorOrFinanceMgr || isSpreadsheetDoc || (explicitAgent && explicitAgent !== "finance")) {
+                // Director & Finance Manager attachments ALWAYS go straight to the private AI channel
+                // so the AI naturally interprets conversation context (PR, vendor invoice, review, or reimbursement)
+                // without any hardcoded keyword regex or auto-reimburse hijack.
                 const bgTask = dispatchManagementPrivate({
                   mediaId: String(mediaObj.id),
                   mimeType: mediaObj?.mime_type ?? null,
