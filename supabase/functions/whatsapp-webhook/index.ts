@@ -536,109 +536,20 @@ Deno.serve(async (req: Request) => {
               }
             };
 
-            let isQuotedReimb = false;
-            if (message.context?.id) {
-              const { data: qReimb } = await db
-                .from("employee_reimbursement_wa_logs")
-                .select("id")
-                .eq("wa_message_id", message.context.id)
-                .eq("wa_phone", normalizedSender)
-                .maybeSingle();
-              if (qReimb?.id) isQuotedReimb = true;
-            }
-
-            // CRITICAL PRIVACY & ANTI-SPLIT-BRAIN RULE:
-            // Directors (Pak Bagus) & Finance Manager (Ibu Ayu) review/audit employee reimbursements
-            // inside their STRICTLY PRIVATE Clara channel — NEVER hijack their text messages into Expense Center!
-            // Regular employees who also have AI-team access (role_type !== "director" && !isFinanceMgr, e.g. Dhiego)
-            // STILL route all reimbursement-related chats & receipts to Expense Center so their history stays logged.
-            const isDirectorOrFinanceMgr = isFinanceMgr || execMember?.role_type === "director";
-            if (isQuotedReimb || (!isDirectorOrFinanceMgr && isLikelyReimbursementMessage(text))) {
-              await dispatchManagementExpense();
-              continue;
-            }
-
-            if (isReceiptAttachment && mediaObj?.id) {
-              const explicitAgent = detectExplicitAgentMention(text);
-              const lowerFn = String(message.document?.filename || "").toLowerCase();
-              const lowerMime = String(mediaObj?.mime_type || "").toLowerCase();
-              const isSpreadsheetDoc =
-                /\.(xlsx|xls|csv)$/i.test(lowerFn) ||
-                lowerMime.includes("spreadsheet") ||
-                lowerMime.includes("excel") ||
-                lowerMime.includes("csv");
-              if (isDirectorOrFinanceMgr || isSpreadsheetDoc || (explicitAgent && explicitAgent !== "finance")) {
-                // Director & Finance Manager attachments ALWAYS go straight to the private AI channel
-                // so the AI naturally interprets conversation context (PR, vendor invoice, review, or reimbursement)
-                // without any hardcoded keyword regex or auto-reimburse hijack.
-                const bgTask = dispatchManagementPrivate({
-                  mediaId: String(mediaObj.id),
-                  mimeType: mediaObj?.mime_type ?? null,
-                  filename: message.document?.filename ?? null,
-                }).catch((e) => console.error("Private media dispatch error:", e));
-                (globalThis as any).EdgeRuntime?.waitUntil?.(bgTask);
-                continue;
-              }
-
-              // Smart Gemini Vision triage in background so Meta webhook returns 200 OK immediately:
-              // Real financial receipt/bill -> Expense Center; non-receipt screenshot/work image -> Private AI Agent with Vision!
-              const triageTask = (async () => {
-                try {
-                  // Deduplicate in case Meta retries the same wamid
-                  if (message.id) {
-                    const [{ data: seenExec }, { data: seenFin }, { data: seenReimb }] = await Promise.all([
-                      db.from("executive_whatsapp_private_messages").select("id").eq("wa_message_id", message.id).maybeSingle(),
-                      db.from("finance_whatsapp_private_messages").select("id").eq("wa_message_id", message.id).maybeSingle(),
-                      db.from("employee_reimbursement_wa_logs").select("id").eq("wa_message_id", message.id).maybeSingle(),
-                    ]);
-                    if (seenExec?.id || seenFin?.id || seenReimb?.id) return;
-                  }
-
-                  const { data: sessRow } = await db
-                    .from("executive_whatsapp_sessions")
-                    .select("active_agent_key")
-                    .eq("wa_id", normalizedSender)
-                    .maybeSingle();
-                  const activeAgent = String(sessRow?.active_agent_key || execMember?.default_agent || "finance");
-
-                  const dl = await downloadMetaWhatsAppMedia(String(mediaObj.id));
-                  const cls = await classifyWhatsAppMediaForReimbursement({
-                    base64: dl.base64,
-                    mimeType: dl.mimeType,
-                    caption: text,
-                    activeAgentKey: activeAgent,
-                    filename: message.document?.filename ?? null,
-                  });
-
-                  if (cls.is_receipt) {
-                    await dispatchManagementExpense();
-                  } else {
-                    await dispatchManagementPrivate({
-                      mediaId: String(mediaObj.id),
-                      mimeType: dl.mimeType,
-                      filename: message.document?.filename ?? null,
-                      mediaSummary: cls.summary,
-                      mediaBase64: dl.base64.length <= 5_000_000 ? dl.base64 : null,
-                    });
-                  }
-                } catch (err) {
-                  console.error("Management media Vision triage error (falling back to private AI):", err);
-                  await dispatchManagementPrivate({
+            // 100% AI-FIRST ROUTING FOR EVERYONE (Director, Finance Manager, Pak Dhiego, & all staff):
+            // Zero hardcoded keyword regexes and zero blind auto-reimburse hijacks!
+            // Every message, PDF, and image goes straight to the AI channel so the AI naturally reads
+            // conversation context and decides whether it's a PR, vendor invoice, review, or reimbursement.
+            const bgTask = dispatchManagementPrivate(
+              mediaObj?.id
+                ? {
                     mediaId: String(mediaObj.id),
                     mimeType: mediaObj?.mime_type ?? null,
                     filename: message.document?.filename ?? null,
-                  });
-                }
-              })();
-              (globalThis as any).EdgeRuntime?.waitUntil?.(triageTask);
-              continue;
-            }
-
-            // Text-only non-reimbursement management chat -> Private Channel
-            const bgTextTask = dispatchManagementPrivate(null).catch((e) =>
-              console.error("Private management text dispatch error:", e)
-            );
-            (globalThis as any).EdgeRuntime?.waitUntil?.(bgTextTask);
+                  }
+                : null,
+            ).catch((e) => console.error("Private management dispatch error:", e));
+            (globalThis as any).EdgeRuntime?.waitUntil?.(bgTask);
             continue;
           }
 
