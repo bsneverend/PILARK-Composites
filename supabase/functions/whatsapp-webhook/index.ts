@@ -568,12 +568,12 @@ Deno.serve(async (req: Request) => {
                 lowerMime.includes("excel") ||
                 lowerMime.includes("csv");
               const financeMgrSelfClaim =
-                !isFinanceMgr ||
+                !isDirectorOrFinanceMgr ||
                 /\b(reimburse\s+saya|klaim\s+(?:reimburse\s+)?saya|pengajuan\s+saya|masuk(?:in|kan)\s+(?:ke\s+)?reimburse)\b/i.test(
                   String(text || ""),
                 );
               if (isSpreadsheetDoc || (explicitAgent && explicitAgent !== "finance") || !financeMgrSelfClaim) {
-                // Spreadsheet workbook, explicit non-finance agent, OR Finance Manager sending a document for review -> Private AI channel!
+                // Spreadsheet workbook, explicit non-finance agent, OR Director / Finance Manager sending a document for review/PR -> Private AI channel!
                 const bgTask = dispatchManagementPrivate({
                   mediaId: String(mediaObj.id),
                   mimeType: mediaObj?.mime_type ?? null,
