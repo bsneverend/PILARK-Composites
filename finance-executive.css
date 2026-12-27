@@ -158,14 +158,31 @@
 
 /* Dark-glass date inputs inside Finance Hero (Director Dashboard) */
 .fin-hero input[type="date"]{
-  height:41px;
+  display:flex!important;
+  align-items:center!important;
+  justify-content:center!important;
+  height:44px!important;
+  min-height:44px!important;
+  line-height:44px!important;
   border-radius:11px;
   border:1px solid rgba(255,255,255,.18);
   background:rgba(255,255,255,.08);
   color:#f0f8fc;
-  font:600 .79rem/1 Inter,sans-serif;
-  padding:0 11px;
+  font:600 .84rem/44px Inter,sans-serif;
+  padding:0 14px!important;
+  text-align:center!important;
   color-scheme:dark;
+  box-sizing:border-box!important;
+}
+.fin-hero input[type="date"]::-webkit-date-and-time-value{
+  text-align:center!important;
+  line-height:42px!important;
+  min-height:42px!important;
+  display:flex!important;
+  align-items:center!important;
+  justify-content:center!important;
+  margin:0!important;
+  padding:0!important;
 }
 .fin-hero input[type="date"]:focus{
   outline:none;
