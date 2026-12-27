@@ -166,11 +166,12 @@ export async function resolveParticipantEmails(
     return { emails: Array.from(emailSet), matchedNames, missingNames };
   }
 
-  // Load internal directories (employees, R&D team, and external sales contacts)
-  const [empRes, rdRes, contactRes] = await Promise.all([
+  // Load internal directories (employees, R&D team, CRM contacts, and Supabase Auth login accounts)
+  const [empRes, rdRes, contactRes, authRes] = await Promise.all([
     adminDb.from("employee_whatsapp_directory").select("employee_name, department, email").eq("is_active", true),
     adminDb.from("research_team_whatsapp_directory").select("member_name, role_title, email").eq("is_active", true),
     adminDb.from("sales_contacts").select("full_name, email").not("email", "is", null).limit(200),
+    adminDb.auth.admin.listUsers({ page: 1, perPage: 200 }).catch(() => ({ data: { users: [] } })),
   ]);
 
   const directory: Array<{ name: string; dept: string; email: string }> = [];
@@ -183,6 +184,13 @@ export async function resolveParticipantEmails(
   for (const c of contactRes.data || []) {
     if (c.email) directory.push({ name: String(c.full_name || ""), dept: "", email: String(c.email).trim().toLowerCase() });
   }
+  for (const u of (authRes as any)?.data?.users || []) {
+    const em = String(u?.email || "").trim().toLowerCase();
+    if (!em) continue;
+    const metaName = String(u?.user_metadata?.full_name || u?.user_metadata?.name || "").trim();
+    const localPart = em.split("@")[0].replace(/[._-]+/g, " ");
+    directory.push({ name: metaName || localPart, dept: localPart, email: em });
+  }
 
   for (const token of tokens) {
     const cleanTok = token.replace(/^(pak|bu|ibu|bapak|mr\.?|mrs\.?|ms\.?)\s+/i, "").trim().toLowerCase();
@@ -190,7 +198,10 @@ export async function resolveParticipantEmails(
     const hit = directory.find((d) => {
       const n = d.name.toLowerCase();
       const dep = d.dept.toLowerCase();
-      return (n && (n.includes(cleanTok) || cleanTok.includes(n))) || (dep && dep.includes(cleanTok));
+      const emLocal = d.email.split("@")[0].toLowerCase();
+      return (n && (n.includes(cleanTok) || cleanTok.includes(n))) ||
+        (dep && dep.includes(cleanTok)) ||
+        (cleanTok.length >= 4 && emLocal.includes(cleanTok.replace(/\s+/g, "")));
     });
     if (hit && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(hit.email)) {
       emailSet.add(hit.email);
