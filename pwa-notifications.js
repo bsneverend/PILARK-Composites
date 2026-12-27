@@ -489,27 +489,46 @@
     }
   }
 
+  function withTimeout(promise, ms, msg) {
+    return new Promise((resolve, reject) => {
+      const t = setTimeout(() => reject(new Error(msg)), ms);
+      Promise.resolve(promise).then(
+        (v) => { clearTimeout(t); resolve(v); },
+        (e) => { clearTimeout(t); reject(e); },
+      );
+    });
+  }
+
+  async function ensureServiceWorkerReady() {
+    let reg = await navigator.serviceWorker.getRegistration();
+    if (!reg) {
+      reg = await navigator.serviceWorker.register("/sw-admin.js", { scope: "/" });
+    }
+    return withTimeout(
+      navigator.serviceWorker.ready,
+      8000,
+      "Service worker belum siap. Coba tutup & buka ulang aplikasi.",
+    );
+  }
+
   async function handleEnableToggle() {
     const enableBtn = document.getElementById("settingsPushEnableBtn");
     const client = window.PILARK_CMS?.client;
     if (!enableBtn || !client) return;
 
-    const { data: { session } } = await client.auth.getSession();
-    if (!session) {
-      setFeedback("Silakan login terlebih dahulu.", "err");
-      return;
-    }
-
     if (enableBtn.dataset.mode === "disable") {
       enableBtn.disabled = true;
       enableBtn.textContent = "Menonaktifkan…";
       try {
-        const reg = await navigator.serviceWorker.ready;
+        const { data: { session } } = await client.auth.getSession();
+        const reg = await ensureServiceWorkerReady();
         const sub = await reg.pushManager.getSubscription();
         if (sub) {
           const endpoint = sub.endpoint;
           await sub.unsubscribe();
-          await client.from("push_subscriptions").update({ is_active: false, updated_at: new Date().toISOString() }).eq("endpoint", endpoint);
+          if (session) {
+            await client.from("push_subscriptions").update({ is_active: false, updated_at: new Date().toISOString() }).eq("endpoint", endpoint);
+          }
         }
         setFeedback("Notifikasi push dinonaktifkan di perangkat ini.", "ok");
       } catch (err) {
@@ -520,20 +539,48 @@
       return;
     }
 
+    // IMPORTANT for Android Chrome / Samsung Internet:
+    // Request permission SYNCHRONOUSLY inside the user click gesture before any `await`!
     enableBtn.disabled = true;
     enableBtn.textContent = "Meminta izin…";
-    try {
-      const perm = await Notification.requestPermission();
-      if (perm !== "granted") {
-        setFeedback("Izin notifikasi belum diberikan.", "err");
+    let permPromise = null;
+    if (Notification.permission === "default") {
+      try {
+        permPromise = Notification.requestPermission();
+      } catch (err) {
+        setFeedback("Browser menolak permintaan izin notifikasi.", "err");
         await syncPushSettingsState();
         return;
       }
-      const reg = await navigator.serviceWorker.ready;
-      const sub = await reg.pushManager.subscribe({
-        userVisibleOnly: true,
-        applicationServerKey: urlBase64ToUint8Array(VAPID_PUBLIC_KEY),
-      });
+    }
+
+    try {
+      const perm = permPromise
+        ? await withTimeout(permPromise, 15000, "Dialog izin tidak merespons. Cek Pengaturan Aplikasi > Notifikasi di HP Anda.")
+        : Notification.permission;
+
+      if (perm !== "granted") {
+        setFeedback("Izin notifikasi belum diberikan. Pastikan notifikasi browser/aplikasi diizinkan di Pengaturan HP.", "err");
+        await syncPushSettingsState();
+        return;
+      }
+
+      const { data: { session } } = await client.auth.getSession();
+      if (!session) {
+        setFeedback("Silakan login terlebih dahulu.", "err");
+        return;
+      }
+
+      enableBtn.textContent = "Menghubungkan…";
+      const reg = await ensureServiceWorkerReady();
+      const sub = await withTimeout(
+        reg.pushManager.subscribe({
+          userVisibleOnly: true,
+          applicationServerKey: urlBase64ToUint8Array(VAPID_PUBLIC_KEY),
+        }),
+        12000,
+        "Gagal mendaftarkan perangkat ke layanan push (timeout). Pastikan koneksi internet stabil.",
+      );
       const json = sub.toJSON();
       await client.from("push_subscriptions").upsert(
         {
