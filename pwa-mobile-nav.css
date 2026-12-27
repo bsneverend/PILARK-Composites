@@ -320,11 +320,15 @@
      MOBILE LIVE CHAT & WHATSAPP CENTER — LUXURY FULL-SCREEN & LIST CLEARANCE
      ========================================================================== */
 
-  /* Hide floating bottom nav whenever a full-screen chat thread is open */
+  /* Hide floating bottom nav & top bar whenever a full-screen chat thread is open */
   .admin-app:has(.mobile-chat-open) .pwa-bottom-nav,
   .admin-app:has(.mobile-wa-open) .pwa-bottom-nav,
   body.mobile-chat-open .pwa-bottom-nav,
-  body.mobile-wa-open .pwa-bottom-nav {
+  body.mobile-wa-open .pwa-bottom-nav,
+  .admin-app:has(.mobile-chat-open) > .sidebar,
+  .admin-app:has(.mobile-wa-open) > .sidebar,
+  body.mobile-chat-open #adminApp > .sidebar,
+  body.mobile-wa-open #adminApp > .sidebar {
     display: none !important;
   }
 
