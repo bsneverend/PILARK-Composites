@@ -1,0 +1,247 @@
+// ============================================================================
+// PILARK Admin CMS & ERP — PWA Registration & Mobile Bottom Tab Bar Controller
+// Desktop browsers (> 900px) remain 100% unchanged.
+// ============================================================================
+(function () {
+  // 1. Register lightweight network-first Service Worker for PWA installability
+  if ("serviceWorker" in navigator) {
+    window.addEventListener("load", () => {
+      navigator.serviceWorker.register("/sw-admin.js", { scope: "/" }).catch((err) => {
+        console.warn("PILARK SW registration skipped:", err);
+      });
+    });
+  }
+
+  const PRIMARY_TABS = [
+    {
+      key: "virtual-office",
+      label: "AI HQ",
+      icon: '<svg viewBox="0 0 24 24"><path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9L12 3z"/><circle cx="19" cy="5" r="1.4"/></svg>',
+      badgeSources: ["voApprovalNavBadge"],
+    },
+    {
+      key: "whatsapp",
+      label: "Chats",
+      icon: '<svg viewBox="0 0 24 24"><path d="M21 11.5a8.38 8.38 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.38 8.38 0 0 1-3.8-.9L3 21l1.9-5.7a8.38 8.38 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.38 8.38 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8v.5z"/></svg>',
+      badgeSources: ["whatsappUnreadBadge", "chatUnreadBadge"],
+    },
+    {
+      key: "odoo-director-dashboard",
+      label: "Finance",
+      icon: '<svg viewBox="0 0 24 24"><line x1="12" y1="2" x2="12" y2="22"/><path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/></svg>',
+      matchViews: ["odoo-director-dashboard", "general-ledger", "transaction-input", "sales", "purchase", "inventory"],
+    },
+    {
+      key: "research-schedule",
+      label: "R&D",
+      icon: '<svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="17" rx="3"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>',
+    },
+  ];
+
+  function getActiveViewName() {
+    const activeLink = document.querySelector(".sidebar .side-link.active");
+    if (activeLink?.dataset?.view) return activeLink.dataset.view;
+    const activeView = document.querySelector(".admin-main .view.active");
+    if (activeView?.id?.startsWith("view-")) return activeView.id.slice(5);
+    return "virtual-office";
+  }
+
+  function clickSidebarView(viewName) {
+    const btn = document.querySelector(`.sidebar .side-link[data-view="${viewName}"]`);
+    if (btn) {
+      btn.click();
+      return true;
+    }
+    return false;
+  }
+
+  function sumBadges(ids) {
+    if (!Array.isArray(ids)) return 0;
+    let total = 0;
+    for (const id of ids) {
+      const el = document.getElementById(id);
+      if (!el || el.hidden) continue;
+      const n = parseInt((el.textContent || "").trim(), 10);
+      if (Number.isFinite(n) && n > 0) total += n;
+    }
+    return total;
+  }
+
+  function buildMobilePwaNav() {
+    const adminApp = document.getElementById("adminApp");
+    if (!adminApp || document.getElementById("pwaBottomNav")) return;
+
+    // Bottom Navigation Bar
+    const nav = document.createElement("nav");
+    nav.id = "pwaBottomNav";
+    nav.className = "pwa-bottom-nav";
+    nav.setAttribute("aria-label", "Navigasi Mobile PILARK CMS");
+
+    PRIMARY_TABS.forEach((tab) => {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.className = "pwa-tab-btn";
+      b.dataset.pwaTab = tab.key;
+      b.innerHTML = `${tab.icon}<span class="pwa-tab-lbl">${tab.label}</span><span class="pwa-tab-badge" hidden>0</span>`;
+      b.addEventListener("click", () => {
+        closeSheet();
+        clickSidebarView(tab.key);
+        setTimeout(syncState, 40);
+      });
+      nav.appendChild(b);
+    });
+
+    const menuBtn = document.createElement("button");
+    menuBtn.type = "button";
+    menuBtn.id = "pwaMenuTabBtn";
+    menuBtn.className = "pwa-tab-btn";
+    menuBtn.innerHTML = '<svg viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1.8"/><rect x="14" y="3" width="7" height="7" rx="1.8"/><rect x="3" y="14" width="7" height="7" rx="1.8"/><rect x="14" y="14" width="7" height="7" rx="1.8"/></svg><span class="pwa-tab-lbl">Menu</span>';
+    menuBtn.addEventListener("click", () => {
+      if (sheet.classList.contains("open")) closeSheet();
+      else openSheet();
+    });
+    nav.appendChild(menuBtn);
+
+    // Bottom Sheet Backdrop & Drawer ("All Menus")
+    const backdrop = document.createElement("div");
+    backdrop.id = "pwaMenuBackdrop";
+    backdrop.className = "pwa-menu-backdrop";
+    backdrop.addEventListener("click", closeSheet);
+
+    const sheet = document.createElement("aside");
+    sheet.id = "pwaMenuSheet";
+    sheet.className = "pwa-menu-sheet";
+    sheet.setAttribute("aria-label", "Semua Menu PILARK CMS");
+    sheet.innerHTML = `
+      <div class="pwa-sheet-grab"></div>
+      <div class="pwa-sheet-head">
+        <b>PILARK CMS Menu</b>
+        <button type="button" class="pwa-sheet-close" id="pwaSheetCloseBtn" aria-label="Tutup menu">×</button>
+      </div>
+      <div class="pwa-sheet-scroll" id="pwaSheetScroll"></div>
+    `;
+
+    adminApp.appendChild(nav);
+    adminApp.appendChild(backdrop);
+    adminApp.appendChild(sheet);
+
+    sheet.querySelector("#pwaSheetCloseBtn")?.addEventListener("click", closeSheet);
+
+    // Populate "All Menus" dynamically from real sidebar so RBAC permissions are always 100% respected
+    function renderSheetItems() {
+      const container = sheet.querySelector("#pwaSheetScroll");
+      if (!container) return;
+      container.innerHTML = "";
+      const activeView = getActiveViewName();
+
+      document.querySelectorAll(".sidebar .sidebar-menu-group").forEach((groupEl) => {
+        const links = Array.from(groupEl.querySelectorAll(".side-link")).filter(
+          (l) => !l.hidden && l.style.display !== "none",
+        );
+        if (!links.length) return;
+        const titleText = (groupEl.querySelector(".sidebar-parent span")?.textContent || "").trim();
+
+        const wrap = document.createElement("div");
+        wrap.className = "pwa-sheet-group";
+        wrap.innerHTML = `<div class="pwa-sheet-group-title">${titleText}</div>`;
+        const grid = document.createElement("div");
+        grid.className = "pwa-sheet-grid";
+
+        links.forEach((link) => {
+          const viewKey = link.dataset.view || "";
+          const badgeEl = link.querySelector(".chat-unread-badge");
+          const badgeVal = badgeEl && !badgeEl.hidden ? parseInt((badgeEl.textContent || "").trim(), 10) : 0;
+          // Clone label without badge digits
+          const clone = link.cloneNode(true);
+          clone.querySelectorAll(".chat-unread-badge").forEach((n) => n.remove());
+          const label = (clone.textContent || "").trim();
+
+          const item = document.createElement("button");
+          item.type = "button";
+          item.className = "pwa-sheet-item" + (viewKey === activeView ? " active" : "");
+          item.innerHTML = `<span>${label}</span>${badgeVal > 0 ? `<span class="pwa-item-badge">${badgeVal}</span>` : ""}`;
+          item.addEventListener("click", () => {
+            closeSheet();
+            link.click();
+            setTimeout(syncState, 40);
+          });
+          grid.appendChild(item);
+        });
+
+        wrap.appendChild(grid);
+        container.appendChild(wrap);
+      });
+
+      // Footer actions (View Website & Logout)
+      const footer = document.createElement("div");
+      footer.className = "pwa-sheet-footer";
+      const siteLink = document.createElement("a");
+      siteLink.href = "index.html";
+      siteLink.target = "_blank";
+      siteLink.rel = "noopener";
+      siteLink.className = "pwa-sheet-item is-site";
+      siteLink.textContent = "View Website ↗";
+      footer.appendChild(siteLink);
+
+      const logoutBtn = document.createElement("button");
+      logoutBtn.type = "button";
+      logoutBtn.className = "pwa-sheet-item is-logout";
+      logoutBtn.textContent = "Logout";
+      logoutBtn.addEventListener("click", () => {
+        closeSheet();
+        document.getElementById("logoutBtn")?.click();
+      });
+      footer.appendChild(logoutBtn);
+      container.appendChild(footer);
+    }
+
+    function openSheet() {
+      renderSheetItems();
+      backdrop.classList.add("open");
+      sheet.classList.add("open");
+      menuBtn.classList.add("active");
+    }
+
+    function closeSheet() {
+      backdrop.classList.remove("open");
+      sheet.classList.remove("open");
+      menuBtn.classList.remove("active");
+    }
+
+    function syncState() {
+      const activeView = getActiveViewName();
+      PRIMARY_TABS.forEach((tab) => {
+        const btn = nav.querySelector(`[data-pwa-tab="${tab.key}"]`);
+        if (!btn) return;
+        const matchList = tab.matchViews || [tab.key];
+        const isActive = matchList.includes(activeView);
+        btn.classList.toggle("active", isActive);
+
+        const badge = btn.querySelector(".pwa-tab-badge");
+        if (badge && tab.badgeSources) {
+          const cnt = sumBadges(tab.badgeSources);
+          badge.hidden = cnt <= 0;
+          badge.textContent = cnt > 99 ? "99+" : String(cnt);
+        }
+      });
+    }
+
+    // Observe sidebar active view & unread badge changes live
+    const sidebar = document.querySelector(".sidebar");
+    if (sidebar && typeof MutationObserver === "function") {
+      const obs = new MutationObserver(syncState);
+      obs.observe(sidebar, { subtree: true, attributes: true, childList: true, characterData: true });
+    }
+    document.addEventListener("keydown", (e) => {
+      if (e.key === "Escape" && sheet.classList.contains("open")) closeSheet();
+    });
+
+    syncState();
+  }
+
+  if (document.readyState === "loading") {
+    document.addEventListener("DOMContentLoaded", buildMobilePwaNav);
+  } else {
+    buildMobilePwaNav();
+  }
+})();
