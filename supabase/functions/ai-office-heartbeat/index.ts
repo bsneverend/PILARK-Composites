@@ -122,7 +122,7 @@ async function runPrivateFinanceWhatsAppRoutine(
 
       if (!todaySnap || todaySnap.length === 0) {
         try {
-          const syncOut = await PILARK_TOOLS.finance_sync_mandiri_zoho_mail.execute(
+          const syncOut = (await PILARK_TOOLS.finance_sync_mandiri_zoho_mail.execute(
             { source_mode: "zoho_mail", send_pdf: false },
             {
               adminDb,
@@ -131,8 +131,42 @@ async function runPrivateFinanceWhatsAppRoutine(
               serviceRoleKey: Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") || "",
               autonomyMode: "autonomous",
             } as any,
-          );
-          return { action: "weekend_silent_bank_sync", ok: Boolean((syncOut as any)?.ok) };
+          )) as any;
+
+          // Guarantee today's snapshot exists in finance_mandiri_balance_snapshots
+          const { data: afterSnap } = await adminDb
+            .from("finance_mandiri_balance_snapshots")
+            .select("id")
+            .gte("synced_at", startOfWibDay)
+            .limit(1);
+
+          if (!afterSnap || afterSnap.length === 0) {
+            const parsedBal = Number(syncOut?.kopra_report?.closing_balance_idr);
+            let finalBal = Number.isFinite(parsedBal) && parsedBal > 0 ? parsedBal : NaN;
+            if (!Number.isFinite(finalBal)) {
+              const { data: prevSnap } = await adminDb
+                .from("finance_mandiri_balance_snapshots")
+                .select("closing_balance_idr")
+                .order("synced_at", { ascending: false })
+                .limit(1)
+                .maybeSingle();
+              finalBal = Number(prevSnap?.closing_balance_idr);
+            }
+            if (Number.isFinite(finalBal)) {
+              await adminDb.from("finance_mandiri_balance_snapshots").insert({
+                report_date: wib.dateKey,
+                company_name: "PT Panca Integra Laguna Reksa",
+                opening_balance_idr: finalBal,
+                closing_balance_idr: finalBal,
+                transaction_count: Number(syncOut?.kopra_report?.transaction_count || 0),
+                source_mode: "zoho_mail",
+                email_subject: String(syncOut?.matched_email?.subject || syncOut?.latest_empty_mandiri_email?.subject || "Kopra Weekend Silent Sync"),
+                mailbox: "finance@pilarkomposit.com",
+                synced_at: new Date().toISOString(),
+              });
+            }
+          }
+          return { action: "weekend_silent_bank_sync", ok: Boolean(syncOut?.ok) };
         } catch (err) {
           console.error("Weekend silent Mandiri sync error:", err);
           return { action: "weekend_silent_bank_sync", ok: false, error: String(err) };
