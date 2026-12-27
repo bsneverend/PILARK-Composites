@@ -332,19 +332,71 @@
     display: none !important;
   }
 
-  /* 3. List View Clearance above floating bottom tab bar */
+  /* 3. List View: Lock outer viewport so panel stays STATIC & only list scrolls inside */
+  .admin-app:has(.admin-main.whatsapp-mode:not(.mobile-wa-open)),
+  .admin-app:has(.admin-main.chat-mode:not(.mobile-chat-open)) {
+    height: 100dvh !important;
+    max-height: 100dvh !important;
+    overflow: hidden !important;
+  }
+  .admin-main.whatsapp-mode:not(.mobile-wa-open),
+  .admin-main.chat-mode:not(.mobile-chat-open) {
+    height: calc(100dvh - 54px - env(safe-area-inset-top, 0px)) !important;
+    max-height: calc(100dvh - 54px - env(safe-area-inset-top, 0px)) !important;
+    overflow: hidden !important;
+    display: flex !important;
+    flex-direction: column !important;
+    padding-bottom: calc(88px + env(safe-area-inset-bottom, 0px)) !important;
+    box-sizing: border-box !important;
+  }
+  .admin-main.whatsapp-mode:not(.mobile-wa-open) > .topbar,
+  .admin-main.chat-mode:not(.mobile-chat-open) > .topbar {
+    flex: 0 0 auto !important;
+  }
+  .admin-main.whatsapp-mode:not(.mobile-wa-open) #view-whatsapp.view.active,
+  .admin-main.chat-mode:not(.mobile-chat-open) #view-chat.view.active {
+    display: flex !important;
+    flex-direction: column !important;
+    flex: 1 1 0% !important;
+    min-height: 0 !important;
+    height: 0 !important;
+    overflow: hidden !important;
+  }
+  .admin-main.whatsapp-mode:not(.mobile-wa-open) #view-whatsapp .section-intro {
+    flex: 0 0 auto !important;
+  }
   .admin-main.chat-mode:not(.mobile-chat-open) #view-chat .chat-admin-layout,
   .admin-main.whatsapp-mode:not(.mobile-wa-open) #view-whatsapp .wa-admin-layout {
-    height: calc(100dvh - 210px - env(safe-area-inset-bottom, 0px)) !important;
-    min-height: 360px !important;
+    flex: 1 1 0% !important;
+    height: 0 !important;
+    min-height: 0 !important;
     max-height: none !important;
     border-radius: 20px !important;
     box-shadow: 0 10px 30px rgba(7, 16, 23, 0.06) !important;
     border: 1px solid #e1ebf1 !important;
+    overflow: hidden !important;
+  }
+  .admin-main.whatsapp-mode:not(.mobile-wa-open) #view-whatsapp .wa-list-panel,
+  .admin-main.chat-mode:not(.mobile-chat-open) #view-chat .chat-admin-list-panel {
+    display: flex !important;
+    flex-direction: column !important;
+    height: 100% !important;
+    min-height: 0 !important;
+    overflow: hidden !important;
+  }
+  .admin-main.whatsapp-mode:not(.mobile-wa-open) #view-whatsapp .wa-list-head,
+  .admin-main.chat-mode:not(.mobile-chat-open) #view-chat .chat-admin-list-head {
+    flex: 0 0 auto !important;
   }
   .admin-main.chat-mode:not(.mobile-chat-open) #view-chat #adminChatList,
   .admin-main.whatsapp-mode:not(.mobile-wa-open) #view-whatsapp #waConversationList {
-    padding-bottom: calc(24px + env(safe-area-inset-bottom, 0px)) !important;
+    flex: 1 1 0% !important;
+    height: 0 !important;
+    min-height: 0 !important;
+    overflow-y: auto !important;
+    -webkit-overflow-scrolling: touch !important;
+    overscroll-behavior-y: contain !important;
+    padding-bottom: 18px !important;
   }
 
   /* 1. Live Chat Mobile Full-Screen Popup (Back button + Header + Scroll + Reply Composer) */
