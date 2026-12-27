@@ -13,6 +13,7 @@ import {
   runAgentTask,
 } from "../_shared/ai-office-engine.ts";
 import { PROACTIVE_JOB_PROMPTS } from "../_shared/ai-office-jobs.ts";
+import { PILARK_TOOLS } from "../_shared/ai-office-tools.ts";
 import { fetchExternalComments, publishPostSimultaneous } from "../_shared/social-connectors.ts";
 import {
   getExecutiveWaDirectory,
@@ -107,9 +108,39 @@ async function runPrivateFinanceWhatsAppRoutine(
 
   const wib = getJakartaParts(now);
   const isWeekday = ["Mon", "Tue", "Wed", "Thu", "Fri"].includes(wib.weekday);
-  if (!isWeekday) return { action: "weekend_standby" };
-
   const minutesNow = wib.hour * 60 + wib.minute;
+
+  if (!isWeekday) {
+    // Silent weekend daily sync (Sat & Sun, once per day after 08:30 WIB) so CMS Live Bank Balance stays 365-day live
+    if (minutesNow >= 8 * 60 + 30) {
+      const startOfWibDay = new Date(`${wib.dateKey}T00:00:00+07:00`).toISOString();
+      const { data: todaySnap } = await adminDb
+        .from("finance_mandiri_balance_snapshots")
+        .select("id")
+        .gte("synced_at", startOfWibDay)
+        .limit(1);
+
+      if (!todaySnap || todaySnap.length === 0) {
+        try {
+          const syncOut = await PILARK_TOOLS.finance_sync_mandiri_zoho_mail.execute(
+            { source_mode: "zoho_mail", send_pdf: false },
+            {
+              adminDb,
+              agentKey: "finance",
+              supabaseUrl: Deno.env.get("SUPABASE_URL") || "",
+              serviceRoleKey: Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") || "",
+              autonomyMode: "autonomous",
+            } as any,
+          );
+          return { action: "weekend_silent_bank_sync", ok: Boolean((syncOut as any)?.ok) };
+        } catch (err) {
+          console.error("Weekend silent Mandiri sync error:", err);
+          return { action: "weekend_silent_bank_sync", ok: false, error: String(err) };
+        }
+      }
+    }
+    return { action: "weekend_standby" };
+  }
 
   // 2. Weekday morning routine report at 08:30 WIB (window 08:30–09:29 WIB, strictly 1x per weekday)
   if (minutesNow >= 8 * 60 + 30 && minutesNow < 9 * 60 + 30) {
