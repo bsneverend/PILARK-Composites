@@ -333,14 +333,14 @@
   }
 
   /* 3. List View: Lock outer viewport so panel stays STATIC & only list scrolls inside */
-  .admin-app:has(.admin-main.whatsapp-mode:not(.mobile-wa-open)),
-  .admin-app:has(.admin-main.chat-mode:not(.mobile-chat-open)) {
+  #adminApp:has(.admin-main.whatsapp-mode:not(.mobile-wa-open)),
+  #adminApp:has(.admin-main.chat-mode:not(.mobile-chat-open)) {
     height: 100dvh !important;
     max-height: 100dvh !important;
     overflow: hidden !important;
   }
-  .admin-main.whatsapp-mode:not(.mobile-wa-open),
-  .admin-main.chat-mode:not(.mobile-chat-open) {
+  #adminApp .admin-main.whatsapp-mode:not(.mobile-wa-open),
+  #adminApp .admin-main.chat-mode:not(.mobile-chat-open) {
     height: calc(100dvh - 54px - env(safe-area-inset-top, 0px)) !important;
     max-height: calc(100dvh - 54px - env(safe-area-inset-top, 0px)) !important;
     overflow: hidden !important;
@@ -349,26 +349,33 @@
     padding-bottom: calc(88px + env(safe-area-inset-bottom, 0px)) !important;
     box-sizing: border-box !important;
   }
-  .admin-main.whatsapp-mode:not(.mobile-wa-open) > .topbar,
-  .admin-main.chat-mode:not(.mobile-chat-open) > .topbar {
+  #adminApp .admin-main.whatsapp-mode:not(.mobile-wa-open) > .topbar,
+  #adminApp .admin-main.chat-mode:not(.mobile-chat-open) > .topbar {
     flex: 0 0 auto !important;
+    margin-bottom: 10px !important;
   }
-  .admin-main.whatsapp-mode:not(.mobile-wa-open) #view-whatsapp.view.active,
-  .admin-main.chat-mode:not(.mobile-chat-open) #view-chat.view.active {
+  #adminApp .admin-main.whatsapp-mode:not(.mobile-wa-open) #view-whatsapp.view.active,
+  #adminApp .admin-main.chat-mode:not(.mobile-chat-open) #view-chat.view.active {
     display: flex !important;
     flex-direction: column !important;
-    flex: 1 1 0% !important;
+    flex: 1 1 auto !important;
     min-height: 0 !important;
-    height: 0 !important;
+    height: auto !important;
     overflow: hidden !important;
   }
-  .admin-main.whatsapp-mode:not(.mobile-wa-open) #view-whatsapp .section-intro {
-    flex: 0 0 auto !important;
+  #adminApp .admin-main.whatsapp-mode:not(.mobile-wa-open) #view-whatsapp.view.active::after,
+  #adminApp .admin-main.chat-mode:not(.mobile-chat-open) #view-chat.view.active::after {
+    display: none !important;
   }
-  .admin-main.chat-mode:not(.mobile-chat-open) #view-chat .chat-admin-layout,
-  .admin-main.whatsapp-mode:not(.mobile-wa-open) #view-whatsapp .wa-admin-layout {
-    flex: 1 1 0% !important;
-    height: 0 !important;
+  #adminApp .admin-main.whatsapp-mode:not(.mobile-wa-open) #view-whatsapp .section-intro {
+    display: none !important;
+  }
+  #adminApp .admin-main.chat-mode:not(.mobile-chat-open) #view-chat .chat-admin-layout,
+  #adminApp .admin-main.whatsapp-mode:not(.mobile-wa-open) #view-whatsapp .wa-admin-layout {
+    display: flex !important;
+    flex-direction: column !important;
+    flex: 1 1 auto !important;
+    height: auto !important;
     min-height: 0 !important;
     max-height: none !important;
     border-radius: 20px !important;
@@ -376,23 +383,25 @@
     border: 1px solid #e1ebf1 !important;
     overflow: hidden !important;
   }
-  .admin-main.whatsapp-mode:not(.mobile-wa-open) #view-whatsapp .wa-list-panel,
-  .admin-main.chat-mode:not(.mobile-chat-open) #view-chat .chat-admin-list-panel {
+  #adminApp .admin-main.whatsapp-mode:not(.mobile-wa-open) #view-whatsapp .wa-list-panel,
+  #adminApp .admin-main.chat-mode:not(.mobile-chat-open) #view-chat .chat-admin-list-panel {
     display: flex !important;
     flex-direction: column !important;
-    height: 100% !important;
+    flex: 1 1 auto !important;
+    height: auto !important;
     min-height: 0 !important;
     overflow: hidden !important;
   }
-  .admin-main.whatsapp-mode:not(.mobile-wa-open) #view-whatsapp .wa-list-head,
-  .admin-main.chat-mode:not(.mobile-chat-open) #view-chat .chat-admin-list-head {
+  #adminApp .admin-main.whatsapp-mode:not(.mobile-wa-open) #view-whatsapp .wa-list-head,
+  #adminApp .admin-main.chat-mode:not(.mobile-chat-open) #view-chat .chat-admin-list-head {
     flex: 0 0 auto !important;
   }
-  .admin-main.chat-mode:not(.mobile-chat-open) #view-chat #adminChatList,
-  .admin-main.whatsapp-mode:not(.mobile-wa-open) #view-whatsapp #waConversationList {
-    flex: 1 1 0% !important;
-    height: 0 !important;
+  #adminApp .admin-main.chat-mode:not(.mobile-chat-open) #view-chat #adminChatList,
+  #adminApp .admin-main.whatsapp-mode:not(.mobile-wa-open) #view-whatsapp #waConversationList {
+    flex: 1 1 auto !important;
+    height: auto !important;
     min-height: 0 !important;
+    max-height: none !important;
     overflow-y: auto !important;
     -webkit-overflow-scrolling: touch !important;
     overscroll-behavior-y: contain !important;
