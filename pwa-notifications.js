@@ -129,6 +129,10 @@
           <button type="button" class="pilark-notif-close" id="pilarkNotifCloseBtn" aria-label="Tutup">×</button>
         </div>
       </div>
+      <div class="pilark-push-bar" id="pilarkPushBar" hidden>
+        <span id="pilarkPushText">Aktifkan push notification agar info masuk ke Lock Screen HP.</span>
+        <button type="button" class="pilark-push-btn" id="pilarkPushActionBtn">Aktifkan</button>
+      </div>
       <div class="pilark-notif-filters" role="group" aria-label="Filter notifikasi">
         <button type="button" class="pilark-notif-pill active" data-nfilter="all">Semua</button>
         <button type="button" class="pilark-notif-pill" data-nfilter="chat">Chat / WA</button>
@@ -409,8 +413,122 @@
     if (isOpen) renderList();
   }
 
+  const VAPID_PUBLIC_KEY = "BGifiScmF3izPnYyXRUukatrSsRy5gP5UaqsI3u-YqxTxTqlUeYy4Gvtn4f3yU-PabKNuI2-8h0JEDkGVWcclKg";
+
+  function urlBase64ToUint8Array(base64String) {
+    const padding = "=".repeat((4 - (base64String.length % 4)) % 4);
+    const base64 = (base64String + padding).replace(/-/g, "+").replace(/_/g, "/");
+    const raw = atob(base64);
+    const out = new Uint8Array(raw.length);
+    for (let i = 0; i < raw.length; i++) out[i] = raw.charCodeAt(i);
+    return out;
+  }
+
+  async function syncPushBarState() {
+    const bar = document.getElementById("pilarkPushBar");
+    const txt = document.getElementById("pilarkPushText");
+    const btn = document.getElementById("pilarkPushActionBtn");
+    if (!bar || !txt || !btn) return;
+    if (!("Notification" in window) || !("serviceWorker" in navigator) || !("PushManager" in window)) {
+      bar.hidden = true;
+      return;
+    }
+    bar.hidden = false;
+    try {
+      const reg = await navigator.serviceWorker.ready;
+      const sub = await reg.pushManager.getSubscription();
+      if (sub && Notification.permission === "granted") {
+        bar.classList.add("is-enabled");
+        txt.textContent = "✓ Push notification aktif di perangkat ini.";
+        btn.textContent = "Tes Push";
+        btn.dataset.mode = "test";
+      } else if (Notification.permission === "denied") {
+        bar.classList.remove("is-enabled");
+        txt.textContent = "Izin notifikasi diblokir di pengaturan browser/HP.";
+        btn.textContent = "Cek Izin";
+        btn.dataset.mode = "enable";
+      } else {
+        bar.classList.remove("is-enabled");
+        txt.textContent = "Aktifkan push agar info Chat, WA, Expense & Meeting masuk ke HP.";
+        btn.textContent = "Aktifkan";
+        btn.dataset.mode = "enable";
+      }
+    } catch (_) {
+      bar.hidden = true;
+    }
+  }
+
+  async function handlePushAction() {
+    const btn = document.getElementById("pilarkPushActionBtn");
+    const txt = document.getElementById("pilarkPushText");
+    const client = window.PILARK_CMS?.client;
+    if (!btn || !txt || !client) return;
+
+    const { data: { session } } = await client.auth.getSession();
+    if (!session) return;
+
+    if (btn.dataset.mode === "test") {
+      btn.disabled = true;
+      btn.textContent = "Mengirim…";
+      try {
+        const fnUrl = (window.PILARK_SUPABASE_URL || "https://seelqcgjfuuwurslwtgf.supabase.co") + "/functions/v1/send-push";
+        const res = await fetch(fnUrl, {
+          method: "POST",
+          headers: { Authorization: "Bearer " + session.access_token, "Content-Type": "application/json" },
+          body: JSON.stringify({ action: "test" }),
+        });
+        const out = await res.json().catch(() => ({}));
+        txt.textContent = out.ok ? "✓ Tes push terkirim ke perangkat Anda!" : (out.error || "Gagal kirim tes push.");
+      } catch (err) {
+        txt.textContent = "Gagal kirim tes push.";
+      } finally {
+        btn.disabled = false;
+        btn.textContent = "Tes Push";
+      }
+      return;
+    }
+
+    btn.disabled = true;
+    btn.textContent = "Meminta izin…";
+    try {
+      const perm = await Notification.requestPermission();
+      if (perm !== "granted") {
+        txt.textContent = "Izin notifikasi belum diaktifkan.";
+        btn.disabled = false;
+        btn.textContent = "Aktifkan";
+        return;
+      }
+      const reg = await navigator.serviceWorker.ready;
+      const sub = await reg.pushManager.subscribe({
+        userVisibleOnly: true,
+        applicationServerKey: urlBase64ToUint8Array(VAPID_PUBLIC_KEY),
+      });
+      const json = sub.toJSON();
+      await client.from("push_subscriptions").upsert(
+        {
+          user_id: session.user.id,
+          user_email: String(session.user.email || "").toLowerCase(),
+          endpoint: json.endpoint,
+          p256dh: json.keys?.p256dh || "",
+          auth: json.keys?.auth || "",
+          user_agent: navigator.userAgent.slice(0, 240),
+          is_active: true,
+          updated_at: new Date().toISOString(),
+        },
+        { onConflict: "endpoint" },
+      );
+      await syncPushBarState();
+    } catch (err) {
+      txt.textContent = "Gagal mengaktifkan push: " + (err?.message || "unknown");
+    } finally {
+      btn.disabled = false;
+    }
+  }
+
   function init() {
     buildUI();
+    document.getElementById("pilarkPushActionBtn")?.addEventListener("click", handlePushAction);
+    syncPushBarState();
     fetchNotifications();
     if (pollTimer) clearInterval(pollTimer);
     pollTimer = setInterval(() => {
