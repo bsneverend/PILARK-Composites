@@ -5379,6 +5379,38 @@ export const PILARK_TOOLS: Record<string, ToolDeclaration> = {
         }
 
         if (!parsedReport) {
+          if (latestEmptyMandiriNotice) {
+            try {
+              const { data: prevSnap } = await ctx.adminDb
+                .from("finance_mandiri_balance_snapshots")
+                .select("closing_balance_idr, account_no, company_name")
+                .order("synced_at", { ascending: false })
+                .limit(1)
+                .maybeSingle();
+              if (prevSnap && Number.isFinite(Number(prevSnap.closing_balance_idr))) {
+                const todayWib = new Intl.DateTimeFormat("en-CA", {
+                  timeZone: "Asia/Jakarta",
+                  year: "numeric",
+                  month: "2-digit",
+                  day: "2-digit",
+                }).format(new Date());
+                await ctx.adminDb.from("finance_mandiri_balance_snapshots").insert({
+                  report_date: todayWib,
+                  account_no: prevSnap.account_no || null,
+                  company_name: prevSnap.company_name || "PT Panca Integra Laguna Reksa",
+                  opening_balance_idr: Number(prevSnap.closing_balance_idr),
+                  closing_balance_idr: Number(prevSnap.closing_balance_idr),
+                  transaction_count: 0,
+                  source_mode: sourceMode,
+                  email_subject: `${String(latestEmptyMandiriNotice.subject || "Kopra Daily")} (0 transaksi)`,
+                  mailbox: zohoMailboxEmail || "finance@pilarkomposit.com",
+                  synced_at: new Date().toISOString(),
+                });
+              }
+            } catch (carryErr) {
+              console.warn("Carry-forward mandiri balance snapshot warning:", carryErr);
+            }
+          }
           return {
             ok: true,
             kopra_email_found: Boolean(latestEmptyMandiriNotice),
