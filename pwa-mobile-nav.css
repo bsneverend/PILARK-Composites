@@ -361,13 +361,25 @@
     flex: 0 0 auto !important;
     margin-bottom: 10px !important;
   }
+  #adminApp .admin-main.whatsapp-mode:not(.mobile-wa-open) > #adminViewHost,
+  #adminApp .admin-main.chat-mode:not(.mobile-chat-open) > #adminViewHost,
+  #adminApp .admin-main.whatsapp-mode:not(.mobile-wa-open) > .admin-view-host,
+  #adminApp .admin-main.chat-mode:not(.mobile-chat-open) > .admin-view-host {
+    display: flex !important;
+    flex-direction: column !important;
+    flex: 1 1 0% !important;
+    min-height: 0 !important;
+    height: auto !important;
+    padding-bottom: 0 !important;
+    overflow: hidden !important;
+  }
   #adminApp .admin-main.whatsapp-mode:not(.mobile-wa-open) #view-whatsapp.view.active,
   #adminApp .admin-main.chat-mode:not(.mobile-chat-open) #view-chat.view.active {
     display: flex !important;
     flex-direction: column !important;
     flex: 1 1 0% !important;
     min-height: 0 !important;
-    height: auto !important;
+    height: 100% !important;
     overflow: hidden !important;
   }
   #adminApp .admin-main.whatsapp-mode:not(.mobile-wa-open) #view-whatsapp.view.active::after,
@@ -377,12 +389,12 @@
   #adminApp .admin-main.whatsapp-mode:not(.mobile-wa-open) #view-whatsapp .section-intro {
     display: none !important;
   }
-  #adminApp .admin-main.chat-mode:not(.mobile-chat-open) #view-chat .chat-admin-layout,
-  #adminApp .admin-main.whatsapp-mode:not(.mobile-wa-open) #view-whatsapp .wa-admin-layout {
+  #adminApp .admin-main.chat-mode:not(.mobile-chat-open) #view-chat.view.active .chat-admin-layout,
+  #adminApp .admin-main.whatsapp-mode:not(.mobile-wa-open) #view-whatsapp.view.active .wa-admin-layout {
     display: flex !important;
     flex-direction: column !important;
     flex: 1 1 0% !important;
-    height: auto !important;
+    height: 100% !important;
     min-height: 0 !important;
     max-height: none !important;
     background: #ffffff !important;
@@ -391,32 +403,35 @@
     border: 1px solid #e1ebf1 !important;
     overflow: hidden !important;
   }
-  #adminApp .admin-main.whatsapp-mode:not(.mobile-wa-open) #view-whatsapp .wa-list-panel,
-  #adminApp .admin-main.chat-mode:not(.mobile-chat-open) #view-chat .chat-admin-list-panel {
+  #adminApp .admin-main.whatsapp-mode:not(.mobile-wa-open) #view-whatsapp.view.active .wa-list-panel,
+  #adminApp .admin-main.chat-mode:not(.mobile-chat-open) #view-chat.view.active .chat-admin-list-panel {
     display: flex !important;
     flex-direction: column !important;
     flex: 1 1 0% !important;
     height: 100% !important;
     min-height: 0 !important;
+    max-height: none !important;
     border: 0 !important;
     border-radius: 0 !important;
     overflow: hidden !important;
   }
-  #adminApp .admin-main.whatsapp-mode:not(.mobile-wa-open) #view-whatsapp .wa-list-head,
-  #adminApp .admin-main.chat-mode:not(.mobile-chat-open) #view-chat .chat-admin-list-head {
+  #adminApp .admin-main.whatsapp-mode:not(.mobile-wa-open) #view-whatsapp.view.active .wa-list-head,
+  #adminApp .admin-main.chat-mode:not(.mobile-chat-open) #view-chat.view.active .chat-admin-list-head {
     flex: 0 0 auto !important;
   }
-  #adminApp .admin-main.chat-mode:not(.mobile-chat-open) #view-chat #adminChatList,
-  #adminApp .admin-main.whatsapp-mode:not(.mobile-wa-open) #view-whatsapp #waConversationList {
+  #adminApp .admin-main.chat-mode:not(.mobile-chat-open) #view-chat.view.active #adminChatList.admin-chat-list,
+  #adminApp .admin-main.whatsapp-mode:not(.mobile-wa-open) #view-whatsapp.view.active #waConversationList.wa-conversation-list {
+    display: block !important;
     flex: 1 1 0% !important;
     height: auto !important;
     min-height: 0 !important;
     max-height: none !important;
+    overflow-x: hidden !important;
     overflow-y: auto !important;
     -webkit-overflow-scrolling: touch !important;
     touch-action: pan-y !important;
     overscroll-behavior-y: contain !important;
-    padding-bottom: 18px !important;
+    padding-bottom: 14px !important;
   }
 
   /* 1. Live Chat Mobile Full-Screen Popup (Back button + Header + Scroll + Reply Composer) */
