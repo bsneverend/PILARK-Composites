@@ -12,7 +12,9 @@
 
 @media (max-width: 900px) {
   /* Hide old cramped mobile hamburger button; bottom tab bar replaces it cleanly */
-  #adminApp .mobile-nav-toggle {
+  #adminApp:not([hidden]) > .sidebar .mobile-nav-toggle,
+  #adminApp .mobile-nav-toggle,
+  #mobileNavToggle {
     display: none !important;
   }
 
