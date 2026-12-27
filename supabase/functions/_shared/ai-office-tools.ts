@@ -5735,6 +5735,26 @@ export const PILARK_TOOLS: Record<string, ToolDeclaration> = {
         }
       }
 
+      // Persist latest Live Bank Balance snapshot for Director Financial Dashboard
+      if (Number.isFinite(kopraBalanceIdr) && kopraBalanceIdr >= 0) {
+        try {
+          await ctx.adminDb.from("finance_mandiri_balance_snapshots").insert({
+            report_date: parsedReport.reportDate || new Date().toISOString().slice(0, 10),
+            account_no: parsedReport.accountNo || null,
+            company_name: parsedReport.companyName || "PT Panca Integra Laguna Reksa",
+            opening_balance_idr: Number.isFinite(parsedReport.openingBalance) ? parsedReport.openingBalance : null,
+            closing_balance_idr: kopraBalanceIdr,
+            transaction_count: parsedReport.transactions.length,
+            source_mode: sourceMode,
+            email_subject: matchedEmailMeta?.subject || parsedReport.filename || null,
+            mailbox: zohoMailboxEmail || "finance@pilarkomposit.com",
+            synced_at: new Date().toISOString(),
+          });
+        } catch (snapErr) {
+          console.warn("finance_mandiri_balance_snapshots insert warning:", snapErr);
+        }
+      }
+
       return {
         ok: true,
         source_mode: sourceMode,
