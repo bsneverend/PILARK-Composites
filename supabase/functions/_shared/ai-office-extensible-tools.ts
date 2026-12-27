@@ -9,6 +9,12 @@
 
 import type { SupabaseClient } from "npm:@supabase/supabase-js@2";
 import { normalizeWaPhone } from "./whatsapp.ts";
+import {
+  buildGoogleCalendarUrl,
+  buildIcsDownloadUrl,
+  DEFAULT_ORGANIZER_EMAIL,
+  resolveParticipantEmails,
+} from "./calendar-invite.ts";
 
 const BLOCKED_TABLE_PATTERNS = [
   /oauth/i,
@@ -1018,6 +1024,29 @@ export async function runOfficeManageMeetings(
       return { ok: false, error: `Format meeting_at tidak valid ("${String(args.meeting_at || "")}"). Gunakan ISO WIB, contoh: "2026-12-22T09:00:00+07:00".` };
     }
     const endIso = args.end_at ? parseWibMeetingIso(args.end_at) : null;
+    const participantsStr = args.participants ? String(args.participants).trim() : "Director, Pak Dhiego";
+    const explicitEmails = Array.isArray(args.attendee_emails)
+      ? args.attendee_emails.map((e: unknown) => String(e || "").trim()).filter(Boolean)
+      : [];
+    const resolved = await resolveParticipantEmails(adminDb, {
+      participantsText: participantsStr,
+      explicitEmails,
+    });
+    const icsToken = crypto.randomUUID().replace(/-/g, "");
+    const organizerEmail = DEFAULT_ORGANIZER_EMAIL;
+    const gcalUrl = buildGoogleCalendarUrl({
+      title,
+      startIso: meetingIso,
+      endIso,
+      location: args.location ? String(args.location).trim() : null,
+      description: [
+        args.related_project ? `Proyek: ${String(args.related_project).trim()}` : "",
+        `Peserta: ${participantsStr}`,
+        args.notes ? `Agenda: ${String(args.notes).trim()}` : "",
+      ].filter(Boolean).join("\n"),
+      attendeeEmails: resolved.emails,
+    });
+
     const { data, error } = await adminDb
       .from("company_meeting_schedules")
       .insert({
@@ -1025,7 +1054,7 @@ export async function runOfficeManageMeetings(
         meeting_at: meetingIso,
         end_at: endIso,
         location: args.location ? String(args.location).trim() : null,
-        participants: args.participants ? String(args.participants).trim() : "Director, Pak Dhiego",
+        participants: participantsStr,
         related_project: args.related_project ? String(args.related_project).trim() : null,
         notes: args.notes ? String(args.notes).trim() : null,
         status: "scheduled",
@@ -1033,22 +1062,36 @@ export async function runOfficeManageMeetings(
         created_by_wa_id: normalizeWaPhone(ctxMeta.callerWaPhone) || null,
         notify_director: args.notify_director !== false,
         notify_dhiego: args.notify_dhiego !== false,
+        organizer_email: organizerEmail,
+        attendee_emails: resolved.emails,
+        google_calendar_link: gcalUrl,
+        ics_token: icsToken,
       })
       .select("*")
       .single();
     if (error) return { ok: false, error: error.message };
+    const icsUrl = buildIcsDownloadUrl(data.id, data.ics_token || icsToken);
     return {
       ok: true,
       created: true,
       meeting: data,
       waktu_wib: formatWibDateTime(data.meeting_at).full,
-      reminder_note: "Pengingat WhatsApp otomatis (H-1 dan ~2 jam sebelum acara) aktif untuk Pak Bagus & Pak Dhiego melalui Sinta (Admin HR/GA).",
+      organizer_email: organizerEmail,
+      attendee_emails: resolved.emails,
+      matched_participants: resolved.matchedNames,
+      missing_email_participants: resolved.missingNames,
+      google_calendar_link: gcalUrl,
+      ics_download_url: icsUrl,
+      reminder_note: "Pengingat WhatsApp otomatis (H-1 dan ~2 jam sebelum acara) aktif melalui Sinta (Admin HR/GA). Sertakan google_calendar_link dan ics_download_url agar peserta bisa langsung menyimpan ke Apple Calendar / Google Calendar di HP.",
     };
   }
 
   if (action === "update") {
     const id = String(args.meeting_id || "").trim();
     if (!id) return { ok: false, error: "meeting_id wajib diisi untuk update (panggil action='list' dulu)." };
+    const { data: existing } = await adminDb.from("company_meeting_schedules").select("*").eq("id", id).maybeSingle();
+    if (!existing) return { ok: false, error: `Jadwal meeting id="${id}" tidak ditemukan.` };
+
     const patch: Record<string, unknown> = { updated_at: new Date().toISOString() };
     if (args.title) patch.title = String(args.title).trim();
     if (args.meeting_at) {
@@ -1065,6 +1108,33 @@ export async function runOfficeManageMeetings(
     if (args.notes !== undefined) patch.notes = args.notes ? String(args.notes).trim() : null;
     if (args.status && ["scheduled", "done", "cancelled"].includes(String(args.status))) patch.status = String(args.status);
 
+    const nextParticipants = String(patch.participants !== undefined ? patch.participants || "" : existing.participants || "");
+    const nextEmails = Array.isArray(args.attendee_emails)
+      ? args.attendee_emails.map((e: unknown) => String(e || "").trim()).filter(Boolean)
+      : (Array.isArray(existing.attendee_emails) ? existing.attendee_emails : []);
+    const resolved = await resolveParticipantEmails(adminDb, {
+      participantsText: nextParticipants,
+      explicitEmails: nextEmails,
+    });
+    const nextTitle = String(patch.title || existing.title);
+    const nextStart = String(patch.meeting_at || existing.meeting_at);
+    const nextEnd = (patch.end_at !== undefined ? patch.end_at : existing.end_at) as string | null;
+    const nextLoc = (patch.location !== undefined ? patch.location : existing.location) as string | null;
+    const nextProj = (patch.related_project !== undefined ? patch.related_project : existing.related_project) as string | null;
+    const nextNotes = (patch.notes !== undefined ? patch.notes : existing.notes) as string | null;
+    const nextToken = existing.ics_token || crypto.randomUUID().replace(/-/g, "");
+    const gcalUrl = buildGoogleCalendarUrl({
+      title: nextTitle,
+      startIso: nextStart,
+      endIso: nextEnd,
+      location: nextLoc,
+      description: [nextProj ? `Proyek: ${nextProj}` : "", nextParticipants ? `Peserta: ${nextParticipants}` : "", nextNotes ? `Agenda: ${nextNotes}` : ""].filter(Boolean).join("\n"),
+      attendeeEmails: resolved.emails,
+    });
+    patch.attendee_emails = resolved.emails;
+    patch.google_calendar_link = gcalUrl;
+    patch.ics_token = nextToken;
+
     const { data, error } = await adminDb
       .from("company_meeting_schedules")
       .update(patch)
@@ -1073,7 +1143,16 @@ export async function runOfficeManageMeetings(
       .maybeSingle();
     if (error) return { ok: false, error: error.message };
     if (!data) return { ok: false, error: `Jadwal meeting id="${id}" tidak ditemukan.` };
-    return { ok: true, updated: true, meeting: data, waktu_wib: formatWibDateTime(data.meeting_at).full };
+    return {
+      ok: true,
+      updated: true,
+      meeting: data,
+      waktu_wib: formatWibDateTime(data.meeting_at).full,
+      attendee_emails: resolved.emails,
+      missing_email_participants: resolved.missingNames,
+      google_calendar_link: gcalUrl,
+      ics_download_url: buildIcsDownloadUrl(data.id, data.ics_token || nextToken),
+    };
   }
 
   if (action === "cancel") {
@@ -1083,11 +1162,16 @@ export async function runOfficeManageMeetings(
       .from("company_meeting_schedules")
       .update({ status: "cancelled", updated_at: new Date().toISOString() })
       .eq("id", id)
-      .select("id, title, status")
+      .select("id, title, status, ics_token")
       .maybeSingle();
     if (error) return { ok: false, error: error.message };
     if (!data) return { ok: false, error: `Jadwal meeting id="${id}" tidak ditemukan.` };
-    return { ok: true, cancelled: true, meeting: data };
+    return {
+      ok: true,
+      cancelled: true,
+      meeting: data,
+      ...(data.ics_token ? { ics_cancel_url: buildIcsDownloadUrl(data.id, data.ics_token) } : {}),
+    };
   }
 
   // list or send_pdf_recap
@@ -1116,6 +1200,15 @@ export async function runOfficeManageMeetings(
       tanggal_wib: fmt.date,
       jam_wib: fmt.time,
       waktu_wib: fmt.full,
+      google_calendar_link: r.google_calendar_link || buildGoogleCalendarUrl({
+        title: r.title,
+        startIso: r.meeting_at,
+        endIso: r.end_at,
+        location: r.location,
+        description: r.notes,
+        attendeeEmails: Array.isArray(r.attendee_emails) ? r.attendee_emails : [],
+      }),
+      ...(r.ics_token ? { ics_download_url: buildIcsDownloadUrl(r.id, r.ics_token) } : {}),
     };
   });
 
