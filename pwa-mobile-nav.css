@@ -18,9 +18,20 @@
     display: none !important;
   }
 
-  /* Keep main content safely cleared above the floating bottom tab bar + iPhone Home Indicator */
-  #adminApp .admin-main {
-    padding-bottom: calc(92px + env(safe-area-inset-bottom, 0px)) !important;
+  /* Keep main content & ALL views safely cleared above the floating bottom tab bar + iPhone Home Indicator */
+  html,
+  body {
+    scroll-padding-bottom: calc(116px + env(safe-area-inset-bottom, 0px));
+  }
+  #adminApp .admin-main,
+  #adminApp .admin-main > .admin-view-host {
+    padding-bottom: calc(112px + env(safe-area-inset-bottom, 0px)) !important;
+    scroll-padding-bottom: calc(116px + env(safe-area-inset-bottom, 0px)) !important;
+  }
+  #adminApp .admin-main .view.active::after {
+    content: "";
+    display: block;
+    height: 16px;
   }
 
   /* Compact luxe mobile top header bar */
