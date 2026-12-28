@@ -503,9 +503,6 @@
     box-sizing: border-box !important;
     z-index: 6 !important;
   }
-  body.ios-kbd-open .admin-main.chat-mode.mobile-chat-open #view-chat #adminChatComposer {
-    padding-bottom: 10px !important;
-  }
   .admin-main.chat-mode.mobile-chat-open #view-chat #adminChatReply {
     flex: 1 1 auto !important;
     min-width: 0 !important;

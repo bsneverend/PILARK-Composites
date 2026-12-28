@@ -95,19 +95,10 @@
     } catch (_) {}
   }
 
-  document.addEventListener("focusin", (e) => {
-    const t = e.target;
-    if (t && /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName)) {
-      document.body.classList.add("ios-kbd-open");
-    }
-  });
   document.addEventListener("focusout", (e) => {
     const t = e.target;
     if (t && /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName)) {
-      setTimeout(() => {
-        if (!isUserTyping()) document.body.classList.remove("ios-kbd-open");
-        resetIosViewport();
-      }, 120);
+      setTimeout(resetIosViewport, 120);
       setTimeout(resetIosViewport, 320);
     }
   });
