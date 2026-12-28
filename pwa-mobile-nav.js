@@ -85,30 +85,63 @@
     });
   }
 
-  // Fix iOS PWA viewport staying shifted upward after keyboard opens/closes
+  // Fix iOS PWA viewport & bottom-nav staying shifted upward after keyboard opens/closes
+  function getOpenChatPanel() {
+    const main = document.querySelector(".admin-main");
+    if (!main) return null;
+    if (main.classList.contains("mobile-wa-open")) {
+      return document.querySelector("#view-whatsapp .wa-thread-panel");
+    }
+    if (main.classList.contains("mobile-chat-open")) {
+      return document.querySelector("#view-chat .chat-admin-thread-panel");
+    }
+    return null;
+  }
+
   function resetIosViewport() {
     try {
+      const panel = getOpenChatPanel();
+      if (panel) {
+        panel.style.removeProperty("height");
+        panel.style.removeProperty("top");
+      }
+      window.scrollTo(0, 1);
       window.scrollTo(0, 0);
       document.documentElement.scrollTop = 0;
       document.body.scrollTop = 0;
+      const bnav = document.getElementById("pwaBottomNav");
+      if (bnav) {
+        bnav.style.transform = "translate3d(0,0,0)";
+        void bnav.offsetHeight;
+        bnav.style.removeProperty("transform");
+      }
     } catch (_) {}
   }
+
+  function syncOpenPanelToVisualViewport() {
+    const vv = window.visualViewport;
+    if (!vv) return;
+    const panel = getOpenChatPanel();
+    const kbOpen = window.innerHeight - vv.height > 120;
+    if (panel && kbOpen) {
+      panel.style.setProperty("height", `${Math.round(vv.height)}px`, "important");
+      panel.style.setProperty("top", `${Math.round(vv.offsetTop)}px`, "important");
+    } else {
+      resetIosViewport();
+    }
+  }
+
   document.addEventListener("focusout", (e) => {
     const t = e.target;
     if (t && /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName)) {
-      setTimeout(resetIosViewport, 80);
-      setTimeout(resetIosViewport, 300);
+      setTimeout(resetIosViewport, 60);
+      setTimeout(resetIosViewport, 250);
+      setTimeout(resetIosViewport, 500);
     }
   });
   if (window.visualViewport) {
-    let lastVvHeight = window.visualViewport.height;
-    window.visualViewport.addEventListener("resize", () => {
-      const h = window.visualViewport.height;
-      if (h > lastVvHeight + 80) {
-        setTimeout(resetIosViewport, 60);
-      }
-      lastVvHeight = h;
-    });
+    window.visualViewport.addEventListener("resize", syncOpenPanelToVisualViewport);
+    window.visualViewport.addEventListener("scroll", syncOpenPanelToVisualViewport);
   }
 
   const PRIMARY_TABS = [
