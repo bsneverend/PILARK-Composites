@@ -415,12 +415,12 @@
     align-items: center !important;
     justify-content: space-between !important;
     gap: 10px !important;
-    padding: max(14px, calc(env(safe-area-inset-top, 0px) + 10px)) 14px 12px !important;
-    background: rgba(255, 255, 255, 0.96) !important;
-    backdrop-filter: blur(18px) !important;
-    -webkit-backdrop-filter: blur(18px) !important;
+    padding: max(18px, calc(env(safe-area-inset-top, 0px) + 14px)) 14px 12px !important;
+    background: #ffffff !important;
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
     border-bottom: 1px solid #e2ebf1 !important;
-    box-shadow: 0 2px 12px rgba(7, 16, 23, 0.04) !important;
+    box-shadow: 0 2px 10px rgba(7, 16, 23, 0.04) !important;
     z-index: 5 !important;
   }
   .admin-main.chat-mode.mobile-chat-open #view-chat .admin-chat-thread-head > div:first-child {
@@ -510,10 +510,14 @@
     border-radius: 14px !important;
     border: 1px solid #d5e2ea !important;
     background: #f7fafc !important;
-    padding: 0 14px !important;
-    font-size: 0.88rem !important;
+    padding: 10px 14px !important;
+    font-size: 16px !important;
+    line-height: 22px !important;
     color: #071017 !important;
     outline: none !important;
+    -webkit-appearance: none !important;
+    appearance: none !important;
+    box-sizing: border-box !important;
   }
   .admin-main.chat-mode.mobile-chat-open #view-chat #adminChatReply:focus {
     border-color: #08a6e8 !important;
@@ -549,6 +553,7 @@
     border-radius: 0 !important;
     background: #f4f8fb !important;
     overflow: hidden !important;
+    overflow: clip !important;
     box-sizing: border-box !important;
   }
   .admin-main.whatsapp-mode.mobile-wa-open #view-whatsapp #waThread:not([hidden]) {
@@ -560,15 +565,16 @@
     min-height: 0 !important;
     max-height: 100% !important;
     overflow: hidden !important;
+    overflow: clip !important;
   }
   .admin-main.whatsapp-mode.mobile-wa-open #view-whatsapp .wa-thread-head {
     flex: 0 0 auto !important;
     padding: max(18px, calc(env(safe-area-inset-top, 0px) + 12px)) 14px 12px !important;
-    background: rgba(255, 255, 255, 0.96) !important;
-    backdrop-filter: blur(18px) !important;
-    -webkit-backdrop-filter: blur(18px) !important;
+    background: #ffffff !important;
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
     border-bottom: 1px solid #e2ebf1 !important;
-    box-shadow: 0 2px 12px rgba(7, 16, 23, 0.04) !important;
+    box-shadow: 0 2px 10px rgba(7, 16, 23, 0.04) !important;
     gap: 10px !important;
   }
   .admin-main.whatsapp-mode.mobile-wa-open #view-whatsapp .wa-mobile-back {

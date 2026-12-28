@@ -85,20 +85,40 @@
     });
   }
 
-  // Clean iOS PWA scroll reset after keyboard closes (never mutate fixed panel height/top)
+  // Clean iOS PWA scroll & caret reset when keyboard opens/closes
   function resetIosViewport() {
     try {
       window.scrollTo(0, 0);
       document.documentElement.scrollTop = 0;
       document.body.scrollTop = 0;
+      const containers = [
+        document.querySelector("#view-whatsapp .wa-thread-panel"),
+        document.getElementById("waThread"),
+        document.querySelector("#view-chat .chat-admin-thread-panel"),
+        document.getElementById("adminChatThread"),
+      ];
+      containers.forEach((el) => {
+        if (el) el.scrollTop = 0;
+      });
     } catch (_) {}
   }
 
+  document.addEventListener("focusin", (e) => {
+    const t = e.target;
+    if (t && (t.id === "adminChatReply" || t.id === "waReply")) {
+      setTimeout(() => {
+        resetIosViewport();
+        try { t.scrollIntoView({ block: "nearest" }); } catch (_) {}
+      }, 120);
+      setTimeout(resetIosViewport, 350);
+    }
+  });
   document.addEventListener("focusout", (e) => {
     const t = e.target;
     if (t && /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName)) {
       setTimeout(resetIosViewport, 60);
-      setTimeout(resetIosViewport, 250);
+      setTimeout(resetIosViewport, 240);
+      setTimeout(resetIosViewport, 480);
     }
   });
 
