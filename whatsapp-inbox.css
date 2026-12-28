@@ -514,7 +514,8 @@
 
 /* Luxury Minimalist WhatsApp Template Picker Button & Popup Modal */
 #waTemplateFields.is-picker-ready #waTemplatePreset,
-#waTemplateFields.is-picker-ready .wa-template-row{
+#waTemplateFields.is-picker-ready .wa-template-row,
+#waTemplateFields.is-picker-ready .wa-template-vars{
   display:none!important;
 }
 .wa-tpl-picker-btn{

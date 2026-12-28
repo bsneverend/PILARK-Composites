@@ -667,18 +667,10 @@
   .admin-main.whatsapp-mode.mobile-wa-open #view-whatsapp .wa-template-fields {
     gap: 6px !important;
   }
-  .admin-main.whatsapp-mode.mobile-wa-open #view-whatsapp .wa-template-row {
-    display: grid !important;
-    grid-template-columns: minmax(0, 1fr) 86px !important;
-    gap: 6px !important;
-  }
-  .admin-main.whatsapp-mode.mobile-wa-open #view-whatsapp .wa-template-vars {
-    display: grid !important;
-    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
-    gap: 6px !important;
-  }
-  .admin-main.whatsapp-mode.mobile-wa-open #view-whatsapp #waTemplateVar3 {
-    grid-column: 1 / -1 !important;
+  .admin-main.whatsapp-mode.mobile-wa-open #view-whatsapp #waTemplateFields.is-picker-ready #waTemplatePreset,
+  .admin-main.whatsapp-mode.mobile-wa-open #view-whatsapp #waTemplateFields.is-picker-ready .wa-template-row,
+  .admin-main.whatsapp-mode.mobile-wa-open #view-whatsapp #waTemplateFields.is-picker-ready .wa-template-vars {
+    display: none !important;
   }
   .admin-main.whatsapp-mode.mobile-wa-open #view-whatsapp .wa-template-fields input,
   .admin-main.whatsapp-mode.mobile-wa-open #view-whatsapp .wa-template-fields select {

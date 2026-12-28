@@ -78,9 +78,36 @@
 
     document.addEventListener("visibilitychange", () => {
       if (document.visibilityState === "visible") {
+        resetIosViewport();
         checkAppUpdate(false);
         triggerActiveViewRefresh();
       }
+    });
+  }
+
+  // Fix iOS PWA viewport staying shifted upward after keyboard opens/closes
+  function resetIosViewport() {
+    try {
+      window.scrollTo(0, 0);
+      document.documentElement.scrollTop = 0;
+      document.body.scrollTop = 0;
+    } catch (_) {}
+  }
+  document.addEventListener("focusout", (e) => {
+    const t = e.target;
+    if (t && /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName)) {
+      setTimeout(resetIosViewport, 80);
+      setTimeout(resetIosViewport, 300);
+    }
+  });
+  if (window.visualViewport) {
+    let lastVvHeight = window.visualViewport.height;
+    window.visualViewport.addEventListener("resize", () => {
+      const h = window.visualViewport.height;
+      if (h > lastVvHeight + 80) {
+        setTimeout(resetIosViewport, 60);
+      }
+      lastVvHeight = h;
     });
   }
 
