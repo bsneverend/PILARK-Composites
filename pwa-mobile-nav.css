@@ -490,7 +490,8 @@
   }
   .admin-main.chat-mode.mobile-chat-open #view-chat #adminChatComposer {
     display: flex !important;
-    align-items: center !important;
+    flex-direction: column !important;
+    align-items: stretch !important;
     gap: 8px !important;
     flex: 0 0 auto !important;
     position: relative !important;
@@ -504,7 +505,8 @@
     z-index: 6 !important;
   }
   .admin-main.chat-mode.mobile-chat-open #view-chat #adminChatReply {
-    flex: 1 1 auto !important;
+    flex: 0 0 auto !important;
+    width: 100% !important;
     min-width: 0 !important;
     height: 44px !important;
     border-radius: 14px !important;
@@ -526,6 +528,7 @@
     background: #ffffff !important;
   }
   .admin-main.chat-mode.mobile-chat-open #view-chat #adminChatComposer button[type="submit"] {
+    width: 100% !important;
     height: 44px !important;
     padding: 0 16px !important;
     border-radius: 14px !important;
