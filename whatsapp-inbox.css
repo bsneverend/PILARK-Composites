@@ -511,3 +511,165 @@
   .admin-main.whatsapp-mode #view-whatsapp .wa-thread-panel{min-height:480px}
   .admin-main.whatsapp-mode #view-whatsapp .wa-messages{height:380px;min-height:380px;flex:0 0 auto}
 }
+
+/* Luxury Minimalist WhatsApp Template Picker Button & Popup Modal */
+#waTemplateFields.is-picker-ready #waTemplatePreset,
+#waTemplateFields.is-picker-ready .wa-template-row{
+  display:none!important;
+}
+.wa-tpl-picker-btn{
+  width:100%;
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:10px;
+  padding:10px 13px;
+  border-radius:12px;
+  border:1px solid #d4e2ea;
+  background:linear-gradient(180deg,#ffffff 0%,#f5f9fc 100%);
+  color:#071017;
+  font-family:"Inter",system-ui,sans-serif;
+  font-size:.82rem;
+  font-weight:700;
+  cursor:pointer;
+  transition:.16s ease;
+  box-shadow:0 2px 8px rgba(7,16,23,.04);
+}
+.wa-tpl-picker-btn:hover{
+  border-color:#08a6e8;
+  box-shadow:0 4px 14px rgba(8,166,232,.12);
+}
+.wa-tpl-picker-left,.wa-tpl-picker-right{
+  display:inline-flex;
+  align-items:center;
+  gap:8px;
+  min-width:0;
+}
+.wa-tpl-ico{
+  color:#08a6e8;
+  font-size:.9rem;
+}
+.wa-tpl-lang-badge{
+  padding:3px 9px;
+  border-radius:999px;
+  background:#071017;
+  color:#e8f6fd;
+  font-size:.66rem;
+  font-weight:800;
+  letter-spacing:.02em;
+}
+.wa-tpl-chev{color:#64748b;font-size:.85rem}
+
+.wa-tpl-modal{
+  position:fixed;
+  inset:0;
+  z-index:4600;
+  display:flex;
+  align-items:center;
+  justify-content:center;
+  padding:16px;
+  background:rgba(6,14,22,.56);
+  backdrop-filter:blur(6px);
+  -webkit-backdrop-filter:blur(6px);
+}
+.wa-tpl-modal[hidden]{display:none!important}
+.wa-tpl-dialog{
+  width:min(420px,100%);
+  background:#08131d;
+  color:#eef6fb;
+  border:1px solid rgba(148,218,248,.2);
+  border-radius:22px;
+  padding:20px;
+  box-shadow:0 24px 60px rgba(0,0,0,.5);
+  display:grid;
+  gap:16px;
+}
+.wa-tpl-head{
+  display:flex;
+  align-items:flex-start;
+  justify-content:space-between;
+  gap:12px;
+}
+.wa-tpl-head b{
+  display:block;
+  font-family:"Space Grotesk",Inter,sans-serif;
+  font-size:1.05rem;
+  font-weight:800;
+  color:#fff;
+}
+.wa-tpl-head small{
+  display:block;
+  color:#8fb0c0;
+  font-size:.74rem;
+  margin-top:2px;
+}
+.wa-tpl-close{
+  width:32px;height:32px;
+  border-radius:999px;
+  border:1px solid rgba(255,255,255,.12);
+  background:rgba(255,255,255,.07);
+  color:#e2f1f8;
+  font-size:1.15rem;
+  line-height:1;
+  cursor:pointer;
+}
+.wa-tpl-section{display:grid;gap:8px}
+.wa-tpl-sec-label{
+  font-size:.66rem;
+  font-weight:800;
+  letter-spacing:.08em;
+  text-transform:uppercase;
+  color:#7ca0b2;
+}
+.wa-tpl-lang-toggle{
+  display:grid;
+  grid-template-columns:repeat(2,minmax(0,1fr));
+  gap:6px;
+  padding:4px;
+  border-radius:12px;
+  background:rgba(255,255,255,.05);
+  border:1px solid rgba(255,255,255,.08);
+}
+.wa-tpl-lang-btn{
+  border:0;
+  border-radius:9px;
+  padding:9px 12px;
+  background:transparent;
+  color:#9ebcc9;
+  font-size:.8rem;
+  font-weight:700;
+  cursor:pointer;
+  transition:.16s ease;
+}
+.wa-tpl-lang-btn.active{
+  background:linear-gradient(135deg,#08a6e8,#2563eb);
+  color:#fff;
+  box-shadow:0 4px 12px rgba(8,166,232,.3);
+}
+.wa-tpl-cards{display:grid;gap:8px;max-height:240px;overflow-y:auto}
+.wa-tpl-card{
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:10px;
+  text-align:left;
+  padding:12px 14px;
+  border-radius:14px;
+  border:1px solid rgba(255,255,255,.1);
+  background:rgba(255,255,255,.04);
+  color:#eaf5fb;
+  cursor:pointer;
+  transition:.16s ease;
+}
+.wa-tpl-card:hover{border-color:rgba(56,189,248,.45);background:rgba(56,189,248,.08)}
+.wa-tpl-card.active{
+  border-color:#38bdf8;
+  background:rgba(8,166,232,.18);
+}
+.wa-tpl-card b{display:block;font-size:.86rem;font-weight:700;color:#fff}
+.wa-tpl-card small{display:block;font-size:.71rem;color:#8fb0c0;margin-top:2px}
+.wa-tpl-check{
+  font-size:.9rem;
+  font-weight:800;
+  color:#38bdf8;
+}

@@ -140,12 +140,141 @@
     }
   }
 
+  function prettyTplName(name) {
+    return String(name || "")
+      .replace(/^pilark_/, "")
+      .replace(/_/g, " ")
+      .replace(/\b\w/g, (c) => c.toUpperCase()) || "Template";
+  }
+
+  let tplItemsCache = [];
+
+  function ensureTemplatePickerUI() {
+    const wrap = $("waTemplateFields");
+    if (!wrap) return;
+    if (!document.getElementById("waTplPickerBtn")) {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.id = "waTplPickerBtn";
+      btn.className = "wa-tpl-picker-btn";
+      btn.innerHTML =
+        '<span class="wa-tpl-picker-left"><span class="wa-tpl-ico">✦</span><span id="waTplPickerLabel">Templates</span></span>' +
+        '<span class="wa-tpl-picker-right"><span id="waTplPickerLangBadge" class="wa-tpl-lang-badge">English</span><span class="wa-tpl-chev">▾</span></span>';
+      btn.addEventListener("click", openTemplatePickerModal);
+      wrap.insertBefore(btn, wrap.firstChild);
+      wrap.classList.add("is-picker-ready");
+    }
+    if (!document.getElementById("waTplModal")) {
+      const modal = document.createElement("div");
+      modal.id = "waTplModal";
+      modal.className = "wa-tpl-modal";
+      modal.hidden = true;
+      modal.innerHTML =
+        '<div class="wa-tpl-dialog" role="dialog" aria-modal="true" aria-label="Choose WhatsApp Template">' +
+          '<div class="wa-tpl-head">' +
+            '<div><b>Templates</b><small>Pilih pesan template &amp; bahasa</small></div>' +
+            '<button type="button" id="waTplModalClose" class="wa-tpl-close" aria-label="Close">×</button>' +
+          '</div>' +
+          '<div class="wa-tpl-section">' +
+            '<span class="wa-tpl-sec-label">Language / Bahasa</span>' +
+            '<div class="wa-tpl-lang-toggle" role="radiogroup" aria-label="Template language">' +
+              '<button type="button" class="wa-tpl-lang-btn" data-tpl-lang="en_US">English</button>' +
+              '<button type="button" class="wa-tpl-lang-btn" data-tpl-lang="id">Indonesia</button>' +
+            '</div>' +
+          '</div>' +
+          '<div class="wa-tpl-section">' +
+            '<span class="wa-tpl-sec-label">Select Template</span>' +
+            '<div id="waTplCards" class="wa-tpl-cards"></div>' +
+          '</div>' +
+        '</div>';
+      document.body.appendChild(modal);
+      modal.addEventListener("click", (e) => {
+        if (e.target === modal) modal.hidden = true;
+      });
+      modal.querySelector("#waTplModalClose")?.addEventListener("click", () => {
+        modal.hidden = true;
+      });
+      modal.querySelectorAll("[data-tpl-lang]").forEach((lb) => {
+        lb.addEventListener("click", () => {
+          const langInput = $("waTemplateLang");
+          if (langInput) langInput.value = lb.dataset.tplLang || "en_US";
+          syncTemplatePickerDisplay();
+          renderTemplatePickerCards();
+        });
+      });
+    }
+  }
+
+  function syncTemplatePickerDisplay() {
+    const name = ($("waTemplateName")?.value || "").trim() || "pilark_sales_intro";
+    const lang = ($("waTemplateLang")?.value || "en_US").trim().toLowerCase();
+    const isId = lang.startsWith("id");
+    const lbl = $("waTplPickerLabel");
+    const badge = $("waTplPickerLangBadge");
+    if (lbl) lbl.textContent = prettyTplName(name);
+    if (badge) badge.textContent = isId ? "Indonesia" : "English";
+    const modal = $("waTplModal");
+    if (modal) {
+      modal.querySelectorAll("[data-tpl-lang]").forEach((lb) => {
+        const match = isId ? lb.dataset.tplLang === "id" : lb.dataset.tplLang === "en_US";
+        lb.classList.toggle("active", match);
+      });
+    }
+  }
+
+  function renderTemplatePickerCards() {
+    const host = $("waTplCards");
+    if (!host) return;
+    const activeName = ($("waTemplateName")?.value || "").trim();
+    const seenNames = new Set();
+    const unique = [];
+    for (const t of tplItemsCache) {
+      if (!t.name || seenNames.has(t.name)) continue;
+      seenNames.add(t.name);
+      unique.push(t);
+    }
+    host.innerHTML = unique
+      .map((t) => {
+        const isAct = t.name === activeName;
+        const sub = t.name === "pilark_sales_intro"
+          ? "Perkenalan resmi sales & produk PILARK"
+          : t.name === "hello_world"
+          ? "Sapaan singkat pembuka percakapan"
+          : (t.category ? `${t.category} · Approved Meta` : "Template resmi WhatsApp Business");
+        return (
+          '<button type="button" class="wa-tpl-card' + (isAct ? " active" : "") + '" data-tpl-name="' + esc(t.name) + '">' +
+            '<div><b>' + esc(prettyTplName(t.name)) + '</b><small>' + esc(sub) + '</small></div>' +
+            '<span class="wa-tpl-check">' + (isAct ? "✓" : "→") + '</span>' +
+          '</button>'
+        );
+      })
+      .join("");
+    host.querySelectorAll("[data-tpl-name]").forEach((card) => {
+      card.addEventListener("click", () => {
+        const chosen = card.dataset.tplName || "";
+        const nameInput = $("waTemplateName");
+        if (nameInput) nameInput.value = chosen;
+        syncTemplatePickerDisplay();
+        const modal = $("waTplModal");
+        if (modal) modal.hidden = true;
+      });
+    });
+  }
+
+  function openTemplatePickerModal() {
+    ensureTemplatePickerUI();
+    syncTemplatePickerDisplay();
+    renderTemplatePickerCards();
+    const modal = $("waTplModal");
+    if (modal) modal.hidden = false;
+  }
+
   function populateTemplateSelect(templates) {
     const sel = $("waTemplatePreset");
     if (!sel) return;
     const defaults = [
-      { name: "pilark_sales_intro", language: "en_US", label: "pilark_sales_intro (en_US — 3 vars)" },
-      { name: "hello_world", language: "en_US", label: "hello_world (en_US — 0 vars)" },
+      { name: "pilark_sales_intro", language: "en_US", label: "Sales Intro" },
+      { name: "hello_world", language: "en_US", label: "Hello World" },
     ];
     const seen = new Set();
     const items = [];
@@ -156,17 +285,21 @@
       items.push({
         name: t.name,
         language: t.language || "en_US",
-        label: t.label || `${t.name} (${t.language || "en_US"}${t.category ? " · " + t.category : ""})`,
+        category: t.category || "",
+        label: prettyTplName(t.name),
       });
     }
+    tplItemsCache = items;
     const current = sel.value;
     sel.innerHTML =
       items.map((i) => `<option value="${esc(i.name)}|${esc(i.language)}">${esc(i.label)}</option>`).join("") +
-      `<option value="__custom__">Custom template name…</option>`;
+      `<option value="__custom__">Custom template…</option>`;
     if (current && [...sel.options].some((o) => o.value === current)) {
       sel.value = current;
     }
     syncTemplatePresetInputs();
+    ensureTemplatePickerUI();
+    syncTemplatePickerDisplay();
   }
 
   function syncTemplatePresetInputs() {
@@ -179,6 +312,7 @@
       nameInput.value = name || "";
       langInput.value = lang || "en_US";
     }
+    syncTemplatePickerDisplay();
   }
 
   async function checkHealth(force = false) {
