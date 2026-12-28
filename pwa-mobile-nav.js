@@ -3,12 +3,84 @@
 // Desktop browsers (> 900px) remain 100% unchanged.
 // ============================================================================
 (function () {
-  // 1. Register lightweight network-first Service Worker for PWA installability
+  // 1. Autonomous PWA Service Worker + Auto-Update (toast + silent reload on menu switch)
+  let swReg = null;
+  let pendingAppUpdate = false;
+  let reloadingForUpdate = false;
+  let lastSwCheckAt = 0;
+
+  function showUpdateBanner() {
+    if (document.getElementById("pwaUpdateToast")) return;
+    const toast = document.createElement("div");
+    toast.id = "pwaUpdateToast";
+    toast.className = "pwa-update-toast";
+    toast.innerHTML =
+      '<span>✦ Update baru tersedia</span>' +
+      '<button type="button" id="pwaUpdateNowBtn">Muat Ulang</button>';
+    document.body.appendChild(toast);
+    requestAnimationFrame(() => toast.classList.add("show"));
+    document.getElementById("pwaUpdateNowBtn")?.addEventListener("click", () => {
+      if (reloadingForUpdate) return;
+      reloadingForUpdate = true;
+      window.location.reload();
+    });
+  }
+
+  function isUserTyping() {
+    const ae = document.activeElement;
+    return !!(ae && /^(INPUT|TEXTAREA|SELECT)$/.test(ae.tagName));
+  }
+
+  function checkAppUpdate(force = false) {
+    if (!swReg || typeof swReg.update !== "function") return;
+    const now = Date.now();
+    if (!force && now - lastSwCheckAt < 45000) return;
+    lastSwCheckAt = now;
+    swReg.update().catch(() => {});
+  }
+
+  function triggerActiveViewRefresh(viewName) {
+    const v = viewName || getActiveViewName();
+    try {
+      window.dispatchEvent(new CustomEvent("pilark:refresh-view", { detail: { view: v, source: "pwa-auto" } }));
+    } catch (_) {}
+  }
+
   if ("serviceWorker" in navigator) {
+    const hadController = Boolean(navigator.serviceWorker.controller);
+    navigator.serviceWorker.addEventListener("controllerchange", () => {
+      if (!hadController || reloadingForUpdate) return;
+      pendingAppUpdate = true;
+      showUpdateBanner();
+    });
+
     window.addEventListener("load", () => {
-      navigator.serviceWorker.register("/sw-admin.js", { scope: "/" }).catch((err) => {
-        console.warn("PILARK SW registration skipped:", err);
-      });
+      navigator.serviceWorker
+        .register("/sw-admin.js", { scope: "/" })
+        .then((reg) => {
+          swReg = reg;
+          reg.addEventListener("updatefound", () => {
+            const nw = reg.installing;
+            if (!nw) return;
+            nw.addEventListener("statechange", () => {
+              if (nw.state === "installed" && navigator.serviceWorker.controller) {
+                pendingAppUpdate = true;
+                showUpdateBanner();
+              }
+            });
+          });
+          setTimeout(() => checkAppUpdate(true), 4000);
+        })
+        .catch((err) => {
+          console.warn("PILARK SW registration skipped:", err);
+        });
+    });
+
+    document.addEventListener("visibilitychange", () => {
+      if (document.visibilityState === "visible") {
+        checkAppUpdate(false);
+        triggerActiveViewRefresh();
+      }
     });
   }
 
@@ -47,9 +119,18 @@
   }
 
   function clickSidebarView(viewName) {
+    if (pendingAppUpdate && !isUserTyping() && !reloadingForUpdate) {
+      reloadingForUpdate = true;
+      window.location.reload();
+      return true;
+    }
     const btn = document.querySelector(`.sidebar .side-link[data-view="${viewName}"]`);
     if (btn) {
       btn.click();
+      setTimeout(() => {
+        triggerActiveViewRefresh(viewName);
+        checkAppUpdate(false);
+      }, 120);
       return true;
     }
     return false;
