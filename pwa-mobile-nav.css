@@ -510,11 +510,13 @@
     border-radius: 14px !important;
     border: 1px solid #d5e2ea !important;
     background: #f7fafc !important;
-    padding: 0 14px !important;
+    padding: 10px 14px !important;
     font-size: 16px !important;
-    line-height: 44px !important;
+    line-height: 22px !important;
     color: #071017 !important;
     outline: none !important;
+    resize: none !important;
+    overflow: hidden !important;
     -webkit-appearance: none !important;
     appearance: none !important;
     box-sizing: border-box !important;
