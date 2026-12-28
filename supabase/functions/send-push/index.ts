@@ -117,6 +117,7 @@ Deno.serve(async (req: Request) => {
           keys: { p256dh: s.p256dh, auth: s.auth },
         },
         notificationPayload,
+        { urgency: "high", TTL: 3600 },
       );
       sent++;
     } catch (err: any) {
