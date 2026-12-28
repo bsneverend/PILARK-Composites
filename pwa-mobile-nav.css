@@ -332,60 +332,7 @@
     display: none !important;
   }
 
-  /* 3. List View: Lock outer viewport so panel stays STATIC, stretches full height above bottom nav, & scrolls independently inside */
-  html:has(#adminApp .admin-main.whatsapp-mode:not(.mobile-wa-open)),
-  html:has(#adminApp .admin-main.chat-mode:not(.mobile-chat-open)),
-  body:has(#adminApp .admin-main.whatsapp-mode:not(.mobile-wa-open)),
-  body:has(#adminApp .admin-main.chat-mode:not(.mobile-chat-open)),
-  #adminApp:has(.admin-main.whatsapp-mode:not(.mobile-wa-open)),
-  #adminApp:has(.admin-main.chat-mode:not(.mobile-chat-open)) {
-    height: 100% !important;
-    max-height: none !important;
-    overflow: hidden !important;
-    overscroll-behavior: none !important;
-  }
-  #adminApp .admin-main.whatsapp-mode:not(.mobile-wa-open),
-  #adminApp .admin-main.chat-mode:not(.mobile-chat-open) {
-    height: 100vh !important;
-    max-height: 100vh !important;
-    margin: 0 !important;
-    overflow: hidden !important;
-    display: flex !important;
-    flex-direction: column !important;
-    padding-top: calc(68px + env(safe-area-inset-top, 0px)) !important;
-    padding-bottom: calc(86px + env(safe-area-inset-bottom, 0px)) !important;
-    box-sizing: border-box !important;
-  }
-  #adminApp .admin-main.whatsapp-mode:not(.mobile-wa-open) > .topbar,
-  #adminApp .admin-main.chat-mode:not(.mobile-chat-open) > .topbar {
-    flex: 0 0 auto !important;
-    margin-bottom: 10px !important;
-  }
-  #adminApp .admin-main.whatsapp-mode:not(.mobile-wa-open) > #adminViewHost,
-  #adminApp .admin-main.chat-mode:not(.mobile-chat-open) > #adminViewHost,
-  #adminApp .admin-main.whatsapp-mode:not(.mobile-wa-open) > .admin-view-host,
-  #adminApp .admin-main.chat-mode:not(.mobile-chat-open) > .admin-view-host {
-    display: flex !important;
-    flex-direction: column !important;
-    flex: 1 1 0% !important;
-    min-height: 0 !important;
-    height: auto !important;
-    padding-bottom: 0 !important;
-    overflow: hidden !important;
-  }
-  #adminApp .admin-main.whatsapp-mode:not(.mobile-wa-open) #view-whatsapp.view.active,
-  #adminApp .admin-main.chat-mode:not(.mobile-chat-open) #view-chat.view.active {
-    display: flex !important;
-    flex-direction: column !important;
-    flex: 1 1 0% !important;
-    min-height: 0 !important;
-    height: 100% !important;
-    overflow: hidden !important;
-  }
-  #adminApp .admin-main.whatsapp-mode:not(.mobile-wa-open) #view-whatsapp.view.active::after,
-  #adminApp .admin-main.chat-mode:not(.mobile-chat-open) #view-chat.view.active::after {
-    display: none !important;
-  }
+  /* 3. List View: Clean fixed-height card above bottom nav with independent inner scroll (NEVER lock html/body height or overflow on iOS PWA!) */
   #adminApp .admin-main.whatsapp-mode:not(.mobile-wa-open) #view-whatsapp .section-intro {
     display: none !important;
   }
@@ -393,9 +340,8 @@
   #adminApp .admin-main.whatsapp-mode:not(.mobile-wa-open) #view-whatsapp.view.active .wa-admin-layout {
     display: flex !important;
     flex-direction: column !important;
-    flex: 1 1 0% !important;
-    height: 100% !important;
-    min-height: 0 !important;
+    height: calc(100dvh - 204px - env(safe-area-inset-top, 0px) - env(safe-area-inset-bottom, 0px)) !important;
+    min-height: 400px !important;
     max-height: none !important;
     background: #ffffff !important;
     border-radius: 20px !important;
@@ -434,20 +380,17 @@
     padding-bottom: 14px !important;
   }
 
-  /* 1. Live Chat Mobile Full-Screen Popup (Edge-to-edge top:0/bottom:0 — never clipped by 100dvh) */
+  /* 1. Live Chat Mobile Full-Screen Popup (Proven working 100dvh full-screen layout) */
   .admin-main.chat-mode.mobile-chat-open #view-chat .chat-admin-thread-panel {
     position: fixed !important;
-    top: 0 !important;
-    left: 0 !important;
-    right: 0 !important;
-    bottom: 0 !important;
+    inset: 0 !important;
     z-index: 3200 !important;
     display: flex !important;
     flex-direction: column !important;
-    width: 100% !important;
-    height: auto !important;
-    min-height: 0 !important;
-    max-height: none !important;
+    width: 100vw !important;
+    height: 100dvh !important;
+    min-height: 100dvh !important;
+    max-height: 100dvh !important;
     margin: 0 !important;
     padding: 0 !important;
     border: 0 !important;
@@ -589,24 +532,17 @@
     box-shadow: 0 4px 12px rgba(7, 16, 23, 0.2) !important;
   }
 
-  /* 2. WhatsApp Mobile Popup — Exact 1:1 parity with Live Chat (edge-to-edge top:0/bottom:0, no 100dvh clipping) */
-  body.mobile-wa-open,
-  body.mobile-chat-open {
-    overflow: hidden !important;
-  }
+  /* 2. WhatsApp Mobile Popup — Exact 1:1 parity with Live Chat's proven 100dvh flex layout */
   .admin-main.whatsapp-mode.mobile-wa-open #view-whatsapp .wa-thread-panel {
     position: fixed !important;
-    top: 0 !important;
-    left: 0 !important;
-    right: 0 !important;
-    bottom: 0 !important;
+    inset: 0 !important;
     z-index: 3200 !important;
     display: flex !important;
     flex-direction: column !important;
-    width: 100% !important;
-    height: auto !important;
-    min-height: 0 !important;
-    max-height: none !important;
+    width: 100vw !important;
+    height: 100dvh !important;
+    min-height: 100dvh !important;
+    max-height: 100dvh !important;
     margin: 0 !important;
     padding: 0 !important;
     border: 0 !important;

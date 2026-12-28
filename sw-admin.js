@@ -1,5 +1,5 @@
 // PILARK Admin CMS & ERP — Lightweight Network-First Service Worker + Web Push
-const CACHE_NAME = "pilark-admin-pwa-v9";
+const CACHE_NAME = "pilark-admin-pwa-v10";
 const PRECACHE_URLS = [
   "/apple-touch-icon.png",
   "/favicon-512x512.png",
