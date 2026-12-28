@@ -585,10 +585,34 @@
     box-shadow: 0 4px 12px rgba(7, 16, 23, 0.2) !important;
   }
 
-  /* 2. WhatsApp Mobile Popup — Match Live Chat's stable flex column structure + Luxury Header & Compact Composer */
+  /* 2. WhatsApp Mobile Popup — Exact 1:1 parity with Live Chat's flex layout + body lock */
+  html:has(body.mobile-wa-open),
+  html:has(body.mobile-chat-open),
+  body.mobile-wa-open,
+  body.mobile-chat-open {
+    overflow: hidden !important;
+    height: 100dvh !important;
+    max-height: 100dvh !important;
+    position: fixed !important;
+    inset: 0 !important;
+    width: 100% !important;
+  }
   .admin-main.whatsapp-mode.mobile-wa-open #view-whatsapp .wa-thread-panel {
+    position: fixed !important;
+    inset: 0 !important;
     z-index: 3200 !important;
-    background: #f2f6f9 !important;
+    display: flex !important;
+    flex-direction: column !important;
+    width: 100vw !important;
+    height: 100dvh !important;
+    max-height: 100dvh !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    border: 0 !important;
+    border-radius: 0 !important;
+    background: #f4f8fb !important;
+    overflow: hidden !important;
+    box-sizing: border-box !important;
   }
   .admin-main.whatsapp-mode.mobile-wa-open #view-whatsapp #waThread:not([hidden]) {
     display: flex !important;
@@ -601,6 +625,7 @@
     overflow: hidden !important;
   }
   .admin-main.whatsapp-mode.mobile-wa-open #view-whatsapp .wa-thread-head {
+    flex: 0 0 auto !important;
     padding: max(18px, calc(env(safe-area-inset-top, 0px) + 12px)) 14px 12px !important;
     background: rgba(255, 255, 255, 0.96) !important;
     backdrop-filter: blur(18px) !important;
@@ -642,22 +667,33 @@
     padding: 3px 8px !important;
   }
   .admin-main.whatsapp-mode.mobile-wa-open #view-whatsapp #waMessages {
-    padding: 14px 14px 18px !important;
-    background: #f2f6f9 !important;
+    flex: 1 1 auto !important;
+    height: auto !important;
+    min-height: 0 !important;
+    max-height: none !important;
+    overflow-y: auto !important;
+    -webkit-overflow-scrolling: touch !important;
+    display: flex !important;
+    flex-direction: column !important;
+    padding: 16px 14px !important;
+    background: #f4f8fb !important;
     gap: 10px !important;
   }
   .admin-main.whatsapp-mode.mobile-wa-open #view-whatsapp .wa-message {
-    max-width: 85% !important;
+    max-width: 84% !important;
     border-radius: 16px !important;
     padding: 10px 13px !important;
     font-size: 0.86rem !important;
     box-shadow: 0 2px 8px rgba(7, 16, 23, 0.04) !important;
   }
   .admin-main.whatsapp-mode.mobile-wa-open #view-whatsapp #waComposer {
-    padding: 10px 14px max(12px, calc(env(safe-area-inset-bottom, 0px) + 8px)) !important;
+    flex: 0 0 auto !important;
+    display: flex !important;
+    flex-direction: column !important;
+    padding: 10px 12px max(14px, calc(env(safe-area-inset-bottom, 0px) + 10px)) !important;
     background: #ffffff !important;
     border-top: 1px solid #e2ebf1 !important;
-    box-shadow: 0 -6px 22px rgba(7, 16, 23, 0.06) !important;
+    box-shadow: 0 -4px 18px rgba(7, 16, 23, 0.05) !important;
     gap: 8px !important;
   }
   .admin-main.whatsapp-mode.mobile-wa-open #view-whatsapp .wa-mode-tabs {
@@ -674,6 +710,26 @@
     color: #9a5800 !important;
     width: 100% !important;
   }
+  .admin-main.whatsapp-mode.mobile-wa-open #view-whatsapp #waReply {
+    min-height: 44px !important;
+    max-height: 92px !important;
+    height: 44px !important;
+    padding: 10px 14px !important;
+    border-radius: 14px !important;
+    border: 1px solid #d5e2ea !important;
+    background: #f7fafc !important;
+    font-size: 16px !important;
+    line-height: 1.3 !important;
+    resize: none !important;
+  }
+  .admin-main.whatsapp-mode.mobile-wa-open #view-whatsapp .wa-attachment-bar {
+    gap: 6px !important;
+  }
+  .admin-main.whatsapp-mode.mobile-wa-open #view-whatsapp .wa-attach-btn {
+    padding: 6px 10px !important;
+    font-size: 0.72rem !important;
+    border-radius: 10px !important;
+  }
   .admin-main.whatsapp-mode.mobile-wa-open #view-whatsapp .wa-template-fields {
     gap: 6px !important;
   }
@@ -682,18 +738,10 @@
   .admin-main.whatsapp-mode.mobile-wa-open #view-whatsapp #waTemplateFields.is-picker-ready .wa-template-vars {
     display: none !important;
   }
-  .admin-main.whatsapp-mode.mobile-wa-open #view-whatsapp .wa-template-fields input,
-  .admin-main.whatsapp-mode.mobile-wa-open #view-whatsapp .wa-template-fields select {
-    padding: 8px 10px !important;
-    font-size: 0.78rem !important;
-    border-radius: 10px !important;
-    border-color: #dbe5ec !important;
-    background: #f8fbfd !important;
-  }
   .admin-main.whatsapp-mode.mobile-wa-open #view-whatsapp #waSendBtn {
-    height: 40px !important;
-    border-radius: 12px !important;
-    font-size: 0.82rem !important;
+    height: 44px !important;
+    border-radius: 14px !important;
+    font-size: 0.84rem !important;
     font-weight: 800 !important;
     background: linear-gradient(135deg, #071017, #0c2b3f) !important;
     box-shadow: 0 4px 12px rgba(7, 16, 23, 0.2) !important;

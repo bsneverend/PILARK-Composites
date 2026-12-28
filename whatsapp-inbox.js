@@ -441,7 +441,9 @@
   }
 
   function setMobileWhatsAppOpen(open) {
-    document.querySelector(".admin-main")?.classList.toggle("mobile-wa-open", !!open && isMobileWhatsAppViewport());
+    const isOpen = !!open && isMobileWhatsAppViewport();
+    document.querySelector(".admin-main")?.classList.toggle("mobile-wa-open", isOpen);
+    document.body.classList.toggle("mobile-wa-open", isOpen);
   }
 
   async function selectConversation(id) {
@@ -762,7 +764,10 @@
     }
 
     window.addEventListener("resize", () => {
-      if (!isMobileWhatsAppViewport()) document.querySelector(".admin-main")?.classList.remove("mobile-wa-open");
+      if (!isMobileWhatsAppViewport()) {
+        document.querySelector(".admin-main")?.classList.remove("mobile-wa-open");
+        document.body.classList.remove("mobile-wa-open");
+      }
     });
 
     window.addEventListener("pilark:refresh-view", (e) => {
