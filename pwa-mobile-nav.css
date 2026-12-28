@@ -554,6 +554,8 @@
     background: #f4f8fb !important;
     overflow: hidden !important;
     box-sizing: border-box !important;
+    -webkit-transform: translate3d(0, 0, 0) !important;
+    transform: translate3d(0, 0, 0) !important;
   }
   .admin-main.whatsapp-mode.mobile-wa-open #view-whatsapp #waThread:not([hidden]) {
     display: flex !important;
