@@ -390,7 +390,7 @@
   #adminApp .admin-main.chat-mode.mobile-chat-open {
     padding: 0 !important;
     margin: 0 !important;
-    min-height: 100dvh !important;
+    min-height: 100vh !important;
     background: #f4f8fb !important;
   }
   #adminApp .admin-main.chat-mode.mobile-chat-open > .topbar,
@@ -406,8 +406,8 @@
     border: 0 !important;
     border-radius: 0 !important;
     box-shadow: none !important;
-    min-height: 100dvh !important;
-    height: 100dvh !important;
+    min-height: 100vh !important;
+    height: 100vh !important;
     display: flex !important;
     flex-direction: column !important;
     background: #f4f8fb !important;
@@ -421,9 +421,9 @@
     flex: 1 1 auto !important;
     width: 100% !important;
     max-width: 100% !important;
-    height: 100dvh !important;
-    min-height: 100dvh !important;
-    max-height: 100dvh !important;
+    height: 100vh !important;
+    min-height: 100vh !important;
+    max-height: 100vh !important;
     margin: 0 !important;
     padding: 0 !important;
     border: 0 !important;
