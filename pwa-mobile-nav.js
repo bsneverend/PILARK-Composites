@@ -89,9 +89,12 @@
   function snapIosViewportToTop(force = false) {
     if (!force && isUserTyping()) return;
     try {
-      // iOS WebKit ignores scrollTo(0,0) when scrollY===0 even if visualViewport.offsetTop>0;
-      // nudging to 1 then 0 forces UIScrollView to snap visualViewport back to bottom.
-      window.scrollTo(0, 1);
+      const head =
+        document.querySelector(".admin-main.chat-mode.mobile-chat-open .admin-chat-thread-head") ||
+        document.querySelector(".admin-main.whatsapp-mode.mobile-wa-open .wa-thread-head");
+      if (head && typeof head.scrollIntoView === "function") {
+        head.scrollIntoView({ behavior: "instant", block: "start" });
+      }
       window.scrollTo(0, 0);
       document.documentElement.scrollTop = 0;
       document.body.scrollTop = 0;
@@ -101,6 +104,14 @@
   function resetIosViewport() {
     snapIosViewportToTop(false);
   }
+
+  // Prevent iOS blur-before-click from swallowing the first tap on Send while keyboard is open
+  document.addEventListener("mousedown", (e) => {
+    const btn = e.target && e.target.closest && e.target.closest('#adminChatComposer button[type="submit"], #waSendBtn');
+    if (btn && isUserTyping()) {
+      e.preventDefault();
+    }
+  });
 
   if (window.visualViewport) {
     let kbdWasOpen = false;
@@ -112,31 +123,19 @@
         kbdWasOpen = true;
       } else if (kbdWasOpen && diff < 60) {
         kbdWasOpen = false;
-        // Keyboard just closed (including via iOS ✓ button) — snap back instantly
-        snapIosViewportToTop(true);
-        requestAnimationFrame(() => snapIosViewportToTop(true));
-        setTimeout(() => snapIosViewportToTop(true), 80);
+        setTimeout(() => snapIosViewportToTop(true), 60);
         setTimeout(() => snapIosViewportToTop(true), 220);
       }
     };
     window.visualViewport.addEventListener("resize", onViewportChange);
-    window.visualViewport.addEventListener("scroll", () => {
-      const vv = window.visualViewport;
-      if (!vv) return;
-      if (window.innerHeight - vv.height < 60 && (window.scrollY > 0 || vv.offsetTop > 0) && !isUserTyping()) {
-        snapIosViewportToTop(true);
-      }
-    });
   }
 
   document.addEventListener("focusout", (e) => {
     const t = e.target;
     if (t && /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName)) {
-      snapIosViewportToTop(true);
-      requestAnimationFrame(() => snapIosViewportToTop(false));
-      setTimeout(resetIosViewport, 80);
-      setTimeout(resetIosViewport, 220);
-      setTimeout(resetIosViewport, 420);
+      // Delay slightly so a tap on Send button always registers before viewport snaps back
+      setTimeout(resetIosViewport, 180);
+      setTimeout(resetIosViewport, 380);
     }
   });
 
