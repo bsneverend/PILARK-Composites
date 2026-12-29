@@ -85,9 +85,9 @@
     });
   }
 
-  // Clean iOS PWA viewport reset ONLY after keyboard closes (never while typing!)
-  function resetIosViewport() {
-    if (isUserTyping()) return;
+  // Instant, autonomous iOS PWA viewport snap-back the moment keyboard closes
+  function snapIosViewportToTop(force = false) {
+    if (!force && isUserTyping()) return;
     try {
       window.scrollTo(0, 0);
       document.documentElement.scrollTop = 0;
@@ -95,11 +95,45 @@
     } catch (_) {}
   }
 
+  function resetIosViewport() {
+    snapIosViewportToTop(false);
+  }
+
+  if (window.visualViewport) {
+    let kbdWasOpen = false;
+    const onViewportChange = () => {
+      const vv = window.visualViewport;
+      if (!vv) return;
+      const diff = window.innerHeight - vv.height;
+      if (diff > 120) {
+        kbdWasOpen = true;
+      } else if (kbdWasOpen && diff < 60) {
+        kbdWasOpen = false;
+        // Keyboard just closed (including via iOS ✓ button) — snap back instantly
+        snapIosViewportToTop(true);
+        requestAnimationFrame(() => snapIosViewportToTop(true));
+        setTimeout(() => snapIosViewportToTop(true), 80);
+        setTimeout(() => snapIosViewportToTop(true), 220);
+      }
+    };
+    window.visualViewport.addEventListener("resize", onViewportChange);
+    window.visualViewport.addEventListener("scroll", () => {
+      const vv = window.visualViewport;
+      if (!vv) return;
+      if (window.innerHeight - vv.height < 60 && (window.scrollY > 0 || vv.offsetTop > 0) && !isUserTyping()) {
+        snapIosViewportToTop(true);
+      }
+    });
+  }
+
   document.addEventListener("focusout", (e) => {
     const t = e.target;
     if (t && /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName)) {
-      setTimeout(resetIosViewport, 120);
-      setTimeout(resetIosViewport, 320);
+      snapIosViewportToTop(true);
+      requestAnimationFrame(() => snapIosViewportToTop(false));
+      setTimeout(resetIosViewport, 80);
+      setTimeout(resetIosViewport, 220);
+      setTimeout(resetIosViewport, 420);
     }
   });
 
