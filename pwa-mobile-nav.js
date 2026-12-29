@@ -89,6 +89,9 @@
   function snapIosViewportToTop(force = false) {
     if (!force && isUserTyping()) return;
     try {
+      // iOS WebKit ignores scrollTo(0,0) when scrollY===0 even if visualViewport.offsetTop>0;
+      // nudging to 1 then 0 forces UIScrollView to snap visualViewport back to bottom.
+      window.scrollTo(0, 1);
       window.scrollTo(0, 0);
       document.documentElement.scrollTop = 0;
       document.body.scrollTop = 0;
