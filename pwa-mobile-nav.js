@@ -103,6 +103,29 @@
     }
   });
 
+  // Auto-resize multi-line chat textareas (Live Chat & WhatsApp Center) up to 132px
+  function autoResizeChatTextarea(el) {
+    if (!el) return;
+    el.style.height = "44px";
+    const next = Math.min(Math.max(el.scrollHeight, 44), 132);
+    el.style.height = next + "px";
+  }
+  document.addEventListener("input", (e) => {
+    const t = e.target;
+    if (t && (t.id === "adminChatReply" || t.id === "waReply")) {
+      autoResizeChatTextarea(t);
+    }
+  });
+  document.addEventListener("submit", (e) => {
+    const f = e.target;
+    if (f && (f.id === "adminChatComposer" || f.id === "waComposer")) {
+      setTimeout(() => {
+        const ta = f.querySelector("#adminChatReply, #waReply");
+        if (ta && !ta.value) ta.style.height = "44px";
+      }, 60);
+    }
+  });
+
   const PRIMARY_TABS = [
     {
       key: "virtual-office",

@@ -490,8 +490,8 @@
   }
   .admin-main.chat-mode.mobile-chat-open #view-chat #adminChatComposer {
     display: flex !important;
-    flex-direction: column !important;
-    align-items: stretch !important;
+    flex-direction: row !important;
+    align-items: flex-end !important;
     gap: 8px !important;
     flex: 0 0 auto !important;
     position: relative !important;
@@ -505,10 +505,11 @@
     z-index: 6 !important;
   }
   .admin-main.chat-mode.mobile-chat-open #view-chat #adminChatReply {
-    flex: 0 0 auto !important;
-    width: 100% !important;
+    flex: 1 1 auto !important;
     min-width: 0 !important;
-    height: 44px !important;
+    min-height: 44px !important;
+    max-height: 132px !important;
+    height: 44px;
     border-radius: 14px !important;
     border: 1px solid #d5e2ea !important;
     background: #f7fafc !important;
@@ -518,7 +519,7 @@
     color: #071017 !important;
     outline: none !important;
     resize: none !important;
-    overflow: hidden !important;
+    overflow-y: auto !important;
     -webkit-appearance: none !important;
     appearance: none !important;
     box-sizing: border-box !important;
@@ -528,7 +529,8 @@
     background: #ffffff !important;
   }
   .admin-main.chat-mode.mobile-chat-open #view-chat #adminChatComposer button[type="submit"] {
-    width: 100% !important;
+    flex: 0 0 auto !important;
+    width: auto !important;
     height: 44px !important;
     padding: 0 16px !important;
     border-radius: 14px !important;
@@ -658,15 +660,16 @@
   }
   .admin-main.whatsapp-mode.mobile-wa-open #view-whatsapp #waReply {
     min-height: 44px !important;
-    max-height: 92px !important;
-    height: 44px !important;
+    max-height: 132px !important;
+    height: 44px;
     padding: 10px 14px !important;
     border-radius: 14px !important;
     border: 1px solid #d5e2ea !important;
     background: #f7fafc !important;
     font-size: 16px !important;
-    line-height: 1.3 !important;
+    line-height: 22px !important;
     resize: none !important;
+    overflow-y: auto !important;
   }
   .admin-main.whatsapp-mode.mobile-wa-open #view-whatsapp .wa-attachment-bar {
     gap: 6px !important;
