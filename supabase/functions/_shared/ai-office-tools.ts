@@ -5770,15 +5770,26 @@ export const PILARK_TOOLS: Record<string, ToolDeclaration> = {
       // Persist latest Live Bank Balance snapshot for Director Financial Dashboard
       if (Number.isFinite(kopraBalanceIdr) && kopraBalanceIdr >= 0) {
         try {
+          const todayWib = new Intl.DateTimeFormat("en-CA", {
+            timeZone: "Asia/Jakarta",
+            year: "numeric",
+            month: "2-digit",
+            day: "2-digit",
+          }).format(new Date());
+          const effectiveReportDate = latestEmptyMandiriNotice
+            ? todayWib
+            : (parsedReport.reportDate || todayWib);
           await ctx.adminDb.from("finance_mandiri_balance_snapshots").insert({
-            report_date: parsedReport.reportDate || new Date().toISOString().slice(0, 10),
+            report_date: effectiveReportDate,
             account_no: parsedReport.accountNo || null,
             company_name: parsedReport.companyName || "PT Panca Integra Laguna Reksa",
             opening_balance_idr: Number.isFinite(parsedReport.openingBalance) ? parsedReport.openingBalance : null,
             closing_balance_idr: kopraBalanceIdr,
-            transaction_count: parsedReport.transactions.length,
+            transaction_count: latestEmptyMandiriNotice ? 0 : parsedReport.transactions.length,
             source_mode: sourceMode,
-            email_subject: matchedEmailMeta?.subject || parsedReport.filename || null,
+            email_subject: latestEmptyMandiriNotice
+              ? `${String(latestEmptyMandiriNotice.subject || matchedEmailMeta?.subject || "Kopra Daily")} (0 transaksi baru)`
+              : (matchedEmailMeta?.subject || parsedReport.filename || null),
             mailbox: zohoMailboxEmail || "finance@pilarkomposit.com",
             synced_at: new Date().toISOString(),
           });
