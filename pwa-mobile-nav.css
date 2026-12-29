@@ -576,17 +576,46 @@
     box-shadow: 0 4px 12px rgba(7, 16, 23, 0.2) !important;
   }
 
-  /* 2. WhatsApp Mobile Popup — Exact 1:1 parity with Live Chat's proven 100dvh flex layout */
-  .admin-main.whatsapp-mode.mobile-wa-open #view-whatsapp .wa-thread-panel {
-    position: fixed !important;
-    inset: 0 !important;
-    z-index: 3200 !important;
+  /* 2. WhatsApp Mobile Full-Screen — Exact 1:1 parity with Live Chat's proven 100vh normal-flow layout */
+  #adminApp .admin-main.whatsapp-mode.mobile-wa-open {
+    padding: 0 !important;
+    margin: 0 !important;
+    min-height: 100vh !important;
+    background: #f4f8fb !important;
+  }
+  #adminApp .admin-main.whatsapp-mode.mobile-wa-open > .topbar,
+  #adminApp .admin-main.whatsapp-mode.mobile-wa-open #view-whatsapp .section-intro,
+  #adminApp .admin-main.whatsapp-mode.mobile-wa-open #view-whatsapp #waHealthBanner,
+  #adminApp .admin-main.whatsapp-mode.mobile-wa-open #view-whatsapp .wa-list-panel,
+  #adminApp .admin-main.whatsapp-mode.mobile-wa-open #view-whatsapp.view.active::after {
+    display: none !important;
+  }
+  #adminApp .admin-main.whatsapp-mode.mobile-wa-open > .admin-view-host,
+  #adminApp .admin-main.whatsapp-mode.mobile-wa-open #view-whatsapp.view.active,
+  #adminApp .admin-main.whatsapp-mode.mobile-wa-open #view-whatsapp .wa-admin-layout {
+    padding: 0 !important;
+    margin: 0 !important;
+    border: 0 !important;
+    border-radius: 0 !important;
+    box-shadow: none !important;
+    min-height: 100vh !important;
+    height: 100vh !important;
     display: flex !important;
     flex-direction: column !important;
-    width: 100vw !important;
-    height: 100dvh !important;
-    min-height: 100dvh !important;
-    max-height: 100dvh !important;
+    background: #f4f8fb !important;
+  }
+  #adminApp .admin-main.whatsapp-mode.mobile-wa-open #view-whatsapp.view.active .wa-thread-panel {
+    position: relative !important;
+    inset: auto !important;
+    z-index: 10 !important;
+    display: flex !important;
+    flex-direction: column !important;
+    flex: 1 1 auto !important;
+    width: 100% !important;
+    max-width: 100% !important;
+    height: 100vh !important;
+    min-height: 100vh !important;
+    max-height: 100vh !important;
     margin: 0 !important;
     padding: 0 !important;
     border: 0 !important;
