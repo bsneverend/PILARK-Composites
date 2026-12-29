@@ -89,15 +89,17 @@
   function snapIosViewportToTop(force = false) {
     if (!force && isUserTyping()) return;
     try {
-      const head =
-        document.querySelector(".admin-main.chat-mode.mobile-chat-open .admin-chat-thread-head") ||
-        document.querySelector(".admin-main.whatsapp-mode.mobile-wa-open .wa-thread-head");
-      if (head && typeof head.scrollIntoView === "function") {
-        head.scrollIntoView({ behavior: "instant", block: "start" });
+      const body = document.body;
+      if (body) {
+        body.style.minHeight = "calc(100dvh + 2px)";
+        window.scrollTo(0, 1);
+        requestAnimationFrame(() => {
+          window.scrollTo(0, 0);
+          document.documentElement.scrollTop = 0;
+          body.scrollTop = 0;
+          body.style.minHeight = "";
+        });
       }
-      window.scrollTo(0, 0);
-      document.documentElement.scrollTop = 0;
-      document.body.scrollTop = 0;
     } catch (_) {}
   }
 
