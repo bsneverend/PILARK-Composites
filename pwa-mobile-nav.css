@@ -380,14 +380,40 @@
     padding-bottom: 14px !important;
   }
 
-  /* 1. Live Chat Mobile Full-Screen Popup (Proven working 100dvh full-screen layout) */
-  .admin-main.chat-mode.mobile-chat-open #view-chat .chat-admin-thread-panel {
-    position: fixed !important;
-    inset: 0 !important;
-    z-index: 3200 !important;
+  /* 1. Live Chat Mobile Full-Screen (Normal document flow — NO position:fixed, eliminates iOS WebKit caret desync bug) */
+  #adminApp .admin-main.chat-mode.mobile-chat-open {
+    padding: 0 !important;
+    margin: 0 !important;
+    min-height: 100dvh !important;
+    background: #f4f8fb !important;
+  }
+  #adminApp .admin-main.chat-mode.mobile-chat-open > .topbar,
+  #adminApp .admin-main.chat-mode.mobile-chat-open #view-chat .chat-admin-list-panel,
+  #adminApp .admin-main.chat-mode.mobile-chat-open #view-chat.view.active::after {
+    display: none !important;
+  }
+  #adminApp .admin-main.chat-mode.mobile-chat-open > .admin-view-host,
+  #adminApp .admin-main.chat-mode.mobile-chat-open #view-chat.view.active,
+  #adminApp .admin-main.chat-mode.mobile-chat-open #view-chat .chat-admin-layout {
+    padding: 0 !important;
+    margin: 0 !important;
+    border: 0 !important;
+    border-radius: 0 !important;
+    box-shadow: none !important;
+    min-height: 100dvh !important;
+    height: 100dvh !important;
     display: flex !important;
     flex-direction: column !important;
-    width: 100vw !important;
+    background: #f4f8fb !important;
+  }
+  .admin-main.chat-mode.mobile-chat-open #view-chat .chat-admin-thread-panel {
+    position: relative !important;
+    inset: auto !important;
+    z-index: 10 !important;
+    display: flex !important;
+    flex-direction: column !important;
+    flex: 1 1 auto !important;
+    width: 100% !important;
     height: 100dvh !important;
     min-height: 100dvh !important;
     max-height: 100dvh !important;
