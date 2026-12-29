@@ -530,6 +530,167 @@ export async function sendPrivateExecutiveWhatsApp(
   return { ok: true, message_id: wamid };
 }
 
+export async function sendStaffTemplateWhatsApp(
+  db: any,
+  opts: {
+    waId: string;
+    recipientName: string;
+    agentKey: string;
+    message: string;
+  },
+): Promise<{
+  ok: boolean;
+  message_id?: string | null;
+  template_name?: string | null;
+  meta_code?: number | null;
+  error?: string;
+  approved_templates_checked?: string[];
+}> {
+  const { apiToken, phoneId, graphVersion, wabaId } = getWhatsAppConfig();
+  const targetPhone = normalizeWaPhone(opts.waId);
+  const cleanMsg = sanitizeWhatsAppText(String(opts.message ?? "")).slice(0, 860);
+  const nameParam = toWhatsAppTemplateParam(opts.recipientName || "Bapak/Ibu", 60);
+  if (!apiToken || !phoneId || !targetPhone || !cleanMsg) {
+    return { ok: false, error: "Konfigurasi WhatsApp API, nomor tujuan, atau isi pesan tidak valid." };
+  }
+
+  const wibDateLabel = new Intl.DateTimeFormat("id-ID", {
+    timeZone: "Asia/Jakarta",
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+  }).format(new Date());
+
+  type CandidateTpl = { name: string; language: string; paramCount: number };
+  const candidates: CandidateTpl[] = [];
+  const checkedNames: string[] = [];
+
+  if (wabaId) {
+    try {
+      const listRes = await fetch(
+        `https://graph.facebook.com/${graphVersion}/${wabaId}/message_templates?fields=name,language,status,category,components&limit=50`,
+        { headers: { Authorization: `Bearer ${apiToken}` } },
+      );
+      if (listRes.ok) {
+        const listJson = await listRes.json().catch(() => ({}));
+        const allTpls: any[] = Array.isArray(listJson?.data) ? listJson.data : [];
+        const approved = allTpls.filter((t) => String(t?.status || "").toUpperCase() === "APPROVED");
+        for (const t of approved) {
+          checkedNames.push(`${t.name}(${t.language})`);
+          const bodyComp = (Array.isArray(t.components) ? t.components : []).find(
+            (c: any) => String(c?.type || "").toUpperCase() === "BODY",
+          );
+          const bodyText = String(bodyComp?.text || "");
+          const matches = bodyText.match(/\{\{\d+\}\}/g) || [];
+          const uniqueParams = new Set(matches).size;
+          if (uniqueParams === 2 || uniqueParams === 3) {
+            candidates.push({
+              name: String(t.name),
+              language: String(t.language || "id"),
+              paramCount: uniqueParams,
+            });
+          }
+        }
+        // Prefer utility/general templates first
+        const priority = ["pilark_nadia_web_reply", "pilark_clara_update"];
+        candidates.sort((a, b) => {
+          const pa = priority.indexOf(a.name);
+          const pb = priority.indexOf(b.name);
+          if (pa !== -1 || pb !== -1) return (pa === -1 ? 99 : pa) - (pb === -1 ? 99 : pb);
+          return a.paramCount - b.paramCount;
+        });
+      }
+    } catch (listErr) {
+      console.warn("Could not list WABA templates:", listErr);
+    }
+  }
+
+  // Always include known fallback templates if not already in candidates
+  const knownFallbacks: CandidateTpl[] = [
+    { name: (Deno.env.get("WHATSAPP_WEB_REPLY_TEMPLATE") ?? "pilark_nadia_web_reply").trim(), language: (Deno.env.get("WHATSAPP_WEB_REPLY_TEMPLATE_LANG") ?? "id").trim(), paramCount: 2 },
+    { name: (Deno.env.get("WHATSAPP_FINANCE_UPDATE_TEMPLATE") ?? "pilark_clara_update").trim(), language: (Deno.env.get("WHATSAPP_FINANCE_TEMPLATE_LANG") ?? "id").trim(), paramCount: 3 },
+  ];
+  for (const fb of knownFallbacks) {
+    if (fb.name && !candidates.some((c) => c.name === fb.name && c.language === fb.language)) {
+      candidates.push(fb);
+    }
+  }
+
+  let lastError = "Tidak ada template outbound Meta yang berstatus APPROVED untuk pengiriman di luar jendela 24 jam.";
+  let lastCode: number | null = null;
+
+  for (const tpl of candidates) {
+    const params = tpl.paramCount === 3
+      ? [
+          { type: "text", text: nameParam },
+          { type: "text", text: toWhatsAppTemplateParam(wibDateLabel, 40) },
+          { type: "text", text: toWhatsAppTemplateParam(cleanMsg, 860) },
+        ]
+      : [
+          { type: "text", text: nameParam },
+          { type: "text", text: toWhatsAppTemplateParam(cleanMsg, 860) },
+        ];
+
+    const payload = {
+      messaging_product: "whatsapp",
+      recipient_type: "individual",
+      to: targetPhone,
+      type: "template",
+      template: {
+        name: tpl.name,
+        language: { code: tpl.language },
+        components: [{ type: "body", parameters: params }],
+      },
+    };
+
+    try {
+      const graph = await fetch(`https://graph.facebook.com/${graphVersion}/${phoneId}/messages`, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${apiToken}`, "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      const result = await graph.json().catch(() => ({}));
+      if (graph.ok) {
+        const wamid = result?.messages?.[0]?.id ?? null;
+        await db.from("executive_whatsapp_private_messages").insert({
+          wa_id: targetPhone,
+          wa_message_id: wamid,
+          direction: "outbound",
+          agent_key: opts.agentKey,
+          message_type: "template",
+          message_text: cleanMsg,
+          delivery_status: "sent",
+          raw_payload: {
+            delivered_via: "meta_approved_template",
+            template_name: tpl.name,
+            template_language: tpl.language,
+            agent_key: opts.agentKey,
+            message: result,
+          },
+        });
+        return {
+          ok: true,
+          message_id: wamid,
+          template_name: tpl.name,
+          approved_templates_checked: checkedNames,
+        };
+      }
+      const diag = diagnoseMetaError(result, `Template ${tpl.name} ditolak Meta`);
+      lastError = diag.user_message;
+      lastCode = diag.code;
+    } catch (netErr) {
+      lastError = netErr instanceof Error ? netErr.message : String(netErr);
+    }
+  }
+
+  return {
+    ok: false,
+    meta_code: lastCode,
+    error: lastError,
+    approved_templates_checked: checkedNames,
+  };
+}
+
 export async function sendResearchTeamWhatsApp(
   db: any,
   opts: {

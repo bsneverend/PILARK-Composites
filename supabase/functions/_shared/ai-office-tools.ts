@@ -22,6 +22,7 @@ import {
 import {
   sendPrivateFinanceWhatsApp,
   sendPrivateExecutiveWhatsApp,
+  sendStaffTemplateWhatsApp,
   sendResearchTeamWhatsApp,
   sendWhatsAppImageMedia,
   sendWhatsAppFileMedia,
@@ -4905,7 +4906,7 @@ export const PILARK_TOOLS: Record<string, ToolDeclaration> = {
       const agentKey = ctx.agentKey || "coo";
 
       if (!within24h) {
-        // For Finance Manager (Ibu Ayu) contacted by Clara: attempt approved update template if Meta already approved it
+        // For Finance Manager (Ibu Ayu) contacted by Clara: attempt approved update template first
         if (matched.source === "finance_manager" && agentKey === "finance") {
           const tplTry = await sendPrivateFinanceWhatsApp(ctx.adminDb, {
             message: messageText,
@@ -4920,9 +4921,30 @@ export const PILARK_TOOLS: Record<string, ToolDeclaration> = {
               recipient_name: matched.name,
               recipient_role: matched.role,
               delivery_mode: "meta_approved_template",
+              template_name: tplTry.template_name || null,
               message_id: tplTry.message_id || null,
             };
           }
+        }
+        // For ALL other staff (e.g. Pak Dhiego, R&D team, managers): dynamically try APPROVED Meta outbound templates
+        const staffTplTry = await sendStaffTemplateWhatsApp(ctx.adminDb, {
+          waId: matched.phone,
+          recipientName: matched.name,
+          agentKey,
+          message: messageText,
+        });
+        if (staffTplTry.ok) {
+          await ctx.adminDb
+            .from("executive_whatsapp_sessions")
+            .upsert({ wa_id: matched.phone, active_agent_key: agentKey, last_switched_at: new Date().toISOString(), updated_at: new Date().toISOString() });
+          return {
+            ok: true,
+            recipient_name: matched.name,
+            recipient_role: matched.role,
+            delivery_mode: "meta_approved_template",
+            template_name: staffTplTry.template_name || null,
+            message_id: staffTplTry.message_id || null,
+          };
         }
         return {
           ok: false,
@@ -4930,12 +4952,13 @@ export const PILARK_TOOLS: Record<string, ToolDeclaration> = {
           recipient_name: matched.name,
           recipient_role: matched.role,
           last_inbound_hours_ago: hoursAgo,
+          approved_templates_checked: staffTplTry.approved_templates_checked || [],
+          meta_error: staffTplTry.error || null,
           error:
-            `Pesan WhatsApp ke ${matched.name} (${matched.role}) BELUM DAPAT TERKIRIM otomatis karena ${matched.name} ` +
-            (hoursAgo !== null
-              ? `terakhir mengirim chat ke WA PILARK ${hoursAgo} jam yang lalu (sudah melewati jendela 24 jam Meta WhatsApp)`
-              : `belum pernah mengirim chat ke WA PILARK dalam 24 jam terakhir`) +
-            `, dan template outbound Meta masih berstatus PENDING. Sampaikan ini secara jujur apa adanya (minta ${matched.name} kirim 1 pesan singkat ke WA PILARK dulu agar jendela 24 jam terbuka, atau tawarkan kirim via email).`,
+            `Pesan WhatsApp ke ${matched.name} (${matched.role}) gagal terkirim di luar jendela 24 jam ` +
+            (hoursAgo !== null ? `(chat terakhir ${hoursAgo} jam lalu)` : `(belum ada chat 24 jam terakhir)`) +
+            `. Percobaan kirim via template outbound Meta gagal: ${staffTplTry.error || "tidak ada template APPROVED yang cocok"}. ` +
+            `Sampaikan kendala teknis Meta ini secara jujur (tawarkan kirim via email atau minta ${matched.name} chat 1 pesan singkat ke WA PILARK).`,
         };
       }
 
