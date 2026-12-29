@@ -380,7 +380,13 @@
     padding-bottom: 14px !important;
   }
 
-  /* 1. Live Chat Mobile Full-Screen (Normal document flow — NO position:fixed, eliminates iOS WebKit caret desync bug) */
+  /* 1. Live Chat Mobile Full-Screen (Normal document flow — NO position:fixed and NO body overflow:hidden, so iOS snaps back cleanly) */
+  html body.mobile-chat-open,
+  html body.mobile-wa-open {
+    overflow-y: auto !important;
+    overflow-x: clip !important;
+    height: auto !important;
+  }
   #adminApp .admin-main.chat-mode.mobile-chat-open {
     padding: 0 !important;
     margin: 0 !important;
@@ -406,7 +412,7 @@
     flex-direction: column !important;
     background: #f4f8fb !important;
   }
-  .admin-main.chat-mode.mobile-chat-open #view-chat .chat-admin-thread-panel {
+  #adminApp .admin-main.chat-mode.mobile-chat-open #view-chat.view.active .chat-admin-thread-panel {
     position: relative !important;
     inset: auto !important;
     z-index: 10 !important;
@@ -414,6 +420,7 @@
     flex-direction: column !important;
     flex: 1 1 auto !important;
     width: 100% !important;
+    max-width: 100% !important;
     height: 100dvh !important;
     min-height: 100dvh !important;
     max-height: 100dvh !important;
